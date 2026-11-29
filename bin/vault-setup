@@ -452,6 +452,8 @@ if [ "$create_remote" -eq 1 ]; then
       else
         git -C "$vault" remote get-url origin >/dev/null 2>&1 ||
           git -C "$vault" remote add origin "$(gh repo view "$slug" --json sshUrl --jq .sshUrl)"
+        # An origin the vault already had may not be the repo checked above.
+        cc_refuse_public_repo "$vault"
         git -C "$vault" push -u origin HEAD
       fi ;;
     *)
