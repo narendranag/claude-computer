@@ -24,6 +24,7 @@ from pathlib import Path
 import cc
 
 DONE, SKIPPED, NEEDS, FAILED = "done", "skipped", "needs you", "failed"
+OK, NOT_CHECKED = "ok", "not checked"  # the packages step's parts: nothing to do, and could not tell
 HOST_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 SLUG = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+$")
 # Where each file of dotfiles/ goes (dotfiles/README.md is the same table, for people). gitconfig is not
@@ -43,7 +44,7 @@ host: {host}
 role: client # client | server | build | nas | pi
 kind: manager # manager (has a clone + Claude Code) | headless
 os: {os}
-brewfile_layers: [base]
+brewfile_layers: {layers}
 managed_by: self
 age_recipient: # written by `secrets init`
 updated: {date}
@@ -61,7 +62,7 @@ Made by `claude-computer setup` from a read-only look at this Mac. Sections mark
 
 ## Brew (checked)
 
-Anything installed beyond the Brewfile layers named above.
+Anything installed beyond the Brewfile layers named above (base: `Brewfile`; extras: `Brewfile.extras`).
 
 ## VS Code extensions (checked)
 
@@ -94,9 +95,9 @@ class Report:
         self.steps.append({"name": name, "status": status, "detail": detail})
         if not self.json_mode:
             first, *more = (detail or "").splitlines() or [""]
-            print(f"  {status:<9} {name:<11} {first}", flush=True)
+            print(f"  {status:<11} {name:<11} {first}", flush=True)
             for line in more:
-                print(f"  {'':<9} {'':<11} {line}", flush=True)
+                print(f"  {'':<11} {'':<11} {line}", flush=True)
 
     def need(self, what: str) -> None:
         if what not in self.needs:
@@ -117,6 +118,8 @@ class Setup:
         self.pushable = False
         self.touched: list[str] = []
         self.secrets_made = False
+        self.layers = ["base"]  # the Brewfile layers this Mac uses; the machine record names them
+        self.notes: list[str] = []  # what the packages step says without a status of its own
 
     # ------------------------------------------------------------ small things
 
@@ -377,6 +380,145 @@ class Setup:
             "brew": brew or "not installed",
         }
 
+    # ------------------------------------------------------------ packages
+
+    def live(self, argv: list[str], **kw) -> int:
+        """Run what takes a while with its own progress on the terminal; in --json, which prints only JSON, keep it back."""
+        if self.report.json_mode:
+            return self.sh(argv, timeout=3600, **kw).returncode
+        try:
+            return subprocess.run(argv, check=False, **kw).returncode
+        except OSError:
+            return 127
+
+    def show(self, lines: list[str]) -> None:
+        if not self.report.json_mode:
+            for line in lines:
+                print(f"    {line}", flush=True)
+
+    def packages_mode(self) -> str:
+        """yes | no | check | ask: --packages, else ask in a terminal, else check (report, change nothing)."""
+        if self.a.packages:
+            return self.a.packages
+        return "ask" if self.interactive else "check"
+
+    def decide(self, mode: str, question: str) -> bool:
+        """Whether to change something: --packages yes says so, a terminal is asked (default no), the rest never."""
+        if mode == "yes":
+            return True
+        return mode == "ask" and self.ask(question, False)
+
+    def missing_formulae(self, path: Path) -> tuple[int, list[str]]:
+        """(brew bundle check's exit code, what it says is missing) for one Brewfile."""
+        r = self.sh(["brew", "bundle", "check", "--verbose", f"--file={path}"], timeout=300)
+        names = [m.group(1) for m in re.finditer(r"(?:Formula|Cask|Tap)\s+(\S+)\s+needs to be installed", r.stdout + r.stderr)]
+        if r.returncode != 0 and not names:
+            names = [self.tail(r)]
+        return r.returncode, names
+
+    def part_brew(self, mode: str, path: Path, label: str) -> tuple[str, str]:
+        if mode == "no":
+            return SKIPPED, f"{label}: --packages no"
+        if not shutil.which("brew"):
+            self.report.need("install Homebrew (the installer does it: claude-computer install, or https://brew.sh), then claude-computer setup again")
+            return NOT_CHECKED, f"{label}: Homebrew is not installed"
+        if not path.is_file():
+            return NOT_CHECKED, f"{label}: this release has no {path.name}"
+        rc, names = self.missing_formulae(path)
+        if rc == 0:
+            return OK, f"{label}: everything in {path.name} is installed"
+        listed = ", ".join(names)
+        if mode == "check":
+            self.report.need(f"install what {path.name} lists ({len(names)} missing): claude-computer setup in a terminal asks first, or claude-computer setup --packages yes installs it")
+            return SKIPPED, f"{label}: {len(names)} missing, nothing installed: {listed}"
+        self.show([f"{path.name}: {len(names)} to install: {listed}"])
+        if not self.decide(mode, f"Install them with Homebrew (brew bundle install --file {self.tilde(path)})?"):
+            return SKIPPED, f"{label}: {len(names)} missing, you chose not to install them"
+        rc = self.live(["brew", "bundle", "install", f"--file={path}"], env={**os.environ, "HOMEBREW_BUNDLE_NO_LOCK": "1"})
+        if rc != 0:
+            self.report.need(f"brew bundle install --file {path} shows what failed; run it yourself, then claude-computer setup again")
+            return FAILED, f"{label}: brew bundle install exited {rc}"
+        return DONE, f"{label}: installed {len(names)} from {path.name}: {listed}"
+
+    def part_extras(self, mode: str) -> tuple[str, str] | None:
+        """Brewfile.extras: only ever offered in a terminal, and never taken by --yes."""
+        path = cc.product_path("Brewfile.extras")
+        if not path.is_file() or not shutil.which("brew"):
+            return None
+        rc, names = self.missing_formulae(path)
+        if rc == 0:
+            self.layers.append("extras")
+            return OK, "extras: everything in Brewfile.extras is installed"
+        if mode != "ask" or self.a.yes:
+            self.notes.append("Brewfile.extras (optional apps and tools) is offered only in a terminal: brew bundle --file Brewfile.extras takes it")
+            return None
+        self.show([f"Brewfile.extras (optional apps and tools, for your taste): {len(names)} not installed: {', '.join(names)}"])
+        if input(f"  Install them too (brew bundle install --file {self.tilde(path)})? [y/N] ").strip().lower() not in ("y", "yes"):
+            self.notes.append("Brewfile.extras: optional, not installed; brew bundle --file Brewfile.extras takes it later")
+            return None
+        rc = self.live(["brew", "bundle", "install", f"--file={path}"], env={**os.environ, "HOMEBREW_BUNDLE_NO_LOCK": "1"})
+        if rc != 0:
+            return FAILED, f"extras: brew bundle install exited {rc}"
+        self.layers.append("extras")
+        return DONE, f"extras: installed {len(names)} from Brewfile.extras"
+
+    def part_script(self, mode: str, name: str, label: str, what: str, needs_tool: str | None = None) -> tuple[str, str]:
+        """setup-tools.sh and macos-defaults.sh: `--check` says whether anything is left (exit 1) and prints it."""
+        if mode == "no":
+            return SKIPPED, f"{label}: --packages no"
+        exe = cc.product_path(name)
+        if not exe.is_file():
+            return NOT_CHECKED, f"{label}: this release has no {name}"
+        if needs_tool and not shutil.which(needs_tool):
+            return NOT_CHECKED, f"{label}: no {needs_tool} on this Mac"
+        r = self.sh([str(exe), "--check"], timeout=300)
+        if r.returncode == 0:
+            return OK, f"{label}: {what} already done"
+        if r.returncode != 1:
+            return NOT_CHECKED, f"{label}: {name} --check exited {r.returncode}: {self.tail(r)}"
+        if mode == "check":
+            self.report.need(f"{label}: claude-computer setup in a terminal shows what {name} would do and asks first; {name} --dry-run shows it now")
+            return SKIPPED, f"{label}: something to do, nothing run"
+        self.show([f"{name} would:", *r.stdout.splitlines()])
+        if not self.decide(mode, f"Run {name} (it does what is listed above)?"):
+            return SKIPPED, f"{label}: something to do, you chose not to run it"
+        rc = self.live([str(exe)])
+        if rc != 0:
+            self.report.need(f"{name} stopped (exit {rc}); run it yourself to see which step, then claude-computer setup again")
+            return FAILED, f"{label}: {name} exited {rc}"
+        return DONE, f"{label}: ran {name}"
+
+    def record_layers(self) -> None:
+        """Name the Brewfile layers in the machine record, the way map-check reads them. Layers are only ever added."""
+        f = self.home / "machines" / f"{self.host}.md"
+        if not f.is_file():
+            return  # step_map writes the record with self.layers
+        text = f.read_text()
+        m = re.search(r"^brewfile_layers:[ \t]*\[([^\]]*)\]", text, re.M)
+        have = [x.strip() for x in m.group(1).split(",") if x.strip()] if m else []
+        want = have + [x for x in self.layers if x not in have]
+        if m and want != have:
+            f.write_text(text[: m.start()] + f"brewfile_layers: [{', '.join(want)}]" + text[m.end():])
+            self.touched.append(f"machines/{self.host}.md")
+
+    def step_packages(self) -> tuple[str, str]:
+        mode = self.packages_mode()
+        parts: list[tuple[str, str]] = [self.part_brew(mode, cc.product_path("Brewfile"), "core Brewfile")]
+        extras = self.part_extras(mode) if parts[0][0] in (OK, DONE) else None
+        if extras:
+            parts.append(extras)
+        parts.append(self.part_script(mode, "setup-tools.sh", "setup-tools", "the tools Homebrew cannot install are"))
+        parts.append(self.part_script(mode, "macos-defaults.sh", "macOS settings", "every setting is", needs_tool="defaults"))
+        self.record_layers()
+        statuses = [st for st, _ in parts]
+        for want in (FAILED, DONE, SKIPPED):
+            if want in statuses:
+                status = want
+                break
+        else:
+            status = NOT_CHECKED if all(st == NOT_CHECKED for st in statuses) else OK
+        return status, "\n".join([f"{st}: {detail}" for st, detail in parts] + self.notes)
+
     def step_map(self) -> tuple[str, str]:
         rel = f"machines/{self.host}.md"
         f = self.home / rel
@@ -384,7 +526,7 @@ class Setup:
             return SKIPPED, f"{rel} is there"
         f.parent.mkdir(parents=True, exist_ok=True)
         info = self.probe()
-        f.write_text(MAP_FILE.format(host=self.host, date=datetime.date.today().isoformat(), **info))
+        f.write_text(MAP_FILE.format(host=self.host, date=datetime.date.today().isoformat(), layers="[" + ", ".join(self.layers) + "]", **info))
         self.touched.append(rel)
         return DONE, f"wrote {rel}: {info['os']}, {info['hardware']}, Homebrew {info['brew']}"
 
@@ -622,7 +764,7 @@ class Setup:
             print(f"claude-computer setup — instance {self.tilde(self.home)}", flush=True)
         self.probe_github()
         steps = [
-            ("host", self.step_host), ("instance", self.step_instance), ("remote", self.step_remote), ("map", self.step_map),
+            ("host", self.step_host), ("instance", self.step_instance), ("remote", self.step_remote), ("packages", self.step_packages), ("map", self.step_map),
             ("secrets", self.step_secrets), ("dotfiles", self.step_dotfiles), ("settings", self.step_settings),
             ("plugin", self.step_plugin), ("protection", self.step_protection), ("map-check", self.step_map_check),
             ("brains", self.step_brains), ("commit", self.step_commit), ("doctor", self.step_doctor),

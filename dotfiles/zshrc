@@ -72,10 +72,12 @@ done
 # Never alias a standard command name (ls, cat, grep, find, cd). Claude Code copies these
 # aliases into its own shell, where a model types `ls -lt` or `cat -A` and expects the real
 # tool: eza and bat read those flags differently, or fail. New names only.
-alias ll='eza -l --git --group-directories-first'
-alias lg='lazygit'
+# eza and lazygit come from Brewfile.extras; without them these names stay unset rather than fail.
+command -v eza > /dev/null && alias ll='eza -l --git --group-directories-first'
+command -v lazygit > /dev/null && alias lg='lazygit'
 alias cchome='cd "$CC_HOME"'
 
-export EDITOR="code --wait"
+# VS Code is in Brewfile.extras; without it, the editor every Mac has.
+if command -v code > /dev/null; then export EDITOR="code --wait"; else export EDITOR="vi"; fi
 
 [ -r "$HOME/.zshrc.local" ] && source "$HOME/.zshrc.local"

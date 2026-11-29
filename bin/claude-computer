@@ -42,7 +42,7 @@ Usage:
   claude-computer version [--json]
         The release in use, your instance's commit, and the plugin's version.
   claude-computer setup [--non-interactive] [--host NAME] [--repo OWNER/NAME | --no-remote]
-                        [--no-dotfiles] [--yes] [--json]
+                        [--no-dotfiles] [--packages yes|no|check] [--yes] [--json]
         Make your instance (the folder CC_HOME names) or adopt the one you have, and wire
         this Mac to it. Safe to run again: each step says done, skipped, needs you or failed.
           host        this Mac's name (scutil --get LocalHostName, or --host)
@@ -52,6 +52,12 @@ Usage:
           remote      a private GitHub repo <login>/claude-computer (--repo OWNER/NAME for another) made with
                       gh, or the one that is there if it is private; a public one is refused. --no-remote
                       keeps the instance local; gh not signed in is "needs you"
+          packages    the core Brewfile, then setup-tools.sh (what Homebrew cannot install), then macos-defaults.sh
+                      (each setting listed in plain words), each shown, confirmed and run on its own: ok (nothing
+                      to do), done, skipped or not checked. In a terminal each asks y/N (default no); Brewfile.extras
+                      (optional apps) is offered there too, never taken by --yes. --packages yes does the three
+                      without asking, no skips them, check (the default without a terminal) reports and changes
+                      nothing. The Brewfile layers this Mac uses are recorded in its machine file
           map         machines/<host>.md, from a read-only look at this Mac
           secrets     `secrets init`: this Mac's age key and the encrypted store
           dotfiles    link dotfiles/ from the current release (dotfiles/README.md); a file already there
@@ -802,7 +808,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("doctor", cmd_doctor, (("--json",), flag), (("--release",), {}))
     add("version", cmd_version, (("--json",), flag))
     add("setup", cmd_setup, (("--non-interactive",), flag), (("--host",), {}), (("--repo",), {}), (("--no-remote",), flag),
-        (("--no-dotfiles",), flag), (("--yes", "-y"), flag), (("--json",), flag))
+        (("--no-dotfiles",), flag), (("--packages",), {"choices": ["yes", "no", "check"]}), (("--yes", "-y"), flag), (("--json",), flag))
     add("tools", cmd_tools, (("--json",), flag), (("--markdown",), flag), (("--product-only",), flag))
     add("pack", cmd_pack, (("action",), {"nargs": "?"}), (("name",), {"nargs": "?"}), (("--yes", "-y"), flag), (("--json",), flag))
     return ap
