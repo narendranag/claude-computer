@@ -28,6 +28,7 @@ bash -n <each of those>
 ./tests/design.sh                   # claude/DESIGN.md and the dashboard's stylesheet: same tokens, text at 4.5:1
 ./tests/paths.sh                    # CC_PRODUCT and CC_HOME: found through symlinks, overridable, no script finding a root itself
 ./tests/claude-computer.sh          # bin/claude-computer: install, update, rollback, doctor on a throwaway data folder and a stub claude
+./tests/setup.sh                    # claude-computer setup: instance, remote, secrets, dotfiles, brains; throwaway HOME, stub gh and claude, real age and sops
 jq -e . settings/base.json templates/instance/settings.overlay.example.json .claude-plugin/marketplace.json claude/.claude-plugin/plugin.json claude/hooks/hooks.json
 ruff check lib docs/diagrams
 npx prettier --check README.md CONTRIBUTING.md SECURITY.md TASKS.md 'docs/**/*.md'
@@ -49,14 +50,14 @@ CI (`.github/workflows/ci.yml`) does exactly this on every push. The `pre-push` 
 
 **Markdown is Prettier-formatted.** `npx prettier --write <file>`.
 
-## Testing a change to `/setup`
+## Testing a change to `claude-computer setup`
 
-`/setup` is the hardest thing here to test, because it is the one thing that changes a machine. Do it in this order:
+`claude-computer setup` (`bin/claude-computer`, its steps in `lib/cc_setup.py`) is the hardest thing here to test, because it is the one thing that changes a machine: it makes your instance, links dotfiles into `$HOME` and builds Claude's settings. `/setup` is only the short command that runs it and walks you through what a script cannot do. Do it in this order:
 
-1. Read it end to end as a stranger who has just cloned the repo. Most bugs in it are ordering bugs — something used before the phase that installs it.
-2. `/setup --dry-run` in a Claude Code session. It does every read and check and changes nothing, printing each command it would run and each file it would write.
-3. `./setup-tools.sh --dry-run`, `./macos-defaults.sh --dry-run`, `./bin/new-app --dry-run <type> <name>` for the pieces it calls.
-4. A spare Mac or a fresh user account if you have one. Say in the PR which of these you actually did — "read it and dry-ran it" is a fine and honest answer.
+1. `./tests/setup.sh`. It runs the real command against a throwaway product, data folder, `$HOME` and instance, a stub `gh` (repo creation goes to a local bare repo), a stub `claude`, and the real `age` and `sops` on throwaway keys: a fresh run, a second run that changes nothing, a refused `CC_HOME`, an adopted instance, a public remote, a signed-out `gh`, `--no-dotfiles`, and the brains offered in a terminal. Add a case for every step you change. Never point it, or a try of your own, at your real `$HOME`: set `HOME`, `CC_HOME`, `CC_DATA`, `CLAUDE_CONFIG_DIR` and `SOPS_AGE_KEY_FILE` to a temporary folder first.
+2. Read the output of a run as a stranger who has just installed the product. Each step says done, skipped, needs you or failed, and "Needs you" must say what to type.
+3. `./setup-tools.sh --dry-run`, `./macos-defaults.sh --dry-run`, `./bin/new-app --dry-run <type> <name>` for the pieces beside it.
+4. A spare Mac or a fresh user account if you have one. Say in the PR which of these you actually did — "ran the test and read a sample run" is a fine and honest answer.
 
 ## How `/upstream` works
 
@@ -82,7 +83,7 @@ Security problems do not go in a pull request: see [`SECURITY.md`](SECURITY.md).
 
 ## The `claude-computer` command
 
-`bin/claude-computer` installs releases of the product side by side under `~/.local/share/claude-computer` (`CC_DATA` moves it), switches between them, and checks the wiring: `install`, `update` (`--check`, `--to`, `--yes`), `rollback`, `doctor`, `version`; `setup` and `pack` come later. A release is the tag's files, checked out read-only; `current` is a link to one of them, switched in one step; every tool of the current release has a small wrapper in the data folder's `bin/`. `update` shows the CHANGELOG between the two releases, runs the migrations for them on your instance, checks the new release, and only then switches, so a failure leaves you on the release you had. `claude-computer --help` has the rest; `tests/claude-computer.sh` runs all of it against a local source repo and a stub `claude`.
+`bin/claude-computer` installs releases of the product side by side under `~/.local/share/claude-computer` (`CC_DATA` moves it), switches between them, and checks the wiring: `install`, `update` (`--check`, `--to`, `--yes`), `rollback`, `doctor`, `version`, `setup` (makes or adopts your instance and wires this Mac to it); `pack` comes later. A release is the tag's files, checked out read-only; `current` is a link to one of them, switched in one step; every tool of the current release has a small wrapper in the data folder's `bin/`. `update` shows the CHANGELOG between the two releases, runs the migrations for them on your instance, checks the new release, and only then switches, so a failure leaves you on the release you had. `claude-computer --help` has the rest; `tests/claude-computer.sh` runs all of it against a local source repo and a stub `claude`.
 
 A release that needs something changed in an instance carries a script, `migrations/vX.Y.Z.sh`: [`migrations/README.md`](migrations/README.md) is the contract (one script per release, idempotent, gets `CC_HOME`, non-zero exit aborts the update).
 
