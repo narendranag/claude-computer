@@ -98,6 +98,10 @@ ALLOWED_ATTRS = {"class", "id", "role", "aria-label", "aria-labelledby", "aria-l
 CSS_FORBIDDEN = ("url(", "@import", "@font-face", "@namespace", "@charset", "expression(", "javascript:",
                  "behavior:", "-moz-binding", "image-set(", "image(", "src(", "<", "\\")
 CSS_AT_RULES = {"media", "supports", "keyframes", "-webkit-keyframes", "container", "layer"}
+# Words a grid-area value can't name an area with: CSS-wide keywords and `default` are invalid there, `auto`
+# and `span` mean something else. The browser drops `grid-area: default` and the part lands in the first free
+# cell (every question's proposed default fell into the narrow number column).
+GRID_RESERVED = {"default", "initial", "inherit", "unset", "revert", "revert-layer", "auto", "span"}
 MAX_CSS, MAX_LAYOUT, MAX_GUIDANCE = 64_000, 32_000, 40_000
 DESIGNER_TIMEOUT = 600
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -348,6 +352,22 @@ ITEM_NEIGHBOURS = {("badge", "text"), ("text", "note"), ("note", "time"), ("text
                    ("text", "default"), ("default", "time")}
 
 
+def fix_reserved_areas(css: str) -> str:
+    """Rename grid areas named with a reserved word to `<word>-area`, in the templates and wherever they're placed."""
+    templates = re.findall(r"grid-template-areas\s*:[^;{}]*", css, re.I)
+    names = {w.lower() for t in templates for s in re.findall(r"\"([^\"]*)\"|'([^']*)'", t)
+             for w in re.findall(r"[a-z][\w-]*", "".join(s), re.I)}
+    for word in sorted(names & GRID_RESERVED):
+        pat = re.compile(rf"(?<![\w-]){re.escape(word)}(?![\w-])", re.I)
+
+        def rename(m, pat=pat, word=word):
+            return pat.sub(f"{word}-area", m.group(0))
+
+        css = re.sub(r"grid-template-areas\s*:[^;{}]*", rename, css, flags=re.I)
+        css = re.sub(r"(?<![\w-])grid-(?:area|row|column)(?:-start|-end)?\s*:[^;{}]*", rename, css, flags=re.I)
+    return css
+
+
 def validate_css(css: str) -> list[str]:
     errors = []
     if len(css) > MAX_CSS:
@@ -469,6 +489,7 @@ def design(state: dict, style: dict) -> dict:
     for attempt in (1, 2):
         reply = run_designer(designer_prompt(state, style, errors))
         css, layout, errors = extract_blocks(reply)
+        css = fix_reserved_areas(css)
         if not errors:
             errors = validate_css(css) + validate_layout(layout)
         if not errors:
@@ -541,7 +562,8 @@ def fill(state: dict) -> dict[str, str]:
 
 
 def compose(state: dict, layout: dict, style: dict, snapshot: bool = False) -> str:
-    errors = validate_css(layout.get("css", "")) + validate_layout(layout.get("layout", ""))
+    layout = {**layout, "css": fix_reserved_areas(layout.get("css", ""))}  # layouts saved before the fix
+    errors = validate_css(layout["css"]) + validate_layout(layout.get("layout", ""))
     if errors:
         die(cc.EX_FAIL, "the saved layout fails validation:\n  - " + "\n  - ".join(errors))
     skeleton = (LIB / "page.html").read_text(encoding="utf-8")

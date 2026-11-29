@@ -81,5 +81,6 @@ Style these classes; they are the whole vocabulary.
 - Readable at a glance from across a desk: clear hierarchy, generous contrast (WCAG AA at least), the accent used sparingly for what needs attention.
 - "dense" means more rows on one screen; "airy" means more space and larger type. Both must work from a phone's width to a wide monitor without horizontal scrolling.
 - Long text wraps; it never overflows its column.
+- Name grid areas after the part (`proposal`, `stamp`), never with a CSS keyword: `default`, `initial`, `inherit`, `unset`, `revert`, `revert-layer`, `auto` or `span` can't be an area name, so `grid-area: default` is dropped and the part falls into the first free cell. The script renames any it finds to `<word>-area`.
 
 Anything outside these rules is rejected and the page keeps its last good layout, so stay inside them.

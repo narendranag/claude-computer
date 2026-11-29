@@ -223,6 +223,18 @@ contains "$OUT" ".dash-badge + .dash-time never matches"
 STUB_REPLY=overlap dash init "Rejected" --replace
 contains "$OUT" "takes .dash-badge out of the flow"
 
+case_new "a grid area named with a CSS keyword is renamed, in the template and where it's placed"
+style
+dash init "Keywords"
+jq '.css += " .dash-question{display:grid;grid-template-areas:\"n badge\" \". default\"} .dash-question .dash-default{grid-area:default} .dash-badge{grid-area:badge;grid-column:span 2}"' \
+  "$PROJ/.dashboard/layout.json" > "$CASE/l.json" && cp "$CASE/l.json" "$PROJ/.dashboard/layout.json"
+dash render
+check_exit 0 $?
+contains "$PROJ/.dashboard/index.html" '". default-area"'
+contains "$PROJ/.dashboard/index.html" "grid-area:default-area"
+contains "$PROJ/.dashboard/index.html" "grid-column:span 2"
+contains "$PROJ/.dashboard/index.html" "grid-area:badge"
+
 case_new "a failed redesign keeps the last good page"
 style
 dash init "Keep me"
