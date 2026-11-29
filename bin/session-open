@@ -1,0 +1,69 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""session-open — open a Claude session in a folder, with a brief as its first prompt.
+
+Runs `claude` in a new herdr tab or tmux window (whichever backend answers: herdr first, then tmux) in
+DIR, and gives it the brief as its first prompt. The brief is one argument of one command, never put
+through a shell. If Claude already runs in DIR nothing is opened: one session per folder. A folder new to
+Claude Code stops at its trust prompt; this tool never answers it, and says so when it sees that.
+
+Usage:
+  session-open DIR "BRIEF" [--dry-run] [--json]
+  session-open DIR - < brief.txt
+
+  --dry-run   print the calls that would be made, and change nothing
+  --json      print the result as JSON: backend, id, name, folder, briefed, message, calls
+  -           read the brief from standard input
+
+Environment (for tests): CC_SESSIONS_HERDR, CC_SESSIONS_TMUX, CC_SESSIONS_CLAUDE (paths to executables).
+
+Exit codes: 0 opened · 1 the backend failed, or a session already runs there · 2 usage · 3 no backend
+(neither herdr nor tmux answers), or no claude · 5 DIR does not exist
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import cc  # noqa: E402
+import contracts  # noqa: E402
+import sessions  # noqa: E402
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="session-open", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("dir")
+    ap.add_argument("brief")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args()
+    brief = sys.stdin.read() if a.brief == "-" else a.brief
+    if not brief.strip():
+        raise cc.CCError(cc.EX_USAGE, "give the brief: session-open DIR \"BRIEF\"")
+    try:
+        brains = contracts.all_brains()[0]
+    except Exception:  # noqa: BLE001 - a broken registry only means no brain names
+        brains = []
+    try:
+        r = sessions.open_session(a.dir, brief.strip(), brains, dry_run=a.dry_run)
+    except sessions.SessionError as e:
+        raise cc.CCError(e.code, str(e)) from e
+    if a.json:
+        print(json.dumps(r, indent=2, ensure_ascii=False))
+    elif a.dry_run:
+        for c in r["calls"]:
+            print(c)
+    else:
+        print(r["message"])
+    return 0
+
+
+if __name__ == "__main__":
+    cc.run_main(main)
