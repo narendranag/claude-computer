@@ -6,9 +6,9 @@
 
 ## Now
 
-- [ ] 1.0, step 2 — the six files, fixed and tested: `brains.toml` (the one registry; a folder scan only suggests additions), `TASKS.md`, `.dashboard/state.json` v1, a `summary.json` per brain or pack (counts, errors, freshness), the machine record, `notify.jsonl`. #1.0 #console
+- [ ] **Resume here:** the console's actions with Undo and Sessions (branch `upstream/1.0-console-actions`, being built); then step 3 (`new-tool`). #1.0
 - [ ] 1.0, step 2 — the console, in the core: one small local server (this Mac only) with Home (waiting on you, each brain's Now tasks and dashboard, links; used as the browser's start page, set by hand), Dashboards, Tasks (a board per brain, edits checked against a checksum), This Mac (the map and the last checks), and Sessions (herdr or tmux through one adapter: live sessions, open a briefed session from a task or question, blocked-session alerts, cost). One fixed design; every action a CLI call with an Undo. #1.0 #console
-- [ ] 1.0, step 2 — the method: a brains registry, the brain standard and `brains-audit`; `questions` with four endings and a proposed default, never a timeout; `bye-check`, `/bye` and a compact-restore hook; the three subagents the fleet uses — `implementer` (Sonnet: multi-file work from a settled plan), `mechanic` (Haiku: mechanical edits whose check is written first), `scout` (Haiku, read-only lookups) — each handing back a DECISION NEEDED block instead of guessing, with model aliases (`sonnet`, `haiku`) rather than pinned IDs, and the delegation rule (brief: goal, files, limits, report; the main session reviews what comes back); the global rules rewritten for a stranger (ask by consequence, dated pre-approvals, one committer per shared repo). #1.0 #method
+- [ ] 1.0 — the `new-app` scaffolds meet the brain standard: each needs a `README.md` and a fast-CI workflow (`templates/_shared/ci` holds only a README); `brains-audit` on a fresh scaffold finds nothing. #1.0 #build
 
 ## Next
 
@@ -28,6 +28,10 @@
 - [ ] Before 1.0: the owner runs the first hour on a clean macOS account. #1.0
 
 ## Done
+
+- [x] 1.0, step 2 — the six files, fixed and tested: `brains.toml` (the one registry; a folder scan only suggests additions), `TASKS.md`, `.dashboard/state.json` v1, a `summary.json` per brain or pack (counts, errors, freshness), the machine record, `notify.jsonl`. #1.0 #console Merged as #44 (`lib/contracts.py`, `brains`, `tasks`, `notify`, `dashboard check`).
+- [x] 1.0, step 2 — the method: a brains registry, the brain standard and `brains-audit`; `questions` with four endings and a proposed default, never a timeout; `bye-check`, `/bye` and a compact-restore hook; the three subagents the fleet uses — `implementer` (Sonnet: multi-file work from a settled plan), `mechanic` (Haiku: mechanical edits whose check is written first), `scout` (Haiku, read-only lookups) — each handing back a DECISION NEEDED block instead of guessing, with model aliases (`sonnet`, `haiku`) rather than pinned IDs, and the delegation rule (brief: goal, files, limits, report; the main session reviews what comes back); the global rules rewritten for a stranger (ask by consequence, dated pre-approvals, one committer per shared repo). #1.0 #method Merged as #45 (`questions`), #46 (`bye-check`, `/bye`, compact-restore, the three agents, `RULES.md`) and #48 (`brains-audit`, the standard; a fresh instance passes it).
+- [x] 1.0, step 2 — the console's read-only pages: Home, Dashboards, Tasks, This Mac, `/state.json`. Merged as #47.
 
 - [x] 1.0, step 2 — carry in the two ready branches: `upstream/guard-tempfail` (public-repo guard, exit code 75) and `upstream/fixed-design` (one dashboard design, a neutral `DESIGN.md` with a contrast test). #1.0 #method Merged as #38 and #39.
 - [x] 1.0, step 1 — skeleton: split the product (tools, helpers, Claude's side, packs; installed at a pinned release, never edited) from the instance (a private repo with the map, tasks, decisions, `instance.toml`, `packs.toml`, the settings overlay, the secrets store and the user's own tools). #1.0 #skeleton
