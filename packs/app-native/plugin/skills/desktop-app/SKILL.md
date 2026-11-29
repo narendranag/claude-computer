@@ -19,14 +19,14 @@ It needs `node`, `pnpm`, Rust and Xcode's Command Line Tools. `brew install rust
 
 ## The recipes
 
-| Recipe             | Does                                                                                  |
-| ------------------ | ------------------------------------------------------------------------------------- |
+| Recipe             | Does                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------ |
 | `just run`         | `tauri dev`: the app with hot reload (the first run compiles the Rust side, minutes) |
-| `just lint`        | Biome                                                                                 |
-| `just typecheck`   | `tsc`                                                                                 |
-| `just test`        | vitest                                                                                |
-| `just build-debug` | a debug `.app`, unsigned: the quick proof that the Rust side and the front end build  |
-| `just build`       | a release build: the `.app` and the `.dmg` in `src-tauri/target/release/bundle/`      |
+| `just lint`        | Biome                                                                                |
+| `just typecheck`   | `tsc`                                                                                |
+| `just test`        | vitest                                                                               |
+| `just build-debug` | a debug `.app`, unsigned: the quick proof that the Rust side and the front end build |
+| `just build`       | a release build: the `.app` and the `.dmg` in `src-tauri/target/release/bundle/`     |
 
 CI runs lint, test and the front end's `pnpm build` on a Linux runner; it does not compile Rust. Run `just build-debug` before a release.
 

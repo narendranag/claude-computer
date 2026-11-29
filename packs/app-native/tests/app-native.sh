@@ -310,7 +310,7 @@ for s in expo-app desktop-app; do
 done
 is "$(jq -r '.name' "$P/plugin/.claude-plugin/plugin.json")" "operator-app-native" "the plugin is operator-app-native"
 is "$(jq -r '.plugins[] | select(.name == "operator-app-native") | .source' "$ROOT/.claude-plugin/marketplace.json")" "./packs/app-native/plugin" "the marketplace lists it"
-is "$(grep -rIlEi -e 'narendra' -e 'marain' -e 'nag\.family' -e 'family\.nag' -e 'poppies' -e '\bmini\b' "$P/plugin" "$P/templates" "$P/PACK.toml" | tr '\n' ' ')" "" "nothing of an owner in the plugin, the templates or PACK.toml"
+is "$(grep -rIlEi -e '[n]arendra' -e '[m]arain' -e 'nag\.family' -e 'family\.nag' -e 'poppies' -e '\bmini\b' "$P/plugin" "$P/templates" "$P/PACK.toml" | tr '\n' ' ')" "" "nothing of an owner in the plugin, the templates or PACK.toml"
 says "$P/PACK.toml" 'brew = ["node", "pnpm", "just", "rustup"]'
 says "$P/PACK.toml" 'secrets = []'
 

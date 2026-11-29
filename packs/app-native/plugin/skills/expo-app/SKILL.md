@@ -21,12 +21,12 @@ Expo changes in every SDK release, so what you remember of it may be wrong. Befo
 
 ## What the checks do
 
-| Recipe           | Runs                                                                 |
-| ---------------- | -------------------------------------------------------------------- |
-| `just lint`      | Biome (`biome check .`)                                              |
-| `just typecheck` | `tsc` over `tsconfig.check.json`, which leaves out `*.web.ts(x)`     |
-| `just test`      | vitest                                                               |
-| `just bundle`    | `expo export` for iOS and Android: a JavaScript bundle, unsigned     |
+| Recipe           | Runs                                                             |
+| ---------------- | ---------------------------------------------------------------- |
+| `just lint`      | Biome (`biome check .`)                                          |
+| `just typecheck` | `tsc` over `tsconfig.check.json`, which leaves out `*.web.ts(x)` |
+| `just test`      | vitest                                                           |
+| `just bundle`    | `expo export` for iOS and Android: a JavaScript bundle, unsigned |
 
 CI runs all four. `bundle` proves the app still builds without a store account; it is not a store build.
 
