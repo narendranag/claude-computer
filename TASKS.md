@@ -9,7 +9,6 @@
 - [ ] 1.0, step 2 — the six files, fixed and tested: `brains.toml` (the one registry; a folder scan only suggests additions), `TASKS.md`, `.dashboard/state.json` v1, a `summary.json` per brain or pack (counts, errors, freshness), the machine record, `notify.jsonl`. #1.0 #console
 - [ ] 1.0, step 2 — the console, in the core: one small local server (this Mac only) with Home (waiting on you, each brain's Now tasks and dashboard, links; used as the browser's start page, set by hand), Dashboards, Tasks (a board per brain, edits checked against a checksum), This Mac (the map and the last checks), and Sessions (herdr or tmux through one adapter: live sessions, open a briefed session from a task or question, blocked-session alerts, cost). One fixed design; every action a CLI call with an Undo. #1.0 #console
 - [ ] 1.0, step 2 — the method: a brains registry, the brain standard and `brains-audit`; `questions` with four endings and a proposed default, never a timeout; `bye-check`, `/bye` and a compact-restore hook; the three subagents the fleet uses — `implementer` (Sonnet: multi-file work from a settled plan), `mechanic` (Haiku: mechanical edits whose check is written first), `scout` (Haiku, read-only lookups) — each handing back a DECISION NEEDED block instead of guessing, with model aliases (`sonnet`, `haiku`) rather than pinned IDs, and the delegation rule (brief: goal, files, limits, report; the main session reviews what comes back); the global rules rewritten for a stranger (ask by consequence, dated pre-approvals, one committer per shared repo). #1.0 #method
-- [ ] 1.0, step 2 — carry in the two ready branches: `upstream/guard-tempfail` (public-repo guard, exit code 75) and `upstream/fixed-design` (one dashboard design, a neutral `DESIGN.md` with a contrast test). #1.0 #method
 
 ## Next
 
@@ -30,6 +29,7 @@
 
 ## Done
 
+- [x] 1.0, step 2 — carry in the two ready branches: `upstream/guard-tempfail` (public-repo guard, exit code 75) and `upstream/fixed-design` (one dashboard design, a neutral `DESIGN.md` with a contrast test). #1.0 #method Merged as #38 and #39.
 - [x] 1.0, step 1 — skeleton: split the product (tools, helpers, Claude's side, packs; installed at a pinned release, never edited) from the instance (a private repo with the map, tasks, decisions, `instance.toml`, `packs.toml`, the settings overlay, the secrets store and the user's own tools). #1.0 #skeleton
 - [x] 1.0, step 1 — the installer puts the product in its own folder and links its tools onto the user's PATH; one `update` command shows the changelog, then moves to the new release; no file merging. #1.0 #skeleton
 - [x] 1.0, step 1 — the same repo is a Claude Code plugin marketplace: skills, commands, agents and hooks ship as a versioned plugin; the global rules come from a SessionStart hook (under 10,000 characters); permissions stay in the instance's overlay. #1.0 #skeleton
