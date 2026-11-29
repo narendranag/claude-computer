@@ -6,7 +6,7 @@
 """gmail — read, send and label Gmail from the command line (scope: gmail.modify).
 
 Usage:
-  gmail search "query" [-n N] [--json]    Gmail search syntax, e.g. 'from:newsletter@x.com newer_than:1d'
+  gmail search "query" [-n N] [--json]    Gmail search syntax, e.g. 'from:newsletter@example.com newer_than:1d'
   gmail get <message-id> [--html]         one message as markdown-ish text (headers + body)
   gmail attachments <message-id> [--save DIR]
                                           list a message's attachments; --save writes them into DIR
