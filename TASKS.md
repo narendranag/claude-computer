@@ -10,7 +10,7 @@
 
 ## Next
 
-- [ ] 1.0 — the scaffolds against the real generators: run `new-app web|ssr|site|mobile|desktop` with network once and fix what CI finds. `web`, `ssr` and `site` were written offline (nothing installed or built: the package versions, TanStack Start's and Astro's Cloudflare wiring and the type checks are unproven); the `mobile` and `desktop` `lint` recipes call `pnpm biome`, which neither installs, and desktop has no lint script. #1.0 #build
+- [ ] 1.0 — `new-app mobile` and `desktop` against the real generators, once with network: install, lint, test, build, and fix what breaks (`web`, `ssr` and `site` were proven on 2026-11-30: a real `pnpm install`, typecheck, lint, test, build, and `/api/health` answering 200 in local workerd). #1.0 #build
 - [ ] 1.0 — PostHog claims left over: `claude/commands/new-app.md` and the DEV-GUIDELINES Analytics row say a key is wired into every scaffold; it is not. Say what is true (step 4 packs own analytics and errors). #1.0 #docs
 - [ ] 1.0 — setup's missing pieces: a `packages` step (the core `Brewfile`, `setup-tools.sh`, `macos-defaults.sh`, each confirmed), and Tailscale and other accounts left to packs. #1.0 #setup
 - [ ] 1.0 — the README and the diagrams (`docs/diagrams/render.py`) still describe the 0.x fork-and-pull flow: rewrite with step 5 (the words). #1.0 #docs

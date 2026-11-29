@@ -212,6 +212,10 @@ target() {
     printf '    skip the workflow structure check: no ruby\n'
   fi
 
+  # pnpm 10+ runs no install scripts it was not told to: without this, esbuild and workerd never fetch their binaries
+  # and `vite dev` has no workerd (found by a real install, 2026-11-30)
+  for b in esbuild workerd sharp; do grep -q "^  $b: true" "$d/pnpm-workspace.yaml" 2> /dev/null && ok "pnpm may build $b" || bad "pnpm-workspace.yaml does not allow $b to build"; done
+
   # the standard, as brains-audit reads it
   printf '[[brain]]\nname = "%s"\npath = "%s"\n\n' "$name" "$d" >> "$TOML"
   json="$(brains-audit "$name" --json 2> "$WORK/audit.err")"
