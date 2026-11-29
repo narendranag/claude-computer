@@ -9,16 +9,17 @@
 # Restores never overwrite: an existing DEST is an error. R2 keeps its copy.
 # Exit codes: 0 ok (search: found) · 1 failed / nothing found · 2 usage · 3 rclone missing · 4 no key / not admitted · 5 config
 set -euo pipefail
-. "$(dirname "$0")/../lib/common.sh"
+. "$(dirname "$0")/../../../lib/common.sh"
+. "$(dirname "$0")/../lib/r2.sh"
 cc_wants_help "$@"
 
 ARCHIVE="${CC_ARCHIVE:-$HOME/archive}"
 case "${1:-}" in
   "") cc_usage >&2; exit "$EX_USAGE" ;;
-  --reindex) exec "$(cc_product_path bin/archive-push)" --index-only ;;
+  --reindex) exec "$(cc_product_path packs/storage/bin/archive-push)" --index-only ;;
   --search)
     [ -n "${2:-}" ] || cc_die "$EX_USAGE" "--search needs text"
-    [ -f "$ARCHIVE/INDEX.md" ] || "$(cc_product_path bin/archive-push)" --index-only
+    [ -f "$ARCHIVE/INDEX.md" ] || "$(cc_product_path packs/storage/bin/archive-push)" --index-only
     grep -i -- "$2" "$ARCHIVE/INDEX.md" | grep '^- `' || exit "$EX_FAIL"
     exit "$EX_OK" ;;
   -*) cc_usage >&2; exit "$EX_USAGE" ;;

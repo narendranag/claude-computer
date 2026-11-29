@@ -112,6 +112,13 @@ def brew_expected(layers: list[str]) -> tuple[set[str], list[str]]:
     return names, problems
 
 
+def pack_brew() -> set[str]:
+    """Homebrew packages that the packs turned on need: expected, though they are in no Brewfile (docs/PACKS.md)."""
+    import cc_packs
+    cat = cc_packs.catalog(cc.PRODUCT)
+    return {short(b) for n in cc_packs.enabled_names() if (r := cat.get(n)) is not None and r.ok for b in r.data["needs"]["brew"]}
+
+
 def check_brew(fm: dict, text: str) -> list[str]:
     if not shutil.which("brew"):
         return ["brew not installed"]
@@ -119,6 +126,7 @@ def check_brew(fm: dict, text: str) -> list[str]:
     layers = layers if isinstance(layers, list) else [layers]
     expected, problems = brew_expected(layers)
     expected |= {short(x) for x in checked_section(text, "Brew")}
+    expected |= pack_brew()
     expected -= {short(x) for x in plain_section(text, "Brew skipped")}  # layer entries deliberately not installed
     casks = {short(x) for x in run(["brew", "list", "--cask", "-1"]).split()}
     # "missing" checks against everything installed (a recorded formula may also be a dependency);

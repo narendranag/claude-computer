@@ -11,7 +11,8 @@
 # Env: CC_RESOURCES (default ~/resources)
 # Exit codes: 0 ok · 1 sync failed (often: needs --resync) · 2 usage · 3 rclone missing · 4 no key / not admitted · 5 config
 set -euo pipefail
-. "$(dirname "$0")/../lib/common.sh"
+. "$(dirname "$0")/../../../lib/common.sh"
+. "$(dirname "$0")/../lib/r2.sh"
 cc_wants_help "$@"
 
 RES="${CC_RESOURCES:-$HOME/resources}"

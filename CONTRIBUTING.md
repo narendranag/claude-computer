@@ -64,7 +64,7 @@ CI (`.github/workflows/ci.yml`) does exactly this on every push. The `pre-push` 
 
 ## What's wanted
 
-- **Other cameras.** `bin/camera-ingest` now reads `CC_CAMERA_EXTS`, but the date and frame-number parsing has only met a handful of bodies. Sidecars, dual-card setups and cameras that name files differently are all open.
+- **Other cameras.** `camera-ingest` (the storage pack) now reads `CC_CAMERA_EXTS`, but the date and frame-number parsing has only met a handful of bodies. Sidecars, dual-card setups and cameras that name files differently are all open.
 - **Linux.** `lib/common.sh` already branches for it and `bin/schedule` refuses outright. Systemd user timers in place of launchd, and an honest account of what does not translate, would make headless boxes first-class.
 - **Other tools' equivalents.** Not everyone uses sops, Tailscale, R2, Obsidian or Ghostty. A clean second implementation behind the same script interface — another secret backend behind `cc_secret`, S3 instead of R2 — is more useful than an argument about which is better.
 - **Slash commands and scheduled jobs** you found you needed and the template does not have.

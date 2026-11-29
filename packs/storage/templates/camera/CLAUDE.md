@@ -2,7 +2,7 @@
 
 `~/library/camera` holds RAW files and videos, one folder per shoot per day. Not a git repo (files are 30–60 MB each). The cold copy lives in R2.
 
-System context: `~/claude-computer/docs/`.
+System context: `$CC_HOME/docs/`.
 
 This brain needs darktable, an optional manual install (`/setup` phase 6): Homebrew no longer ships it. If `darktable-cli` is missing, say so before Organise or Find.
 

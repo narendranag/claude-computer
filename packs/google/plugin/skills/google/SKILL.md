@@ -7,15 +7,15 @@ description: Read and write the user's Google Calendar, Gmail, Drive and Tasks, 
 
 Five tools, each answering `--help`, all signed in through one OAuth client. Reading is free; anything that sends, shares or publishes asks first.
 
-| Job                                         | Tool                                                    |
-| ------------------------------------------- | ------------------------------------------------------- |
-| What is on the calendar                     | `gcal today`, `gcal day DATE`, `gcal list`, `gcal at`   |
-| Find or add an event                        | `gcal search "text"`, `gcal add "title" --start --end`  |
-| Find and read mail                          | `gmail search "query"`, `gmail get ID`                  |
-| Write a reply                               | `gmail draft` (saves it, sends nothing)                 |
-| Files in Drive                              | `gdrive search`, `gdrive download`, `gdrive upload`     |
-| The user's high-level task list             | `gtasks lists`, `gtasks list`, `gtasks done`            |
-| GA4 and Tag Manager for a site              | `analytics init`, `setup`, `sync`, `report` (below)     |
+| Job                             | Tool                                                   |
+| ------------------------------- | ------------------------------------------------------ |
+| What is on the calendar         | `gcal today`, `gcal day DATE`, `gcal list`, `gcal at`  |
+| Find or add an event            | `gcal search "text"`, `gcal add "title" --start --end` |
+| Find and read mail              | `gmail search "query"`, `gmail get ID`                 |
+| Write a reply                   | `gmail draft` (saves it, sends nothing)                |
+| Files in Drive                  | `gdrive search`, `gdrive download`, `gdrive upload`    |
+| The user's high-level task list | `gtasks lists`, `gtasks list`, `gtasks done`           |
+| GA4 and Tag Manager for a site  | `analytics init`, `setup`, `sync`, `report` (below)    |
 
 - **Ask before `gmail send`, `gdrive share`, `analytics publish` and `gcal add` for other people.** Draft instead of sending: `gmail draft` writes it into Gmail for the user to read and send.
 - **A second account** (work, say) is `--account NAME` before the command: `gcal --account work today`. It has its own token and signs in the first time.

@@ -6,7 +6,7 @@
 # Usage: ./tests/packs.sh
 #
 # The "product" is a small synthetic one in a local repo: the real bin/claude-computer, settings-build and
-# schedule and notify, the libs they need, the real packs (google, research, telegram, vault), and three toy packs: notes (needs research, a
+# schedule and notify, the libs they need, the real packs (google, research, storage, telegram, vault), and three toy packs: notes (needs research, a
 # Homebrew package, a secret, an account and a job), loopa and loopb (each needs the other). Release
 # v1.0.0-p1 has them all; v1.0.0-p2 has no notes.
 #
@@ -126,7 +126,7 @@ cp -p "$ROOT/lib/cc.py" "$ROOT/lib/cc_setup.py" "$ROOT/lib/cc_packs.py" "$ROOT/l
 cp "$ROOT/settings/base.json" "$SRC/settings/"
 cp "$ROOT/claude/.claude-plugin/plugin.json" "$SRC/claude/.claude-plugin/"
 cp "$ROOT/templates/instance/packs.toml" "$SRC/templates/instance/"
-for p in google research telegram vault; do cp -R "$ROOT/packs/$p" "$SRC/packs/$p"; done
+for p in google research storage telegram vault; do cp -R "$ROOT/packs/$p" "$SRC/packs/$p"; done
 # the channel's tool is a stand-in that logs what notify gave it and fails when asked to; nothing reaches Telegram
 cat > "$SRC/packs/telegram/bin/tg-send" <<'EOF2'
 #!/bin/sh
@@ -221,7 +221,7 @@ says "off"
 silent " on "
 cc pack list --json; check_exit 0 $?
 is "$(jq -r '[.packs[] | select(.enabled)] | length' "$WORK/out")" 0 "json: none on"
-is "$(jq -r '[.packs[].name] | join(",")' "$WORK/out")" "google,loopa,loopb,notes,research,telegram,vault" "json: the packs of the release"
+is "$(jq -r '[.packs[].name] | join(",")' "$WORK/out")" "google,loopa,loopb,notes,research,storage,telegram,vault" "json: the packs of the release"
 is "$(jq -r '.release' "$WORK/out")" "v1.0.0-p1" "json: the release"
 cc pack list research; check_exit 2 $?
 
@@ -509,6 +509,27 @@ says "removed transcripts-sync"
 [ ! -e "$DATA/bin/vault-lint" ] && ok "vault-lint lost its wrapper" || bad "vault-lint is still wrapped"
 [ ! -f "$HOME/Library/LaunchAgents/local.claude-computer.vault-nightly.plist" ] && ok "the jobs' plists are gone" || bad "a plist is still there"
 is "$(settings '.enabledPlugins["operator-vault@operator"]')" "null" "settings: the pack's plugin is no longer enabled"
+is "$(enabled)" "" "packs.toml: nothing on"
+
+# ------------------------------------------------------------------
+banner "(13) the storage pack: tools that source the pack's own lib, a job, two brew packages"
+: > "$STUB_LOG.brew"
+cc pack add storage --yes; check_exit 0 $?
+grep -q '^install rclone exiftool$' "$STUB_LOG.brew" && ok "brew install rclone exiftool (a stub)" || bad "brew log: $(cat "$STUB_LOG.brew")"
+for s in r2.access_key_id r2.secret_access_key r2.endpoint r2.bucket r2-crypt.password r2-crypt.salt; do says "secrets set $s"; done
+says "not checked: you need A Cloudflare account with R2 turned on"
+for t in archive-push archive-pull camera-ingest resources-sync; do [ -x "$DATA/bin/$t" ] && ok "wrapper: $t" || bad "no wrapper for $t"; done
+archive-push --help > "$WORK/out" 2> "$WORK/err"; check_exit 0 $?
+says "archive-push"
+is "$(settings '.enabledPlugins["operator-storage@operator"]')" "true" "settings: operator-storage@operator enabled"
+[ -f "$HOME/Library/LaunchAgents/local.claude-computer.resources-sync.plist" ] && ok "job plist: resources-sync" || bad "no plist for resources-sync"
+cc pack doctor storage --json
+is "$(check_row storage/secret)" "problem,problem,problem,problem,problem,problem" "doctor: six secrets named, none set"
+is "$(check_row storage/brew)" "ok,ok" "doctor: rclone and exiftool installed"
+is "$(check_row storage/job)" "ok" "doctor: the job is loaded"
+cc pack remove storage; check_exit 0 $?
+says "removed resources-sync"
+[ ! -e "$DATA/bin/archive-push" ] && ok "archive-push lost its wrapper" || bad "archive-push is still wrapped"
 is "$(enabled)" "" "packs.toml: nothing on"
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"

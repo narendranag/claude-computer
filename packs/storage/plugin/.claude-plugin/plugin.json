@@ -1,0 +1,12 @@
+{
+  "name": "operator-storage",
+  "version": "1.0.0",
+  "description": "Claude's side of the storage pack: /archive and /retrieve for the R2 cold archive.",
+  "license": "MIT",
+  "keywords": [
+    "storage",
+    "archive",
+    "r2",
+    "backup"
+  ]
+}

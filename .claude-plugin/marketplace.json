@@ -36,6 +36,12 @@
       "source": "./packs/vault/plugin",
       "description": "Claude's side of the vault pack: the inbox, transcripts, the daily note and graduating a project, and how audio becomes notes.",
       "category": "productivity"
+    },
+    {
+      "name": "operator-storage",
+      "source": "./packs/storage/plugin",
+      "description": "Claude's side of the storage pack: /archive and /retrieve for the R2 cold archive.",
+      "category": "productivity"
     }
   ]
 }

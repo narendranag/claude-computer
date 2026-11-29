@@ -1,0 +1,31 @@
+# storage — cold storage in Cloudflare R2: the archive, the camera library, encrypted resources. See docs/PACKS.md for the format.
+schema = 1
+name = "storage"
+summary = "Cold storage in R2: archive-push and archive-pull, camera-ingest, and an encrypted two-way resources-sync."
+version = "1.0.0"
+
+[needs]
+packs = []
+# rclone talks to R2; exiftool reads the camera's files for camera-ingest.
+brew = ["rclone", "exiftool"]
+# Names in the secrets store, as name.field. Set each yourself: secrets set <name>.<field>
+# r2-crypt.password and r2-crypt.salt are the two passwords of the encryption over ~/resources (resources-sync).
+secrets = [
+  "r2.access_key_id",
+  "r2.secret_access_key",
+  "r2.endpoint",
+  "r2.bucket",
+  "r2-crypt.password",
+  "r2-crypt.salt",
+]
+accounts = ["A Cloudflare account with R2 turned on, a bucket, and an R2 API token for it"]
+
+# Hourly: bisync of ~/resources with the encrypted remote. The first run, and any after an interruption, wants
+# `resources-sync --resync --yes` by hand (it can bring back deleted files, so it never runs by itself).
+[[job]]
+name = "resources-sync"
+schedule = "interval:3600"
+command = "resources-sync"
+
+[ci]
+keep = ["packs/storage/*"]

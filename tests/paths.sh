@@ -117,15 +117,17 @@ $f: $hits"
 done
 if [ -z "$bad_lines" ]; then ok "bin/ finds the lib with the one bootstrap line and nothing else"; else bad "a script in bin/ locates a root itself:$bad_lines"; fi
 # A pack's tools sit two folders deeper (packs/<name>/bin), so their bootstrap line climbs three; a pack that
-# has a lib/ of its own adds the one line the core uses, for the lib beside its bin/.
+# has a lib/ of its own adds one line for the lib beside its bin/ (a Python tool the line the core uses, a bash
+# tool a `. "$(dirname "$0")/../lib/<name>.sh"`).
 pboot_sh='^[0-9]+:\. "\$\(dirname "\$0"\)/\.\./\.\./\.\./lib/common\.sh"$'
+pown_sh='^[0-9]+:\. "\$\(dirname "\$0"\)/\.\./lib/[a-z0-9-]+\.sh"$'
 pboot_py='^[0-9]+:sys\.path\.insert\(0, str\(Path\(__file__\)\.resolve\(\)\.parent\.parent\.parent\.parent / "lib"\)\)( +# .*)?$'
 # ...and a pack's own lib/ (packs/<name>/lib) is the folder beside its bin/, the same line the core's tools use.
 pown_py='^[0-9]+:sys\.path\.insert\(0, str\(Path\(__file__\)\.resolve\(\)\.parent\.parent / "lib"\)\)( +# .*)?$'
 bad_lines=""
 for f in packs/*/bin/*; do
   [ -f "$f" ] || continue
-  hits="$(grep -nE 'dirname "\$0"|dirname \$0|BASH_SOURCE|__file__|\.\./\.\.' "$f" | grep -vE "$pboot_sh" | grep -vE "$pboot_py" | grep -vE "$pown_py" || true)"
+  hits="$(grep -nE 'dirname "\$0"|dirname \$0|BASH_SOURCE|__file__|\.\./\.\.' "$f" | grep -vE "$pboot_sh" | grep -vE "$pboot_py" | grep -vE "$pown_sh" | grep -vE "$pown_py" || true)"
   [ -z "$hits" ] || bad_lines="$bad_lines
 $f: $hits"
 done

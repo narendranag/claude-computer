@@ -19,7 +19,8 @@
 # Env: CC_ARCHIVE (default ~/archive)
 # Exit codes: 0 ok · 1 upload or verify failed · 2 usage · 3 rclone/jq missing · 4 no key / not admitted · 5 config
 set -euo pipefail
-. "$(dirname "$0")/../lib/common.sh"
+. "$(dirname "$0")/../../../lib/common.sh"
+. "$(dirname "$0")/../lib/r2.sh"
 cc_wants_help "$@"
 cc_need jq
 
