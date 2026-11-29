@@ -15,18 +15,17 @@ brew install gitleaks shellcheck jq sops age   # what the checks need
 Before opening a pull request, run what CI runs:
 
 ```bash
-shellcheck bin/* lib/*.sh lib/ci/*.sh *.sh tests/*.sh .githooks/* claude/hooks/*.sh
+shellcheck bin/* lib/*.sh lib/ci/*.sh *.sh tests/*.sh .githooks/* claude/hooks/*.sh packs/*/bin/* packs/*/tests/*.sh
 bash -n <each of those>
 ./tests/install-dry-run.sh          # install.sh's tool phases and its plan, through simulated machines, on stubs
 ./tests/install-product.sh          # install.sh's product phase for real: the product, the ~/.zshrc block, the handover, in a throwaway HOME
-./tests/vault-setup.sh              # vault-setup through eight, on stubbed curl and gh
 ./tests/secrets.sh                  # bin/secrets on real sops and age, throwaway keys (brew install sops age)
 ./tests/settings-build.sh           # bin/settings-build: base + overlay into ~/.claude/settings.json, in a temp HOME
 ./tests/plugin-layout.sh            # claude/ as a plugin: one version, hooks.json, RULES.md under its size cap, the agents, compact-restore
 ./tests/bye-check.sh                # bin/bye-check on throwaway repos: clean, dirty, unpushed, stash, no upstream, nested, the Resume line
 ./tests/pre-push.sh                 # the pre-push hook, on a throwaway repo with stubbed shellcheck and uvx
 ./tests/ci-changes.sh               # lib/ci: which commits need the code jobs, and the deploy gate, on stubbed gh
-./tests/google-account.sh           # lib/google_auth.py's --account and ACCOUNT_SCOPES, on fake Google libraries
+for t in packs/*/tests/*.sh; do "$t"; done  # each pack's own tests (packs/<name>/tests/), offline
 ./tests/design.sh                   # claude/DESIGN.md and the dashboard's stylesheet: same tokens, text at 4.5:1
 ./tests/paths.sh                    # CC_PRODUCT and CC_HOME: found through symlinks, overridable, no script finding a root itself
 ./tests/claude-computer.sh          # bin/claude-computer: install, update, rollback, doctor on a throwaway data folder and a stub claude
@@ -65,7 +64,7 @@ CI (`.github/workflows/ci.yml`) does exactly this on every push. The `pre-push` 
 
 ## What's wanted
 
-- **Other cameras.** `bin/camera-ingest` now reads `CC_CAMERA_EXTS`, but the date and frame-number parsing has only met a handful of bodies. Sidecars, dual-card setups and cameras that name files differently are all open.
+- **Other cameras.** `camera-ingest` (the storage pack) now reads `CC_CAMERA_EXTS`, but the date and frame-number parsing has only met a handful of bodies. Sidecars, dual-card setups and cameras that name files differently are all open.
 - **Linux.** `lib/common.sh` already branches for it and `bin/schedule` refuses outright. Systemd user timers in place of launchd, and an honest account of what does not translate, would make headless boxes first-class.
 - **Other tools' equivalents.** Not everyone uses sops, Tailscale, R2, Obsidian or Ghostty. A clean second implementation behind the same script interface — another secret backend behind `cc_secret`, S3 instead of R2 — is more useful than an argument about which is better.
 - **Slash commands and scheduled jobs** you found you needed and the template does not have.

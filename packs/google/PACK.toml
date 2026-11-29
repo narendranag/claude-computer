@@ -1,0 +1,19 @@
+# google — Calendar, Gmail, Drive, Tasks and Analytics. See docs/PACKS.md for the format.
+schema = 1
+name = "google"
+summary = "Google from the command line: gcal, gmail, gdrive, gtasks, and analytics for GA4 and Tag Manager."
+version = "1.0.0"
+
+[needs]
+packs = []
+brew = []
+# Names in the secrets store, as name.field. Set each yourself: secrets set <name>.<field>
+# The first sign-in of any tool stores google.token (and google.token_acct_NAME for a second account) by itself.
+secrets = ["google.credentials"]
+accounts = [
+  "A Google account, and an OAuth client of your own for it (a Desktop app in a Google Cloud project with the Gmail, Calendar, Drive, Tasks and Analytics APIs on); its credentials.json is google.credentials, and the first run of any tool opens a browser for you to sign in",
+  "For analytics: a Google Analytics and a Google Tag Manager account to create properties and containers in",
+]
+
+[ci]
+keep = ["packs/google/*"]

@@ -10,7 +10,6 @@ brew "gh"
 brew "age"                              # one key per machine for the secrets store
 brew "sops"                             # secrets/secrets.yaml: names in clear, values encrypted
 brew "gitleaks"                         # pre-commit secret scan
-brew "rclone"                           # R2: archive, camera cold copy, resources (crypt)
 brew "mas"                              # Mac App Store CLI
 brew "jq"                               # every hook parses its input with it
 brew "coreutils"                        # gtimeout, used by the session-start and stop hooks
@@ -56,7 +55,6 @@ brew "ffmpeg"
 brew "imagemagick"
 brew "pandoc"
 brew "poppler"
-brew "exiftool"
 brew "ocrmypdf"
 
 # --- Apps -------------------------------------------------------------------
@@ -65,12 +63,11 @@ cask "ghostty"
 cask "tailscale-app"
 cask "google-chrome"
 cask "visual-studio-code"
-cask "obsidian"
 cask "claude"
 cask "telegram"
 cask "iina"
 cask "libreoffice"                      # headless document conversion as a build tool
-cask "macparakeet" if Hardware::CPU.arm? # on-device dictation + transcription → vault inbox; Apple silicon, macOS 14+
+cask "macparakeet" if Hardware::CPU.arm? # on-device dictation + transcription → the vault pack's inbox; Apple silicon, macOS 14+
 cask "font-meslo-lg-nerd-font"
 cask "qlmarkdown"                       # Quick Look: markdown
 cask "syntax-highlight"                 # Quick Look: source code

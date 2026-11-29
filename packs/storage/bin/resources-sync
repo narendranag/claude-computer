@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# resources-sync — two-way encrypted sync of ~/resources with R2.
+#
+# Usage:
+#   resources-sync [--dry-run]        normal bisync (newer file wins on conflict)
+#   resources-sync --resync --yes     rebuild the bisync baseline. Needed on first run and after an
+#                                     interrupted run. Can resurrect deleted files — hence --yes.
+#
+# Remote: rescrypt: = rclone crypt over r2:<bucket>/resources (file and folder names encrypted).
+# Keys from the secrets store; no rclone.conf on disk. See docs/SECRETS.md.
+# Env: CC_RESOURCES (default ~/resources)
+# Exit codes: 0 ok · 1 sync failed (often: needs --resync) · 2 usage · 3 rclone missing · 4 no key / not admitted · 5 config
+set -euo pipefail
+. "$(dirname "$0")/../../../lib/common.sh"
+. "$(dirname "$0")/../lib/r2.sh"
+cc_wants_help "$@"
+
+RES="${CC_RESOURCES:-$HOME/resources}"
+dry=0; resync=0; yes=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) dry=1; shift ;;
+    --resync) resync=1; shift ;;
+    --yes) yes=1; shift ;;
+    *) cc_usage >&2; exit "$EX_USAGE" ;;
+  esac
+done
+[ -d "$RES" ] || cc_die "$EX_CONFIG" "$RES does not exist"
+if [ "$resync" -eq 1 ] && [ "$yes" -eq 0 ] && [ "$dry" -eq 0 ]; then
+  cc_die "$EX_USAGE" "--resync rebuilds the baseline and can bring back deleted files. Re-run with --yes, or --dry-run first."
+fi
+
+cc_crypt_env
+args=(bisync "$RES" rescrypt: --conflict-resolve newer --resilient --recover --max-lock 2m
+      --exclude ".DS_Store" --exclude "._*" --verbose)
+[ "$dry" -eq 1 ] && args+=(--dry-run)
+[ "$resync" -eq 1 ] && args+=(--resync)
+
+cc_info "[$(cc_host)] resources-sync$([ "$resync" -eq 1 ] && echo ' (resync)')$([ "$dry" -eq 1 ] && echo ' (dry run)')"
+if ! rclone "${args[@]}"; then
+  cc_die "$EX_FAIL" "bisync failed. If it says the baseline is missing or out of date: resources-sync --resync --dry-run, then --resync --yes"
+fi

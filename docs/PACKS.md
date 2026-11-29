@@ -48,7 +48,7 @@ packs/research/
     commands/<command>.md
 ```
 
-Its tools follow the same contract as the core's (`docs/DEV-GUIDELINES.md`, "CLI tools"): one file, `--help` first, `--json` where there is data to give, the shared exit codes, secrets only through `cc.secret` or `cc_secret`. A tool in `packs/<name>/bin/` finds the shared `lib/` of the product three folders up, which is the one bootstrap line `tests/paths.sh` allows there.
+Its tools follow the same contract as the core's (`docs/DEV-GUIDELINES.md`, "CLI tools"): one file, `--help` first, `--json` where there is data to give, the shared exit codes, secrets only through `cc.secret` or `cc_secret`. A tool in `packs/<name>/bin/` finds the shared `lib/` of the product three folders up, which is the bootstrap line `tests/paths.sh` allows there. A pack with a `lib/` of its own (the google pack's `google_auth.py`) adds one line for the folder beside its `bin/`, after the product's: `sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))` in Python (the line the core's tools use), `. "$(dirname "$0")/../lib/<name>.sh"` in bash (the storage pack's `r2.sh`).
 
 The plugin is named `operator-<name>`, is listed in the root `.claude-plugin/marketplace.json` with `"source": "./packs/<name>/plugin"`, and carries the pack's version, so Claude Code sees an update when you change the pack. It has `skills/` or `commands/` or both. One plugin per pack means turning a pack off really removes its skills.
 
@@ -71,6 +71,9 @@ name = "digest"                 # lowercase letters, digits, '-'; not one of sch
 schedule = "daily:06:00"        # interval:SECONDS, daily:HH:MM, weekly:DAY:HH:MM (Sunday is 0) or watch:PATH
 command = "digest --quiet"      # run under zsh -lc, with the pack's and the core's tools on PATH
 
+[notify]                        # optional: a channel for `notify --urgent`
+channel = "bin/tg-send"         # one of the pack's tools, called as: tg-send "text"
+
 [ci]
 keep = ["packs/research/*"]     # globs that count as this pack's code, so a commit touching only them runs its tests
 ```
@@ -84,10 +87,14 @@ keep = ["packs/research/*"]     # globs that count as this pack's code, so a com
 | `needs.brew`     | no       | Homebrew formulae or casks. Presence is `brew list --versions`.                                                                                                                     |
 | `needs.secrets`  | no       | `name.field` in `secrets/secrets.yaml`. A value is set when the store has an encrypted one; the reader looks at the file's layout and never decrypts.                               |
 | `needs.accounts` | no       | Plain words, for the person: "a Cloudflare account". Always "not checked".                                                                                                          |
-| `job`            | no       | Installed by `pack add`, removed by `pack remove`.                                                                                                                                  |
+| `notify.channel` | no       | A tool of the pack, as `bin/<tool>`. `notify --urgent` calls it with the text, once the message is logged and the banner is shown. See "Notify channels" below.                     |
 | `ci.keep`        | no       | Globs that count as this pack's code. Each must be covered by `CI_KEEP` in `.github/workflows/ci.yml` (`packs/*` covers the pack's own folder); `tests/plugin-layout.sh` checks it. |
 
 `lib/contracts.py` reads the file with `read_pack_manifest`, which returns the usual statuses (`ok`, `missing`, `broken`, `newer`). A newer `schema` is `newer` and a pack with a manifest that is not `ok` cannot be turned on. Unknown keys are ignored.
+
+## Notify channels
+
+`notify` logs every message, shows a banner for an urgent one, and then calls the channel of every pack that is on and declares one, in the order `packs.toml` lists them: `<tool> "text"`, with a minute to answer. A channel that fails, or is missing, is named on stderr and never fails `notify`: the message is already in the log. A message that is not urgent reaches no channel. A hook or a script that wants to tell the user something calls `notify`, never a pack's tool, so it works with the pack off.
 
 ## `packs.toml`
 
@@ -105,8 +112,12 @@ Each pack's `tests/*.sh` run offline in the product's CI, in the same job as the
 
 ## The packs
 
-| Pack       | What it adds                                                           |
-| ---------- | ---------------------------------------------------------------------- |
-| `research` | `tavily`, `exa`, `firecrawl` and `browse`, and a skill that picks one. |
+| Pack       | What it adds                                                                                                                                                                                            |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `research` | `tavily`, `exa`, `firecrawl` and `browse`, and a skill that picks one.                                                                                                                                  |
+| `google`   | `gcal`, `gmail`, `gdrive`, `gtasks` and `analytics` (GA4, Tag Manager), and a skill for them.                                                                                                           |
+| `vault`    | `vault-setup`, `vault-nightly`, `vault-lint`, `capture`, `transcripts-sync`, `tasks-sync` and `commitments`; `/inbox`, `/transcripts`, `/today` and `/graduate`; the skill for audio; the vault's jobs. |
+| `storage`  | `archive-push`, `archive-pull`, `camera-ingest` and `resources-sync`; `/archive` and `/retrieve`; the scaffolds for the archive, the camera library and the resources; one hourly job.                  |
+| `telegram` | `tg-send`, and the channel that makes `notify --urgent` reach your phone.                                                                                                                               |
 
-More packs move out of the core one at a time; `claude-computer pack list` shows what your release has.
+More packs move out of the core one at a time; `claude-computer pack list` shows what your release has. A pack's code, scaffolds and tests all live in its folder: `templates/` for what its tools copy out (the vault's skeleton, the analytics defaults), `plugin/hooks/hooks.json` for a hook its plugin brings (the vault's).

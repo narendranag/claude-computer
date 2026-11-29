@@ -6,7 +6,7 @@
 # Usage: ./tests/packs.sh
 #
 # The "product" is a small synthetic one in a local repo: the real bin/claude-computer, settings-build and
-# schedule, the libs they need, the real packs/research, and three toy packs: notes (needs research, a
+# schedule and notify, the libs they need, the real packs (google, research, storage, telegram, vault), and three toy packs: notes (needs research, a
 # Homebrew package, a secret, an account and a job), loopa and loopb (each needs the other). Release
 # v1.0.0-p1 has them all; v1.0.0-p2 has no notes.
 #
@@ -121,12 +121,18 @@ export PATH="$INSTBIN:$DATA/bin:$STUB:$BASEPATH"
 
 # ------------------------------------------------------------------ a source repo
 mkdir -p "$SRC/bin" "$SRC/lib" "$SRC/settings" "$SRC/.claude-plugin" "$SRC/claude/.claude-plugin" "$SRC/templates/instance" "$SRC/packs"
-cp -p "$ROOT/bin/claude-computer" "$ROOT/bin/settings-build" "$ROOT/bin/schedule" "$SRC/bin/"
+cp -p "$ROOT/bin/claude-computer" "$ROOT/bin/settings-build" "$ROOT/bin/schedule" "$ROOT/bin/notify" "$SRC/bin/"
 cp -p "$ROOT/lib/cc.py" "$ROOT/lib/cc_setup.py" "$ROOT/lib/cc_packs.py" "$ROOT/lib/contracts.py" "$ROOT/lib/common.sh" "$SRC/lib/"
 cp "$ROOT/settings/base.json" "$SRC/settings/"
 cp "$ROOT/claude/.claude-plugin/plugin.json" "$SRC/claude/.claude-plugin/"
 cp "$ROOT/templates/instance/packs.toml" "$SRC/templates/instance/"
-cp -R "$ROOT/packs/research" "$SRC/packs/research"
+for p in google research storage telegram vault; do cp -R "$ROOT/packs/$p" "$SRC/packs/$p"; done
+# the channel's tool is a stand-in that logs what notify gave it and fails when asked to; nothing reaches Telegram
+cat > "$SRC/packs/telegram/bin/tg-send" <<'EOF2'
+#!/bin/sh
+echo "tg-send: $*" >> "$STUB_LOG.tg"
+[ -z "${STUB_TG_FAIL:-}" ] || { echo "telegram: chat not found" >&2; exit 1; }
+EOF2
 cat > "$SRC/bin/hello" <<'EOF'
 #!/bin/sh
 echo hello
@@ -215,7 +221,7 @@ says "off"
 silent " on "
 cc pack list --json; check_exit 0 $?
 is "$(jq -r '[.packs[] | select(.enabled)] | length' "$WORK/out")" 0 "json: none on"
-is "$(jq -r '[.packs[].name] | join(",")' "$WORK/out")" "loopa,loopb,notes,research" "json: the four packs of the release"
+is "$(jq -r '[.packs[].name] | join(",")' "$WORK/out")" "google,loopa,loopb,notes,research,storage,telegram,vault" "json: the packs of the release"
 is "$(jq -r '.release' "$WORK/out")" "v1.0.0-p1" "json: the release"
 cc pack list research; check_exit 2 $?
 
@@ -291,7 +297,7 @@ grep -q '^bootstrap ' "$STUB_LOG.launchctl" && ok "launchctl bootstrap (a stub)"
 "$DATA/bin/schedule" list > "$WORK/out" 2> "$WORK/err"; check_exit 0 $?
 says "notes-tick"
 says "a pack's"
-run "$DATA/bin/schedule" define tasks-sync interval:60 true; check_exit 2 $?
+run "$DATA/bin/schedule" define map-check interval:60 true; check_exit 2 $?
 run "$DATA/bin/schedule" define bad-when "every day" true; check_exit 2 $?
 
 # ------------------------------------------------------------------
@@ -422,6 +428,109 @@ is "$(settings '.enabledPlugins["operator-notes@operator"]')" "true" "rollback: 
 cc pack doctor notes --json
 is "$(check_row notes/tools)" "ok" "rollback: notes' tools are linked"
 is "$(check_row notes/plugin)" "ok" "rollback: notes' plugin is at the release's version"
+
+# ------------------------------------------------------------------
+banner "(11) the telegram pack is a channel of notify --urgent"
+cc pack remove notes --yes > /dev/null 2>&1
+cc pack remove research --yes > /dev/null 2>&1
+is "$(enabled)" "" "nothing on to begin with"
+export CC_NOTIFY_BANNER=off
+: > "$STUB_LOG.tg"
+run "$DATA/bin/notify" --urgent "nobody is listening"; check_exit 0 $?
+is "$(grep -c . "$STUB_LOG.tg")" 0 "no pack on: no channel is called"
+is "$(jq -r .text "$CC_STATE/notify.jsonl" | tail -1)" "nobody is listening" "…and the message is in the log"
+cc pack add telegram --yes; check_exit 0 $?
+says "secrets set telegram.token"
+says "secrets set telegram.chat_id"
+says "not checked: you need A Telegram account and a bot of your own"
+[ -x "$DATA/bin/tg-send" ] && ok "wrapper: tg-send" || bad "no wrapper for tg-send"
+is "$(settings '.enabledPlugins["operator-telegram@operator"]')" "true" "settings: operator-telegram@operator enabled"
+run "$DATA/bin/notify" "only for the log"; check_exit 0 $?
+is "$(grep -c . "$STUB_LOG.tg")" 0 "a message that is not urgent never reaches the channel"
+run "$DATA/bin/notify" --urgent "the build is red"; check_exit 0 $?
+is "$(cat "$STUB_LOG.tg")" "tg-send: the build is red" "an urgent one is handed to tg-send as the text"
+silent "channel failed"
+is "$(jq -r .text "$CC_STATE/notify.jsonl" | tail -1)" "the build is red" "…after it is in the log"
+: > "$STUB_LOG.tg"
+STUB_TG_FAIL=1 run "$DATA/bin/notify" --urgent "the channel is down"; check_exit 0 $?
+says "notify: the telegram channel failed (telegram: chat not found); the message is in the log"
+is "$(jq -r .text "$CC_STATE/notify.jsonl" | tail -1)" "the channel is down" "a failing channel leaves the message in the log"
+is "$(grep -c . "$STUB_LOG.tg")" 1 "it was tried once"
+cc pack doctor telegram --json
+is "$(check_row telegram/secret)" "problem,problem" "doctor: both secrets named, not set"
+is "$(check_row telegram/tools)" "ok" "doctor: tg-send linked"
+cc pack remove telegram; check_exit 0 $?
+: > "$STUB_LOG.tg"
+run "$DATA/bin/notify" --urgent "after remove"; check_exit 0 $?
+is "$(grep -c . "$STUB_LOG.tg")" 0 "the pack off: the channel is not called"
+[ ! -e "$DATA/bin/tg-send" ] && ok "tg-send lost its wrapper" || bad "tg-send is still wrapped"
+# a manifest with a channel that is not one of its tools is broken
+mkdir -p "$WORK/badpack/bad"
+printf 'name = "bad"\nsummary = "x"\nversion = "1.0.0"\n[notify]\nchannel = "../bin/evil"\n' > "$WORK/badpack/bad/PACK.toml"
+is "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1] + "/lib"); import contracts; r = contracts.read_pack_manifest(sys.argv[2]); print(r.status)' "$ROOT" "$WORK/badpack/bad/PACK.toml")" "broken" "notify.channel must be bin/<tool>"
+
+# ------------------------------------------------------------------
+banner "(12) the vault pack: tools, jobs, a plugin with its own hook"
+cc pack add vault --yes; check_exit 0 $?
+grep -q '^install obsidian$' "$STUB_LOG.brew" && ok "brew install obsidian (a stub)" || bad "brew log: $(cat "$STUB_LOG.brew")"
+says "optionally, a private GitHub repository for the vault"
+silent "secrets set"
+is "$(enabled)" "vault" "packs.toml: vault is on; it needs no other pack"
+for t in vault-setup vault-nightly vault-lint capture transcripts-sync tasks-sync commitments; do [ -x "$DATA/bin/$t" ] && ok "wrapper: $t" || bad "no wrapper for $t"; done
+grep -qF "$DATA/current/packs/vault/bin/vault-lint" "$DATA/bin/vault-lint" && ok "vault-lint runs the pack's tool through current" || bad "wrapper: $(cat "$DATA/bin/vault-lint")"
+is "$(settings '.enabledPlugins["operator-vault@operator"]')" "true" "settings: operator-vault@operator enabled"
+for j in tasks-sync capture daily-note vault-nightly transcripts-sync; do
+  [ -f "$HOME/Library/LaunchAgents/local.claude-computer.$j.plist" ] && ok "job plist: $j" || bad "no plist for the job $j"
+done
+P="$HOME/Library/LaunchAgents/local.claude-computer.transcripts-sync.plist"
+grep -qF "<string>$HOME/Library/Application Support/MacParakeet/macparakeet.db</string>" "$P" && ok "the watched file's ~/ is this home" || bad "plist: $(cat "$P")"
+P="$HOME/Library/LaunchAgents/local.claude-computer.daily-note.plist"
+grep -qF "<integer>6</integer>" "$P" && grep -qF "Bash(commitments brief:*)" "$P" && ok "daily-note: 06:30, and the fence names commitments by name" || bad "plist: $(cat "$P")"
+"$DATA/bin/schedule" list > "$WORK/out" 2> "$WORK/err"; check_exit 0 $?
+says "vault-nightly"
+says "a pack's"
+cc pack doctor vault --json; check_exit 0 $?
+is "$(check_row vault/job)" "ok,ok,ok,ok,ok" "doctor: five jobs loaded"
+is "$(check_row vault/brew)" "ok" "doctor: obsidian is installed"
+is "$(check_row vault/account)" "not checked,not checked,not checked" "doctor: the accounts are named, never ok"
+# the vault plugin's own SessionStart hook: the pack's tools, only when there is a vault
+HOOK="$DATA/current/packs/vault/plugin/hooks/session-start.sh"
+mkdir -p "$WORK/hookstub"
+printf '#!/bin/sh\necho "tasks-sync ran"\n' > "$WORK/hookstub/tasks-sync"; chmod +x "$WORK/hookstub/tasks-sync"
+run "$HOOK"; check_exit 0 $?
+is "$(cat "$WORK/out")" "" "no ~/vault: the hook says nothing and runs nothing"
+mkdir -p "$HOME/vault"
+PATH="$WORK/hookstub:$PATH" run "$HOOK"; check_exit 0 $?
+is "$(cat "$WORK/out")" "tasks-sync ran" "a vault: the hook runs tasks-sync"
+grep -q "tasks-sync\|transcripts-sync" "$DATA/current/claude/hooks/session-start.sh" && bad "the core's SessionStart hook still calls the vault's tools" || ok "the core's SessionStart hook no longer calls the vault's tools"
+cc pack remove vault; check_exit 0 $?
+says "removed capture"
+says "removed transcripts-sync"
+[ ! -e "$DATA/bin/vault-lint" ] && ok "vault-lint lost its wrapper" || bad "vault-lint is still wrapped"
+[ ! -f "$HOME/Library/LaunchAgents/local.claude-computer.vault-nightly.plist" ] && ok "the jobs' plists are gone" || bad "a plist is still there"
+is "$(settings '.enabledPlugins["operator-vault@operator"]')" "null" "settings: the pack's plugin is no longer enabled"
+is "$(enabled)" "" "packs.toml: nothing on"
+
+# ------------------------------------------------------------------
+banner "(13) the storage pack: tools that source the pack's own lib, a job, two brew packages"
+: > "$STUB_LOG.brew"
+cc pack add storage --yes; check_exit 0 $?
+grep -q '^install rclone exiftool$' "$STUB_LOG.brew" && ok "brew install rclone exiftool (a stub)" || bad "brew log: $(cat "$STUB_LOG.brew")"
+for s in r2.access_key_id r2.secret_access_key r2.endpoint r2.bucket r2-crypt.password r2-crypt.salt; do says "secrets set $s"; done
+says "not checked: you need A Cloudflare account with R2 turned on"
+for t in archive-push archive-pull camera-ingest resources-sync; do [ -x "$DATA/bin/$t" ] && ok "wrapper: $t" || bad "no wrapper for $t"; done
+archive-push --help > "$WORK/out" 2> "$WORK/err"; check_exit 0 $?
+says "archive-push"
+is "$(settings '.enabledPlugins["operator-storage@operator"]')" "true" "settings: operator-storage@operator enabled"
+[ -f "$HOME/Library/LaunchAgents/local.claude-computer.resources-sync.plist" ] && ok "job plist: resources-sync" || bad "no plist for resources-sync"
+cc pack doctor storage --json
+is "$(check_row storage/secret)" "problem,problem,problem,problem,problem,problem" "doctor: six secrets named, none set"
+is "$(check_row storage/brew)" "ok,ok" "doctor: rclone and exiftool installed"
+is "$(check_row storage/job)" "ok" "doctor: the job is loaded"
+cc pack remove storage; check_exit 0 $?
+says "removed resources-sync"
+[ ! -e "$DATA/bin/archive-push" ] && ok "archive-push lost its wrapper" || bad "archive-push is still wrapped"
+is "$(enabled)" "" "packs.toml: nothing on"
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

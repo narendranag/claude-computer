@@ -139,7 +139,7 @@ The reader returns `{frontmatter, checked}`, where `checked` maps each heading t
 
 ## `notify.jsonl`
 
-One JSON object per line, written by `notify` before any channel is tried, so the Feed is complete even when delivery fails.
+One JSON object per line, written by `notify` before any channel is tried, so the Feed is complete even when delivery fails. The channels are the banner and each pack's `[notify] channel` (`docs/PACKS.md`).
 
 ```json
 {

@@ -542,6 +542,7 @@ PACK_SLUG = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 PACK_VERSION = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 PACK_BREW = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@._+/-]*$")
 PACK_SECRET = re.compile(r"^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")
+PACK_CHANNEL = re.compile(r"^bin/[A-Za-z0-9][A-Za-z0-9._-]*$")
 PACK_SCHEDULE = re.compile(r"^(interval:\d+|daily:\d{1,2}:\d{2}|weekly:[0-6]:\d{1,2}:\d{2}|watch:\S.*)$")
 
 
@@ -559,7 +560,8 @@ def _string_list(table: dict, key: str, ok, what: str, where: str, problems: lis
 
 def read_pack_manifest(path: Path) -> Read:
     """A pack's PACK.toml. data: {name, summary, version, dir, needs: {packs, brew, secrets, accounts},
-    jobs: [{name, schedule, command}], ci: {keep}}. The folder holding it must be named for the pack."""
+    jobs: [{name, schedule, command}], notify: {channel}, ci: {keep}}. The folder holding it must be named for the
+    pack. notify.channel is "" or the pack's tool, as bin/<tool>, that `notify --urgent` calls."""
     p = Path(path)
     text, early = _load_text(p)
     if early:
@@ -610,6 +612,13 @@ def read_pack_manifest(path: Path) -> Read:
         else:
             seen.add(jname)
             jobs.append({"name": jname, "schedule": sched, "command": cmd})
+    nt = doc.get("notify", {})
+    channel = nt.get("channel", "") if isinstance(nt, dict) else ""
+    if not isinstance(nt, dict):
+        problems.append(f"{where}: [notify] must be a table")
+    elif not isinstance(channel, str) or (channel and not PACK_CHANNEL.match(channel)):
+        problems.append(f"{where}: notify.channel must be one of the pack's tools, as bin/<tool>")
+        channel = ""
     ci = doc.get("ci", {})
     keep = _string_list(ci if isinstance(ci, dict) else {}, "keep", lambda x: True, "globs", where, problems)
     if not isinstance(ci, dict):
@@ -617,7 +626,7 @@ def read_pack_manifest(path: Path) -> Read:
     data = {"name": name if isinstance(name, str) else p.parent.name, "summary": summary if isinstance(summary, str) else "",
             "version": version if isinstance(version, str) else "", "dir": str(p.parent),
             "needs": {"packs": packs, "brew": brew, "secrets": secrets, "accounts": accounts},
-            "jobs": jobs, "ci": {"keep": keep}}
+            "jobs": jobs, "notify": {"channel": channel}, "ci": {"keep": keep}}
     return Read(BROKEN if problems else OK, data, "; ".join(problems))
 
 

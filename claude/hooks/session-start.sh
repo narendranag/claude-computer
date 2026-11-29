@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# SessionStart hook: sync the instance, report the secrets state, refresh vault task copies.
+# SessionStart hook: sync the instance, report the secrets state, answer the owner's questions, rebuild the docs page.
+# (The vault pack's own hook refreshes the vault's transcripts and task copies, while that pack is on.)
 # Stdout becomes session context, so keep it to a few lines. Never fail the session.
 # The instance (your repo of machines, secrets, tasks) comes from the env; the product (bin/, lib/)
 # from the env, else from where this hook ships.
@@ -33,12 +34,6 @@ if [ -x "$CC_PRODUCT/bin/secrets" ]; then
     printf '%s\n' "$st" | grep -E 'none|no —|NOT|should|not installed' | head -3 | sed 's/^/secrets: /'
     echo "secrets: wrappers that need keys will fail until this is fixed (a human runs the command shown)."
   fi
-fi
-
-if [ -d "$HOME/vault" ]; then
-  # New MacParakeet transcripts first, so the task map below reflects anything already routed.
-  [ -f "$HOME/Library/Application Support/MacParakeet/macparakeet.db" ] && to 30 "$CC_PRODUCT/bin/transcripts-sync" 2>&1 | head -1
-  to 30 "$CC_PRODUCT/bin/tasks-sync" 2>&1 | head -1
 fi
 
 # Questions the owner ended since this brain's session last looked: one line, or nothing. Quiet when

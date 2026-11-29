@@ -1,0 +1,19 @@
+# telegram — urgent messages to your phone through a Telegram bot. See docs/PACKS.md for the format.
+schema = 1
+name = "telegram"
+summary = "Urgent messages to your phone: tg-send, and the channel `notify --urgent` uses."
+version = "1.0.0"
+
+[needs]
+packs = []
+brew = []
+# Names in the secrets store, as name.field. Set each yourself: secrets set <name>.<field>
+secrets = ["telegram.token", "telegram.chat_id"]
+accounts = ["A Telegram account and a bot of your own, made with @BotFather (its token), and your chat id with it"]
+
+# `notify --urgent` calls this tool with the text, after it has logged it.
+[notify]
+channel = "bin/tg-send"
+
+[ci]
+keep = ["packs/telegram/*"]

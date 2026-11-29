@@ -7,14 +7,17 @@
 
 Every message is appended to notify.jsonl in $CC_STATE before any channel is tried, so the Feed is
 complete even when a channel fails (docs/CONTRACTS.md). The log keeps its last 2,000 lines. The core
-channel is a macOS banner, for urgent messages only; packs add channels. Without osascript (not a Mac)
-the banner is skipped silently. CC_NOTIFY_BANNER=off turns it off.
+channel is a macOS banner, for urgent messages only. A pack adds a channel by naming a tool in its
+PACK.toml (`[notify] channel = "bin/<tool>"`, docs/PACKS.md); for an urgent message `notify` then calls
+each channel of every pack that is on as `<tool> "text"`, after the log and the banner. A channel that
+fails is reported on stderr and never fails `notify`. Without osascript (not a Mac) the banner is
+skipped silently. CC_NOTIFY_BANNER=off turns it off.
 
 Usage:
   notify "text" [--urgent] [--href URL] [--brain NAME] [--from NAME]
   notify tail [-n N] [--json]
 
-  --urgent   also deliver now (the banner), not only to the log
+  --urgent   also deliver now (the banner and each pack's channel), not only to the log
   --href     a link the message points at (an http(s) URL or a file path)
   --brain    the brain it is about (default: the registered brain whose folder you are in)
   --from     who is speaking (default: $CC_NOTIFY_FROM, else `cli`)
@@ -35,7 +38,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import cc  # noqa: E402
+import cc_packs  # noqa: E402
 import contracts  # noqa: E402
+
+CHANNEL_TIMEOUT = 60
 
 
 def die(code: int, msg: str):
@@ -71,6 +77,30 @@ def banner(entry: dict) -> None:
         print(f"notify: the banner failed ({r.stderr.strip() or r.returncode}); the message is in the log", file=sys.stderr)
 
 
+def channels() -> list[tuple[str, Path]]:
+    """(pack, tool) for each pack that is on and names a notify channel, in the order packs.toml lists them."""
+    cat = cc_packs.catalog(cc.PRODUCT)
+    out = []
+    for name in cc_packs.enabled_names():
+        r = cat.get(name)
+        channel = r.data["notify"]["channel"] if r is not None and r.ok else ""
+        if channel:
+            out.append((name, Path(r.data["dir"]) / channel))
+    return out
+
+
+def deliver(entry: dict) -> None:
+    """Call each pack's channel with the text. One that fails is said on stderr; the rest still run."""
+    for pack, tool in channels():
+        try:
+            r = subprocess.run([str(tool), entry["text"]], capture_output=True, text=True, check=False, timeout=CHANNEL_TIMEOUT)
+            failed = "" if r.returncode == 0 else (r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1]
+        except (OSError, subprocess.SubprocessError) as e:
+            failed = str(e)
+        if failed:
+            print(f"notify: the {pack} channel failed ({failed}); the message is in the log", file=sys.stderr)
+
+
 def cmd_send(a) -> int:
     text = " ".join(a.text).strip()
     if not text:
@@ -83,6 +113,7 @@ def cmd_send(a) -> int:
         die(cc.EX_FAIL, f"cannot write the log {contracts.notify_path()}: {e}")
     if a.urgent:
         banner(entry)
+        deliver(entry)
     return 0
 
 

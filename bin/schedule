@@ -7,22 +7,15 @@
 #   schedule define <job> <when> <command>
 #                                   the same for a job a pack defines (PACK.toml, docs/PACKS.md): <when> is
 #                                   interval:<seconds>, daily:<HH>:<MM>, weekly:<0-6, Sunday=0>:<HH>:<MM> or
-#                                   watch:<path>; <command> runs under zsh -lc with the wrappers' folder on
-#                                   its PATH. A name the table below uses is refused
+#                                   watch:<path> (a leading ~/ is your home); <command> runs under zsh -lc
+#                                   with the wrappers' folder on its PATH. A name the table below uses is refused
 #   schedule remove <job>           unload and delete it (any job, a pack's too)
 #
 # Jobs (edit the table below to add one; then record it in machines/<host>.md):
-#   tasks-sync       hourly           vault task copies
-#   capture          every 5 min      your Telegram messages to the bot + Gmail label `vault` → vault inbox/
-#                                     (one machine only: Telegram gives each message to the first that asks)
-#   resources-sync   hourly           encrypted two-way sync of ~/resources
-#   daily-note       daily 06:30      draft today's note with `claude -p`, unattended: the vault is
-#                                     the working directory and --allowedTools is read/edit, `commitments
-#                                     brief` (read-only) + git commit
-#   vault-nightly    daily 04:30      transcripts + inbox into the vault's memory graph with `claude -p`, in a
-#                                     worktree, landed only past the vault-lint gate (bin/vault-nightly)
-#   map-check        daily 09:00      drift report → tg-send only when there is drift
-#   transcripts-sync on db change     MacParakeet transcriptions → vault/inbox/transcripts (WatchPaths)
+#   map-check        daily 09:00      drift report → notify --urgent only when there is drift
+#
+# The jobs of a pack (the vault's, the storage pack's) are not in this table: `claude-computer pack add` defines
+# them from the pack's PACK.toml with `schedule define`.
 #
 # Logs: ~/Library/Logs/claude-computer/<job>.log
 # Exit codes: 0 ok · 1 launchctl failed, or this table and JOBS disagree · 2 usage / unknown job · 3 not macOS
@@ -36,7 +29,7 @@ LOGS="$HOME/Library/Logs/claude-computer"
 PREFIX="local.claude-computer"
 # the wrappers claude-computer writes (its own tools and the packs'), so a job can call a tool by name
 DATA_BIN="${CC_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/claude-computer}/bin"
-JOBS="tasks-sync capture resources-sync daily-note vault-nightly map-check transcripts-sync"
+JOBS="map-check"
 
 # The job list lives twice — the table in the header above, which `--help` prints, and JOBS.
 # Two copies drift, so `list` diffs them and fails instead of quietly telling you half the truth.
@@ -53,22 +46,8 @@ check_table() {
 job_def() {
   local b; b="$(cc_product_path bin)"
   case "$1" in
-    tasks-sync)     echo "interval:3600|$b/tasks-sync" ;;
-    capture)        echo "interval:300|$b/capture" ;;
-    resources-sync) echo "interval:3600|$b/resources-sync" ;;
-    # The one job that runs Claude with nobody watching, so it is fenced in twice:
-    # the working directory is the vault (Claude's workspace, and the only tree it may
-    # edit), and --allowedTools is the shortest list that can draft and commit a note
-    # (`commitments brief` only reads: the note's Commitments and Met yesterday).
-    # Anything not listed — every other Bash command, WebFetch, Task — is refused
-    # outright, and there is no terminal to approve it.
-    daily-note)     echo "daily:06:30|cd \$HOME/vault && claude -p 'Draft the daily note for today, per /today steps 1-2 only. If it exists, keep its ## Overnight section exactly as it is. Edit only files under ~/vault. Commit the vault.' --permission-mode auto --allowedTools 'Read,Edit,Write,Glob,Grep,Bash(~/claude-computer/bin/commitments brief:*),Bash($b/commitments brief:*),Bash(git status:*),Bash(git add:*),Bash(git commit:*)'" ;;
-    # The other unattended Claude: bin/vault-nightly fences it itself (a worktree, dontAsk, its own
-    # --allowedTools) and lands nothing that fails the vault-lint gate.
-    vault-nightly)  echo "daily:04:30|$b/vault-nightly" ;;
     # A private per-run file, not a fixed /tmp path any other user could pre-create.
-    map-check)      echo "daily:09:00|t=\$(mktemp -t cc-map-check) || exit 1; trap 'rm -f \"\$t\"' EXIT; $b/map-check >\"\$t\" 2>&1 || $b/tg-send <\"\$t\"" ;;
-    transcripts-sync) echo "watch:$HOME/Library/Application Support/MacParakeet/macparakeet.db|$b/transcripts-sync" ;;
+    map-check)      echo "daily:09:00|t=\$(mktemp -t cc-map-check) || exit 1; trap 'rm -f \"\$t\"' EXIT; $b/map-check >\"\$t\" 2>&1 || $b/notify --urgent --from map-check \"\$(cat \"\$t\")\"" ;;
     *) return 1 ;;
   esac
 }
@@ -89,7 +68,10 @@ install_job() {
               local wd="${wdhm%%:*}" rest="${wdhm#*:}"
               timing="<key>StartCalendarInterval</key><dict><key>Weekday</key><integer>$((10#$wd))</integer><key>Hour</key><integer>$((10#${rest%%:*}))</integer><key>Minute</key><integer>$((10#${rest##*:}))</integer></dict>" ;;
     watch:*) # run when the file changes; ThrottleInterval coalesces a burst of writes into one run
-             timing="<key>WatchPaths</key><array><string>${sched#watch:}</string></array><key>ThrottleInterval</key><integer>30</integer>" ;;
+             local wp="${sched#watch:}"
+             # shellcheck disable=SC2088 # a literal ~/ in a pack's PACK.toml, expanded here
+             case "$wp" in "~/"*) wp="$HOME/${wp#"~/"}" ;; esac
+             timing="<key>WatchPaths</key><array><string>$wp</string></array><key>ThrottleInterval</key><integer>30</integer>" ;;
   esac
   mkdir -p "$AGENTS" "$LOGS"
   # XML-escape with sed, not ${cmd//</&lt;}: since bash 5.2 (patsub_replacement) a bare & in that

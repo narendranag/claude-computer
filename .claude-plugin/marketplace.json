@@ -18,6 +18,30 @@
       "source": "./packs/research/plugin",
       "description": "Claude's side of the research pack: which search or reading tool to use for which job.",
       "category": "productivity"
+    },
+    {
+      "name": "operator-telegram",
+      "source": "./packs/telegram/plugin",
+      "description": "Claude's side of the telegram pack: how to tell the user something now.",
+      "category": "productivity"
+    },
+    {
+      "name": "operator-google",
+      "source": "./packs/google/plugin",
+      "description": "Claude's side of the google pack: Calendar, Gmail, Drive, Tasks and Analytics from the shell.",
+      "category": "productivity"
+    },
+    {
+      "name": "operator-vault",
+      "source": "./packs/vault/plugin",
+      "description": "Claude's side of the vault pack: the inbox, transcripts, the daily note and graduating a project, and how audio becomes notes.",
+      "category": "productivity"
+    },
+    {
+      "name": "operator-storage",
+      "source": "./packs/storage/plugin",
+      "description": "Claude's side of the storage pack: /archive and /retrieve for the R2 cold archive.",
+      "category": "productivity"
     }
   ]
 }

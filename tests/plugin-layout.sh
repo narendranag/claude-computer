@@ -15,7 +15,7 @@
 # (9) the cli-tool skill: front matter that names it, and the two commands RULES.md points to exist ·
 # (10) the packs: each has a readable PACK.toml, a plugin named operator-<pack> at the version PACK.toml
 # gives, listed in the marketplace at ./packs/<pack>/plugin, with skills or commands that have front matter;
-# the marketplace lists nothing else; the first plugin is still the core's
+# the marketplace lists nothing else; the first plugin is still the core's; a notify channel is one of the pack's tools; a pack's hooks are files under its plugin
 #
 # Exit codes: 0 every check passed · 1 a check failed
 #
@@ -99,8 +99,6 @@ is "skill name" "$(sed -n 's/^name: //p' "$sk" | head -1)" "working-rules"
 # shellcheck disable=SC2016
 if grep -qF '${CLAUDE_PLUGIN_ROOT}/RULES.md' "$sk"; then ok "the skill points at RULES.md"; else bad "the skill does not point at \${CLAUDE_PLUGIN_ROOT}/RULES.md"; fi
 if [ "$(wc -c < "$sk")" -lt 1500 ]; then ok "the skill is a pointer, not a copy"; else bad "the skill is over 1,500 bytes: is the text copied?"; fi
-
-if [ -f claude/skills/voice-transcripts/SKILL.md ]; then ok "the voice-transcripts skill exists"; else bad "claude/skills/voice-transcripts/SKILL.md is missing"; fi
 
 banner "(6) no claude-global left"
 left="$(git grep -l 'claude-global' -- . ':(exclude)CHANGELOG.md' ':(exclude)tests/plugin-layout.sh' 2> /dev/null || true)"
@@ -213,6 +211,24 @@ PY
     [ -f "$cm" ] || continue
     if sed -n '2,6p' "$cm" | grep -q '^description: .'; then ok "$pack: $(basename "$cm") has a description"; else bad "$pack: $cm has no description"; fi
   done
+  hj="$d/plugin/hooks/hooks.json"
+  if [ -f "$hj" ]; then
+    if jq -e . "$hj" > /dev/null 2>&1; then ok "$pack: hooks.json is JSON"; else bad "$pack: $hj is not valid JSON"; fi
+    hc="$(jq -r '.hooks[][].hooks[].command' "$hj" 2> /dev/null)"
+    if [ -n "$hc" ]; then ok "$pack: hooks.json wires hooks"; else bad "$pack: hooks.json wires nothing"; fi
+    while IFS= read -r c; do
+      [ -n "$c" ] || continue
+      # shellcheck disable=SC2016
+      rel="$(printf '%s' "$c" | sed -n 's|^"\${CLAUDE_PLUGIN_ROOT}"/||p')"
+      if [ -n "$rel" ] && [ -x "$d/plugin/$rel" ]; then ok "$pack: plugin/$rel is executable"; else bad "$pack: hook $c is not an executable under \${CLAUDE_PLUGIN_ROOT}"; fi
+    done <<HOOKS
+$hc
+HOOKS
+  fi
+  chan="$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb")).get("notify", {}).get("channel", ""))' "$pj")"
+  if [ -n "$chan" ]; then
+    if [ -x "$d/$chan" ]; then ok "$pack: notify channel $chan is an executable of the pack"; else bad "$pack: notify channel $chan is not an executable in the pack"; fi
+  fi
   if [ -d "$d/bin" ]; then
     unx="$(find "$d/bin" -maxdepth 1 -type f ! -perm -u+x ! -name '.*' | paste -sd' ' -)"
     is "$pack: every file in bin/ is executable" "$unx" ""
