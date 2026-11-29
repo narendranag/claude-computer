@@ -59,7 +59,7 @@ import contracts  # noqa: E402
 frontmatter = contracts.machine_frontmatter
 checked_section = contracts.checked_section
 plain_section = contracts.plain_section
-LAYER_FILES = {"base": "Brewfile", "dev": "Brewfile.dev", "server": "Brewfile.server"}
+LAYER_FILES = {"base": "Brewfile", "extras": "Brewfile.extras"}  # what setup records in brewfile_layers
 CHECKS = ("brew", "vscode", "launchd", "ports", "macparakeet", "ripgrep", "agent-reach", "secrets", "settings", "security")
 # The channels setup-tools.sh installs. doctor reports github and exa_search as "warn" when they
 # are configured, because it won't make the live call that would prove them; that is not drift.

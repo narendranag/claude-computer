@@ -214,7 +214,7 @@ check(set(c.read_summaries(NOW)) == {"mail", "plain", "wrongname", "v2", "v0", "
 print("\n(5) machines/<host>.md")
 example = root / "templates" / "instance" / "machines" / "_example.md"
 r = c.read_machine(example)
-check(r.status == "ok" and r.data["frontmatter"]["host"] == "example-laptop" and r.data["frontmatter"]["brewfile_layers"] == ["base", "dev"], "the example machine file")
+check(r.status == "ok" and r.data["frontmatter"]["host"] == "example-laptop" and r.data["frontmatter"]["brewfile_layers"] == ["base", "extras"], "the example machine file")
 check(r.data["checked"]["Brew"] == ["example-formula"] and "launchd jobs" in r.data["checked"], "its (checked) sections")
 text = example.read_text()
 check(c.checked_section(text, "Brew") == {"example-formula"} and c.plain_section(text, "Identity") == set(), "checked_section and plain_section")

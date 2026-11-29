@@ -156,7 +156,7 @@ installer() { # installer <args…>: install.sh with its phase-5 seam; a termina
 settings() { jq -r "$1" "$CLAUDE_CONFIG_DIR/settings.json"; }
 plugin_version() { claude plugin list --json 2> /dev/null | jq -r --arg id "${1:-operator@operator}" '.[] | select(.id == $id) | .version'; }
 cur() { basename "$(readlink "$CC_DATA/current")"; }
-step() { sed -En "s/^  (done|skipped|needs you|failed) +$1 .*/\1/p" "$WORK/out"; } # after a human-form setup run
+step() { sed -En "s/^  (ok|done|skipped|needs you|not checked|failed) +$1 .*/\1/p" "$WORK/out"; } # after a human-form setup run
 doctor_clean() { # doctor_clean <what> — every check ok, none "not checked"
   inzsh 'claude-computer doctor --json'; check_exit 0 $?
   is "$(jq -r '.ok' "$WORK/out")" true "$1: doctor ok"
@@ -250,15 +250,16 @@ is "$(tail -n 1 "$WORK/out")" "$CC_HOME|$CC_DATA/bin/claude-computer|v1.0.0-hour
 # ------------------------------------------------------------------ (5) setup, in that terminal
 banner "(5) claude-computer setup --non-interactive --no-remote --host firsthour"
 DATE="$(date +%Y%m%d)"
-inzsh 'claude-computer setup --non-interactive --no-remote --host firsthour'; check_exit 0 $?
+inzsh 'claude-computer setup --non-interactive --no-remote --packages check --host firsthour'; check_exit 0 $?
 says "claude-computer setup"
-for s in host instance remote map secrets dotfiles settings plugin protection map-check brains commit doctor; do
+for s in host instance remote packages map secrets dotfiles settings plugin protection map-check brains commit doctor; do
   [ -n "$(step "$s")" ] && ok "step: $s ($(step "$s"))" || bad "no step line for $s"
 done
 silent "failed "
 is "$(step host)" "done" "host"
 is "$(step instance)" "done" "instance"
 is "$(step remote)" skipped "remote: --no-remote keeps it local"
+case "$(step packages)" in ok | skipped | "not checked") ok "packages: $(step packages), checked and nothing installed" ;; *) bad "packages: '$(step packages)'" ;; esac
 is "$(step map)" "done" "map"
 is "$(step secrets)" "done" "secrets"
 is "$(step dotfiles)" "done" "dotfiles"
@@ -337,7 +338,7 @@ inzsh 'map-check --host firsthour --only secrets,settings,ripgrep'; check_exit 0
 # ------------------------------------------------------------------ (7) setup again
 banner "(7) setup again changes nothing"
 COMMITS="$(git -C "$CC_HOME" rev-list --count HEAD)"
-inzsh 'claude-computer setup --non-interactive --no-remote --host firsthour --json'; check_exit 0 $?
+inzsh 'claude-computer setup --non-interactive --no-remote --packages check --host firsthour --json'; check_exit 0 $?
 is "$(jq -r '.steps[] | select(.name == "instance") | .status' "$WORK/out")" skipped "instance: adopted"
 is "$(jq -r '.steps[] | select(.name == "secrets") | .status' "$WORK/out")" skipped "secrets: already made"
 is "$(jq -r '.steps[] | select(.name == "dotfiles") | .status' "$WORK/out")" skipped "dotfiles: already linked"

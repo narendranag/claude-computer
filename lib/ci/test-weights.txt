@@ -4,7 +4,7 @@
 # shrinks a lot (each test's time is in its group in the CI log; a local run is about as slow).
 default 2
 # new-tool and docs-build count the time their shard spends installing shellcheck and pandoc.
-27 tests/setup.sh
+48 tests/setup.sh
 17 tests/console.sh
 15 tests/secrets.sh
 15 tests/packs.sh

@@ -6,13 +6,12 @@
 
 ## Now
 
-- [ ] **Resume here:** step 4: packs (`packs/<name>/PACK.toml`, `pack list|add|remove|doctor`), with fast CI in each pack's generated files; then setup's packages step. #1.0
+- [ ] **Resume here:** step 4: packs (`packs/<name>/PACK.toml`, `pack list|add|remove|doctor`), with fast CI in each pack's generated files (setup's packages step is done). #1.0
 
 ## Next
 
 - [ ] 1.0 — `new-app mobile` and `desktop` against the real generators, once with network: install, lint, test, build, and fix what breaks (`web`, `ssr` and `site` were proven on 2026-11-30: a real `pnpm install`, typecheck, lint, test, build, and `/api/health` answering 200 in local workerd). #1.0 #build
 - [ ] 1.0 — PostHog claims left over: `claude/commands/new-app.md` and the DEV-GUIDELINES Analytics row say a key is wired into every scaffold; it is not. Say what is true (step 4 packs own analytics and errors). #1.0 #docs
-- [ ] 1.0 — setup's missing pieces: a `packages` step (the core `Brewfile`, `setup-tools.sh`, `macos-defaults.sh`, each confirmed), and Tailscale and other accounts left to packs. #1.0 #setup
 - [ ] 1.0 — the README and the diagrams (`docs/diagrams/render.py`) still describe the 0.x fork-and-pull flow: rewrite with step 5 (the words). #1.0 #docs
 - [ ] 1.0, step 4 — packs: `packs/<name>/` with `PACK.toml` (what it needs: accounts, secrets, packages, jobs), `pack list|add|remove|doctor`; first google, vault, research, storage, fleet (adds other machines to the console); then app-native. #1.0 #packs
 - [ ] 1.0, step 5 — words: README and site open with the story (below), then the first hour and the daily loop; product docs in a neutral voice, plus one short "why I built this" page in the author's; the first page says the assumptions (macOS, a Claude Max subscription, auto mode with ask and deny rules); one short page per principle; 1.0 released, site synced. Name and domain stay. #1.0 #docs
@@ -25,6 +24,7 @@
 
 ## Done
 
+- [x] 1.0 — setup's missing pieces: a `packages` step after the remote (the core `Brewfile`, `setup-tools.sh`, `macos-defaults.sh`, each shown, confirmed and run on its own; `--packages yes|no|check`), a core `Brewfile` cut to the first hour with the rest in `Brewfile.extras`, offered separately; Tailscale and other accounts are packs'. #1.0 #setup
 - [x] 1.0, step 4 — `app-cloudflare` pack (no soak wait; owner, 2026-11-29): `new-app web|ssr|site` on Workers + D1, `just deploy` only on green CI for that commit, a health route that names what is missing (503 while it is), errors to any Sentry-compatible DSN, `https-check`, the `cloudflare-app` and `d1` skills; the Next.js + OpenNext scaffold is gone. #1.0 #packs ✅ 2026-11-30 On `upstream/1.0-app-cloudflare`.
 - [x] Drop from the product: `jina`, `library-push`, `feeds-sync`, `project-import`, `new-client` (later, a people pack), the dashboard designer. #1.0 ✅ 2026-11-29
 - [x] 1.0, step 3 — building: `new-tool` and the tool contract (one-file `uv run --script` + argparse, replacing Typer + Rich), the CLAUDE.md tool list tested against the tools, CI runs only what a commit affects, `notify` with a macOS default; "not checked" is never a pass. #1.0 #build Merged as #50 (scaffolds to the standard, fast CI, cli on argparse) and #51 (`new-tool`, the `cli-tool` skill, `claude-computer tools` and `docs/TOOLS.md`, the instance's CI).

@@ -1,0 +1,45 @@
+# Brewfile.extras — optional: apps and tools for your taste. Nothing in the core needs them.
+# `claude-computer setup`, in a terminal, offers it after the core and installs it only on a yes (default no).
+# By hand: brew bundle --file Brewfile.extras. If you take it, add `extras` to `brewfile_layers` in
+# machines/<host>.md, so map-check expects it. Copy the file and delete what you don't want first, if you like.
+
+# --- Terminal niceties (the zshrc uses each one that is there; `ll` and `lg` want eza and lazygit) ---
+brew "fzf"                              # fuzzy finder
+brew "zoxide"                           # `z <dir>`; never aliased over cd
+brew "lazygit"                          # `lg`
+brew "bat"                              # cat with highlighting; never aliased over cat
+brew "eza"                              # `ll`; never aliased over ls
+brew "tlrc"                             # tldr client
+brew "tmux"                             # session-open's second backend, if you don't use herdr
+
+# --- Ops --------------------------------------------------------------------
+brew "btop"
+brew "watch"
+brew "naabu"                            # open-port scan (`naabu -host H -p 1-1000`); one binary, no deps
+brew "mtr"
+brew "wget"
+
+# --- Developer tools --------------------------------------------------------
+# Your projects carry their own ruff, biome and wrangler (uv and pnpm install them); these are for use outside one.
+brew "ruff"
+brew "biome"
+brew "ccusage"                          # Claude Code usage; the console shows today's cost when it is there
+brew "mermaid-cli"                      # diagrams (mmdc)
+cask "orbstack"                         # containers
+
+# --- Media and documents ----------------------------------------------------
+brew "ffmpeg"
+brew "imagemagick"
+brew "poppler"
+brew "ocrmypdf"                         # the storage pack's ~/resources: searchable PDFs
+
+# --- Apps -------------------------------------------------------------------
+cask "google-chrome"
+cask "visual-studio-code"               # dotfiles/zshrc sets EDITOR to `code --wait`; setup-tools.sh installs vscode-extensions.txt
+cask "claude"                           # the desktop app
+cask "telegram"
+cask "iina"
+cask "libreoffice"                      # headless document conversion as a build tool
+cask "macparakeet" if Hardware::CPU.arm? # on-device dictation + transcription → the vault pack's inbox; Apple silicon, macOS 14+
+cask "qlmarkdown"                       # Quick Look: markdown
+cask "syntax-highlight"                 # Quick Look: source code

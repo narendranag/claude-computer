@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# setup-tools.sh — the tools Homebrew can't install. Run by /setup right after `brew bundle`.
+# setup-tools.sh — the tools Homebrew can't install. `claude-computer setup` offers it right after the Brewfile.
 #
-# Usage: ./setup-tools.sh [--dry-run] [--only NAME[,NAME…]]
+# Usage: ./setup-tools.sh [--dry-run | --check] [--only NAME[,NAME…]]
+#   --dry-run  print what would run, change nothing
+#   --check    the same, and exit 1 if anything would run, 0 if there is nothing left to do
 #   names: oh-my-zsh, runtimes, playwright, agent-reach, macparakeet, vscode, autoupdate
 #
 #   oh-my-zsh    curl installer, keeping the linked ~/.zshrc
@@ -17,20 +19,23 @@
 #   vscode       extensions from vscode-extensions.txt
 #   autoupdate   daily `brew autoupdate` agent (upgrade + cleanup)
 #
-# Idempotent: each step checks before installing. Exit codes: 0 ok · 1 a step failed · 2 usage
+# Idempotent: each step checks before installing. A step with nothing to do prints "present" and runs nothing.
+# Exit codes: 0 ok (with --check: nothing to do) · 1 a step failed (with --check: something is left to do) · 2 usage
 set -euo pipefail
 cd "$(dirname "$0")"
 
+OMZ_INSTALLER="https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh"
 PLAYWRIGHT_VERSION="1.63.0"   # keep in step with the header of packs/research/bin/browse
 # Agent Reach is pinned to a commit, never main: it installs a skill Claude follows. A commit
 # rather than a tag because the v1.5.0 tag predates `install --system` and hidden-input
 # `configure`, and main still calls itself 1.5.0. bin/map-check reads this line.
 AGENT_REACH_COMMIT="a19a171fa980a0785849596492e0af4db800c82f"   # main, 2026-09-15
 
-dry=0; only=""
+dry=0; check=0; only=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) dry=1; shift ;;
+    --check) dry=1; check=1; shift ;;
     --only) only=",${2:?},"; shift 2 ;;
     -h|--help) awk 'NR==1{next} /^#/{sub(/^# ?/,"");print;next}{exit}' "$0"; exit 0 ;;
     *) echo "setup-tools: unknown argument $1" >&2; exit 2 ;;
@@ -38,31 +43,42 @@ while [ $# -gt 0 ]; do
 done
 
 want() { [ -z "$only" ] || case "$only" in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
-run() { if [ "$dry" -eq 1 ]; then echo "  $*"; else "$@"; fi; }
+pending=0
+run() { if [ "$dry" -eq 1 ]; then echo "  $*"; pending=1; else "$@"; fi; }
 step() { echo "→ $*"; }
 fail=0
 
 if want oh-my-zsh; then
   step "oh-my-zsh"
   if [ -d "$HOME/.oh-my-zsh" ]; then echo "  present"
-  else run env RUNZSH=no KEEP_ZSHRC=yes CHSH=no sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)" || fail=1; fi
+  elif [ "$dry" -eq 1 ]; then  # never download in a dry run: the installer is fetched only when it runs
+    run env RUNZSH=no KEEP_ZSHRC=yes CHSH=no sh -c "<the installer at $OMZ_INSTALLER>"
+  else run env RUNZSH=no KEEP_ZSHRC=yes CHSH=no sh -c "$(curl -fsSL "$OMZ_INSTALLER")" || fail=1; fi
 fi
 
 if want runtimes; then
   step "mise: Python + Node LTS"
-  if command -v mise >/dev/null; then run mise use --global python@3.13 node@lts || fail=1
+  if command -v mise >/dev/null; then
+    if mise which python >/dev/null 2>&1 && mise which node >/dev/null 2>&1; then echo "  present"
+    else run mise use --global python@3.13 node@lts || fail=1; fi
   else echo "  mise missing — run brew bundle first" >&2; fail=1; fi
 fi
 
 if want playwright; then
   step "Playwright $PLAYWRIGHT_VERSION + bundled Chromium"
   if command -v uv >/dev/null; then
-    run uv tool install --force "playwright==$PLAYWRIGHT_VERSION" || fail=1
-    run "$HOME/.local/bin/playwright" install chromium || fail=1
+    if "$HOME/.local/bin/playwright" --version 2>/dev/null | grep -qF "$PLAYWRIGHT_VERSION" \
+       && ls -d "$HOME"/Library/Caches/ms-playwright/chromium-* "$HOME"/.cache/ms-playwright/chromium-* >/dev/null 2>&1; then echo "  present"
+    else
+      run uv tool install --force "playwright==$PLAYWRIGHT_VERSION" || fail=1
+      run "$HOME/.local/bin/playwright" install chromium || fail=1
+    fi
   else echo "  uv missing — run brew bundle first" >&2; fail=1; fi
   # Profiles may hold logged-in sessions: private to this user, never in a repo.
-  run mkdir -p "$HOME/.config/browse/profiles"
-  run chmod 700 "$HOME/.config/browse" "$HOME/.config/browse/profiles"
+  if [ ! -d "$HOME/.config/browse/profiles" ] || [ "$(stat -f %Lp "$HOME/.config/browse/profiles" 2>/dev/null || stat -c %a "$HOME/.config/browse/profiles")" != 700 ]; then
+    run mkdir -p "$HOME/.config/browse/profiles"
+    run chmod 700 "$HOME/.config/browse" "$HOME/.config/browse/profiles"
+  fi
 fi
 
 if want agent-reach; then
@@ -73,6 +89,8 @@ if want agent-reach; then
   if ! command -v npm >/dev/null && command -v mise >/dev/null; then via="mise exec --"; fi
   if ! command -v uv >/dev/null; then echo "  uv missing — run brew bundle first" >&2; fail=1
   elif [ -z "$via" ] && ! command -v npm >/dev/null; then echo "  npm missing — run the runtimes step first" >&2; fail=1
+  elif grep -qF "$AGENT_REACH_COMMIT" "$(uv tool dir 2>/dev/null)/agent-reach/uv-receipt.toml" 2>/dev/null \
+       && [ -x "$HOME/.local/bin/yt-dlp" ] && [ -f "$HOME/.mcporter/mcporter.json" ]; then echo "  present"
   else
     run uv tool install --force "https://github.com/Panniantong/agent-reach/archive/$AGENT_REACH_COMMIT.zip" || fail=1
     run uv tool install "yt-dlp[default]" || fail=1
@@ -142,4 +160,5 @@ if want autoupdate; then
   fi
 fi
 
+[ "$check" -eq 1 ] && exit "$pending"
 exit "$fail"
