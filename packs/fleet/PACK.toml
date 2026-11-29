@@ -1,0 +1,15 @@
+# fleet — from one Mac to several machines. See docs/PACKS.md for the format.
+schema = 1
+name = "fleet"
+summary = "More than one machine: fleet add|list|check, a read-only probe over ssh, and the Machines list in the console."
+version = "1.0.0"
+
+[needs]
+packs = []
+# Optional: any way to reach the other machines over ssh does. Tailscale is the easiest to set up.
+brew = ["tailscale"]
+secrets = []
+accounts = ["Tailscale, or any way to reach the other machines over ssh"]
+
+[ci]
+keep = ["packs/fleet/*"]

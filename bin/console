@@ -79,6 +79,7 @@ from urllib.parse import quote, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import cc  # noqa: E402
+import cc_packs  # noqa: E402
 import contracts  # noqa: E402
 import sessions  # noqa: E402
 
@@ -239,6 +240,33 @@ def mac_view(t: dt.datetime) -> dict:
     }
 
 
+HOST_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$")
+
+
+def machines_view(t: dt.datetime) -> dict | None:
+    """The fleet pack's Machines list, from summary/fleet.json alone (a host's role is the record's, read through
+    the contract's reader). None when the pack is off, so This Mac shows nothing about machines."""
+    if "fleet" not in (safe(cc_packs.read_enabled, empty=[], label="packs.toml").data or []):
+        return None
+    s = safe(contracts.read_summary, "fleet", t, label="fleet.json")
+    d = s.data if isinstance(s.data, dict) else {}
+    n = d.get("counts", {})
+    generated = parse_iso(d.get("generated"))
+    hosts = []
+    for h in sorted(k[len("reachable."):] for k in n if k.startswith("reachable.")):
+        if not HOST_NAME.match(h):
+            continue
+        rec = safe(contracts.read_machine, cc.machine_file(h), label="the machine record")
+        fm = rec.data["frontmatter"] if isinstance(rec.data, dict) else {}
+        probed, drift = n.get(f"probed.{h}", 0), n.get(f"drift.{h}", -1)
+        hosts.append({"host": h, "role": str(fm.get("role") or ""), "record": rec.status,
+                      "reachable": {1: "yes", 0: "no"}.get(n[f"reachable.{h}"], "not checked"),
+                      "probed": dt.datetime.fromtimestamp(probed, dt.timezone.utc).isoformat() if probed > 0 else None,
+                      "drift": drift if drift >= 0 else None, "not_checked": n.get(f"notchecked.{h}", 0)})
+    return {"status": s.status, "reason": s.reason, "generated": d.get("generated"),
+            "age_s": (t - generated).total_seconds() if generated else None, "fresh_for": d.get("fresh_for"), "hosts": hosts}
+
+
 def registry() -> tuple[list[dict], contracts.Read]:
     try:
         return contracts.all_brains()
@@ -260,7 +288,7 @@ def collect() -> dict:
                     "tasks": tasks_view(Path(b["dir"])), "dashboard": dashboard_view(Path(b["dir"]), t)} for b in brains],
         "links": {"status": links.status, "reason": links.reason, "items": links.data or []},
         "notify": {"status": notes.status, "reason": notes.reason, "entries": list(reversed((notes.data or [])[-NOTES:]))},
-        "mac": mac_view(t),
+        "mac": mac_view(t) | {"machines": machines_view(t)},
     }
 
 
@@ -763,6 +791,31 @@ def page_sessions(t: dt.datetime) -> str:
 # ---- This Mac
 
 
+def machines_cards(mv: dict | None, t: dt.datetime) -> str:
+    """The fleet pack's Machines: one card for what the last run was, then one card per host in docs/FLEET.md."""
+    if mv is None:
+        return ""
+    if mv["status"] in (contracts.MISSING, contracts.BROKEN, contracts.NEWER):
+        what = "Not checked: no `fleet add` or `fleet check` has run on this Mac." if mv["status"] == contracts.MISSING else "the fleet summary"
+        return card("Machines", f'<p class="problem">{status(mv["status"])} {e(what)}{"" if mv["status"] == contracts.MISSING else ": " + e(mv["reason"])}</p>')
+    head = f'<p class="row-sub">Last run {when(mv["generated"], t, "meta")}.' + (f' {e(mv["reason"])}.' if mv["status"] == contracts.STALE else "") + "</p>"
+    if not mv["hosts"]:
+        head += '<p class="empty">No machine is listed. <span class="mono">fleet add &lt;host&gt; --role TEXT</span> adds one.</p>'
+    out = card("Machines", head, f'<span class="count">{count_word(len(mv["hosts"]), "machine")}</span>')
+    for h in mv["hosts"]:
+        dot = {"yes": "ok", "no": "fail"}.get(h["reachable"], "missing")
+        line = f'<p class="row-sub">{status(dot, "reachable" if h["reachable"] == "yes" else "unreachable" if h["reachable"] == "no" else "not checked")}'
+        line += f' · probed {when(h["probed"], t, "meta")}' if h["probed"] else " · never probed"
+        if h["drift"] is None:
+            drift = '<p class="row-sub">Drift not checked: <span class="mono">fleet check ' + e(h["host"]) + "</span> runs it.</p>"
+        else:
+            drift = f'<p class="row-sub">{"No drift" if h["drift"] == 0 else count_word(h["drift"], "drift item")} in jobs and ports'
+            drift += f'; {count_word(h["not_checked"], "section")} not checked</p>' if h["not_checked"] else "</p>"
+        rec = "" if h["record"] == contracts.OK else problem("the machine record", h["record"], "")
+        out += card(h["host"], line + "</p>" + drift + rec, f'<span class="count">{e(h["role"])}</span>' if h["role"] else "")
+    return out
+
+
 def page_mac(c: dict, t: dt.datetime) -> str:
     m, mc = c["mac"]["machine"], c["mac"]["map_check"]
     # map-check
@@ -794,7 +847,7 @@ def page_mac(c: dict, t: dt.datetime) -> str:
         if not m["checked"] and m["status"] == contracts.OK:
             rec += '<p class="empty">The record has no (checked) sections.</p>'
     return layout("This Mac", "mac", "The machine record and the last map-check",
-                  f'<div class="stack">{mapcard}{card("Machine record", rec)}</div>')
+                  f'<div class="stack">{mapcard}{card("Machine record", rec)}{machines_cards(c["mac"]["machines"], t)}</div>')
 
 
 def page_error(code: int, title: str, text: str) -> str:
