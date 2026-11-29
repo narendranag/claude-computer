@@ -1,2 +1,1 @@
-This file marks the public template. /setup deletes it when it turns a copy into your private instance.
-While it exists, the pre-commit hook refuses to commit any docs/machines/ file except _example.md.
+This file marks the product's own repository, not an instance. While it exists, the pre-commit hook refuses to commit machine files or a secrets store here (only the skeleton under templates/instance/ ships), and security-check and the Stop hook skip the checks that only make sense in an instance. An instance made by `claude-computer setup` does not have it.

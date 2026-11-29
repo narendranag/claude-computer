@@ -6,7 +6,7 @@
 """settings-build — build ~/.claude/settings.json from the template's base and this instance's overlay.
 
   base     settings/base.json                   the template's. An instance never edits it, so
-                                                `template-pull` applies to it cleanly
+                                                `claude-computer update` never meets a conflict in it
   overlay  $CC_HOME/settings.overlay.json       the owner's, in your instance: what it adds, changes and
                                                 removes. The product never ships or touches it (it
                                                 ships templates/instance/settings.overlay.example.json)
