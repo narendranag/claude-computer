@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Added
+
+- **A second Google account: `--account NAME` on `gcal`, `gmail`, `gdrive` and `gtasks`** (`gcal --account work today`). The same OAuth client and scopes, with its own token in `google.token_acct_NAME`; the first run opens a browser and asks Google which account to sign in as. No flag, no change. `ACCOUNT_SCOPES` in `lib/google_auth.py` (empty by default) adds scopes to one named account only, so the others are not asked to consent again. `docs/SECRETS.md` says how to set one up; `tests/google-account.sh` covers it offline.
+
 ## [0.8.0] — 2026-10-14
 
 ### Migrating from 0.7
