@@ -41,7 +41,30 @@ Usage:
         --release DIR checks one release folder on its own (what `update` runs before switching).
   claude-computer version [--json]
         The release in use, your instance's commit, and the plugin's version.
-  claude-computer setup | pack
+  claude-computer setup [--non-interactive] [--host NAME] [--repo OWNER/NAME | --no-remote]
+                        [--no-dotfiles] [--yes] [--json]
+        Make your instance (the folder CC_HOME names) or adopt the one you have, and wire
+        this Mac to it. Safe to run again: each step says done, skipped, needs you or failed.
+          host        this Mac's name (scutil --get LocalHostName, or --host)
+          instance    copy templates/instance, fill instance.toml, git init, first commit. An existing 1.0
+                      instance (an [instance] table in instance.toml) is adopted; anything else at CC_HOME
+                      (a 0.x clone, any repo) is refused, exit 1, and left alone
+          remote      a private GitHub repo <login>/claude-computer (--repo OWNER/NAME for another) made with
+                      gh, or the one that is there if it is private; a public one is refused. --no-remote
+                      keeps the instance local; gh not signed in is "needs you"
+          map         machines/<host>.md, from a read-only look at this Mac
+          secrets     `secrets init`: this Mac's age key and the encrypted store
+          dotfiles    link dotfiles/ from the current release (dotfiles/README.md); a file already there
+                      moves to <name>.backup-<YYYYMMDD>; --no-dotfiles skips
+          settings, plugin   settings-build, then Claude's plugin, as `install` does
+          protection  FileVault and the firewall, read only
+          map-check, brains, commit, doctor
+                      brains.toml: folders under $HOME (three deep) with a CLAUDE.md are offered one by one;
+                      with --non-interactive (or no terminal) none is added, they are printed. --yes takes
+                      every offer. Then the instance is committed and pushed, and doctor runs.
+        What only you can do (sign-ins, the paper backup key, FileVault) is listed at the end.
+        --json prints {ok, steps: [{name, status, detail}], needs_you: [...], brain_suggestions: [...]}.
+  claude-computer pack
         Coming in a later 1.0 step (exit 2).
 
 Releases are tags named vMAJOR.MINOR.PATCH, optionally with a -prerelease. The newest is the highest
@@ -585,7 +608,7 @@ def cmd_install(a: argparse.Namespace) -> int:
     say("doctor:")
     doctor_install().show()
     say()
-    say(f"Put {BIN} on your PATH, after your instance's bin/; then `claude-computer setup` (coming in a later 1.0 step).")
+    say(f"Put {BIN} on your PATH, after your instance's bin/; then `claude-computer setup`.")
     return EX_OK if ok else EX_FAIL
 
 
@@ -682,6 +705,12 @@ def cmd_rollback(a: argparse.Namespace) -> int:
     return EX_OK if after_switch() else EX_FAIL
 
 
+def cmd_setup(a: argparse.Namespace) -> int:
+    import cc_setup
+
+    return cc_setup.run(a, sys.modules[__name__])
+
+
 def cmd_later(a: argparse.Namespace) -> int:
     print(f"claude-computer {a.cmd}: coming in a later 1.0 step", file=sys.stderr)
     return EX_USAGE
@@ -708,7 +737,8 @@ def build_parser() -> argparse.ArgumentParser:
     add("rollback", cmd_rollback, (("--yes", "-y"), flag))
     add("doctor", cmd_doctor, (("--json",), flag), (("--release",), {}))
     add("version", cmd_version, (("--json",), flag))
-    add("setup", cmd_later)
+    add("setup", cmd_setup, (("--non-interactive",), flag), (("--host",), {}), (("--repo",), {}), (("--no-remote",), flag),
+        (("--no-dotfiles",), flag), (("--yes", "-y"), flag), (("--json",), flag))
     add("pack", cmd_later)
     return ap
 

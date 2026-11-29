@@ -1,8 +1,16 @@
 # instance.toml — this instance's own settings. Copied to the root of your instance
 # ($CC_HOME, default ~/claude-computer) when it is made; the product never edits it afterwards.
+#
+# The [instance] table with an integer `schema` is the mark of a 1.0 instance: `claude-computer setup`
+# adopts a folder that has it and refuses one that does not, so it never touches a 0.x clone.
 
 [instance]
 # The format of this instance's files. A product release that changes it ships a migration.
 schema = 1
 # A name for this instance, shown in `claude-computer version`. Free text.
 name = ""
+# Filled in by `claude-computer setup` the first time: the Mac that made this instance, the GitHub
+# login that owns its repo, and the day. Informational; nothing reads them to decide anything.
+host = ""
+github = ""
+created = ""
