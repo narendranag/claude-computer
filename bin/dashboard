@@ -447,21 +447,24 @@ def cmd_show(a, board: Board) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(prog="dashboard", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dir")
+    # --dir works before or after the subcommand; SUPPRESS keeps a top-level value when it's after nothing.
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--dir", default=argparse.SUPPRESS)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("init")
+    p = sub.add_parser("init", parents=[common])
     p.add_argument("title")
     p.add_argument("--goal")
     p.add_argument("--task", action="append")
     p.add_argument("--replace", action="store_true")
 
-    p = sub.add_parser("task")
+    p = sub.add_parser("task", parents=[common])
     p.add_argument("id", type=check_id)
     p.add_argument("status")
     p.add_argument("title", nargs="?")
     p.add_argument("--note")
 
-    p = sub.add_parser("question")
+    p = sub.add_parser("question", parents=[common])
     p.add_argument("id", type=check_id)
     p.add_argument("text", nargs="?")
     p.add_argument("--default")
@@ -471,24 +474,24 @@ def main() -> int:
     g.add_argument("--proposed", dest="state", action="store_const", const="proposed")
     p.add_argument("--answer")
 
-    p = sub.add_parser("deliverable")
+    p = sub.add_parser("deliverable", parents=[common])
     p.add_argument("id", type=check_id)
     p.add_argument("label")
     p.add_argument("link")
     p.add_argument("--note")
 
-    p = sub.add_parser("blocker")
+    p = sub.add_parser("blocker", parents=[common])
     p.add_argument("id", type=check_id)
     p.add_argument("text", nargs="?")
     p.add_argument("--clear", action="store_true")
 
-    p = sub.add_parser("remove")
+    p = sub.add_parser("remove", parents=[common])
     p.add_argument("kind", choices=KINDS)
     p.add_argument("id", type=check_id)
 
     for name in ("open", "render", "snapshot", "path", "check"):
-        sub.add_parser(name)
-    p = sub.add_parser("show")
+        sub.add_parser(name, parents=[common])
+    p = sub.add_parser("show", parents=[common])
     p.add_argument("--json", action="store_true")
 
     a = ap.parse_args()
