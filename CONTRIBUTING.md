@@ -15,19 +15,21 @@ brew install gitleaks shellcheck jq sops age   # what the checks need
 Before opening a pull request, run what CI runs:
 
 ```bash
-shellcheck bin/* lib/*.sh *.sh tests/*.sh .githooks/* claude-global/hooks/*.sh
+shellcheck bin/* lib/*.sh lib/ci/*.sh *.sh tests/*.sh .githooks/* claude-global/hooks/*.sh
 bash -n <each of those>
 ./tests/install-dry-run.sh          # install.sh through thirty-seven simulated machines, on stubs
 ./tests/vault-setup.sh              # vault-setup through eight, on stubbed curl and gh
 ./tests/secrets.sh                  # bin/secrets on real sops and age, throwaway keys (brew install sops age)
 ./tests/settings-build.sh           # bin/settings-build: base + overlay into ~/.claude/settings.json, in a temp HOME
 ./tests/pre-push.sh                 # the pre-push hook, on a throwaway repo with stubbed shellcheck and uvx
+./tests/ci-changes.sh               # lib/ci: which commits need the code jobs, and the deploy gate, on stubbed gh
 ./tests/google-account.sh           # lib/google_auth.py's --account and ACCOUNT_SCOPES, on fake Google libraries
 jq -e . claude-global/settings.json claude-global/settings.overlay.example.json
 ruff check lib docs/diagrams
+npx prettier --check README.md CONTRIBUTING.md SECURITY.md TASKS.md 'docs/**/*.md'
 ```
 
-CI (`.github/workflows/ci.yml`) does exactly this on every push. The `pre-push` hook runs the slice of it that covers what you are pushing, so you find out before CI does: shellcheck and `bash -n` on the shell scripts you changed, ruff on the Python, and the `tests/<name>.sh` (or `tests/<name>-dry-run.sh`) of every `bin/<name>`, `install.sh`, `setup-tools.sh`, hook or test you touched; a change under `lib/` runs every test. It checks the commits being pushed in a temporary worktree, not your working tree, and a push that only changes docs runs nothing. `git push --no-verify` skips it when you mean to. Some `bin/` scripts are Python behind a `uv run --script` shebang rather than bash; the workflow sorts them out by shebang, so a new script needs no wiring.
+CI (`.github/workflows/ci.yml`) does exactly this on every push. The `pre-push` hook runs the slice of it that covers what you are pushing, so you find out before CI does: shellcheck and `bash -n` on the shell scripts you changed, ruff on the Python, and the `tests/<name>.sh` (or `tests/<name>-dry-run.sh`) of every `bin/<name>`, `install.sh`, `setup-tools.sh`, hook or test you touched; a change under `lib/` runs every test. It checks the commits being pushed in a temporary worktree, not your working tree, and a push that only changes docs runs nothing. `git push --no-verify` skips it when you mean to. CI runs only what a commit can affect. A `changes` job (`lib/ci/ci-changes.sh`) compares the commit with the nearest earlier commit on the branch that already has a green run, and a commit that only touches notes (`TASKS.md`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/`) runs the `docs` job alone: the Prettier check above. Everything else, and every first push of a branch, runs the lot; so does a by-hand run from the Actions tab. `CHANGELOG.md`, the commands and the templates are code, not notes, because tests and the installer read them. Some `bin/` scripts are Python behind a `uv run --script` shebang rather than bash; the workflow sorts them out by shebang, so a new script needs no wiring.
 
 ## The rules the code follows
 
