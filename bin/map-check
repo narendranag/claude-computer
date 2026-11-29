@@ -48,7 +48,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import cc  # noqa: E402
+import contracts  # noqa: E402
 
+# The machine record is read through lib/contracts.py (docs/CONTRACTS.md): one parser for the file's
+# front matter and its `(checked)` sections.
+frontmatter = contracts.machine_frontmatter
+checked_section = contracts.checked_section
+plain_section = contracts.plain_section
 LAYER_FILES = {"base": "Brewfile", "dev": "Brewfile.dev", "server": "Brewfile.server"}
 CHECKS = ("brew", "vscode", "launchd", "ports", "macparakeet", "ripgrep", "agent-reach", "secrets", "settings", "security")
 # The channels setup-tools.sh installs. doctor reports github and exa_search as "warn" when they
@@ -71,42 +77,6 @@ def host_name() -> str:
         if out:
             return out
     return socket.gethostname().split(".")[0]
-
-
-def frontmatter(text: str) -> dict[str, str | list[str]]:
-    m = re.match(r"^---\n(.*?)\n---\n", text, re.S)
-    data: dict[str, str | list[str]] = {}
-    if not m:
-        return data
-    for line in m.group(1).splitlines():
-        if ":" not in line:
-            continue
-        k, v = line.split(":", 1)
-        v = re.sub(r"\s+#.*$", "", v).strip()
-        if v.startswith("[") and v.endswith("]"):
-            data[k.strip()] = [x.strip() for x in v[1:-1].split(",") if x.strip()]
-        else:
-            data[k.strip()] = v
-    return data
-
-
-def checked_section(text: str, heading: str) -> set[str]:
-    """First backticked token of each bullet under '## <heading> (checked)'."""
-    m = re.search(rf"^## {re.escape(heading)} \(checked\)\s*$(.*?)(?=^## |\Z)", text, re.S | re.M)
-    items: set[str] = set()
-    if m:
-        for line in m.group(1).splitlines():
-            b = re.match(r"^\s*-\s+`([^`]+)`", line)
-            if b:
-                items.add(b.group(1).strip())
-    return items
-
-
-def plain_section(text: str, heading: str) -> set[str]:
-    """First backticked token of each bullet under '## <heading>' (a section map-check reads but doesn't diff)."""
-    m = re.search(rf"^## {re.escape(heading)}\s*$(.*?)(?=^## |\Z)", text, re.S | re.M)
-    return {b.group(1).strip() for line in (m.group(1).splitlines() if m else [])
-            if (b := re.match(r"^\s*-\s+`([^`]+)`", line))}
 
 
 def unmatched(have: set[str], patterns: set[str]) -> set[str]:
