@@ -12,7 +12,7 @@
 
 ## Next
 
-- [ ] 1.0 — fast CI as a product standard (owner, 2026-11-29): `lib/ci/ci-changes.sh` (compare with the last green ancestor, not the parent; notes run only the Markdown check; nightly and by-hand runs check everything) and `lib/ci/ci-green.sh` (deploy only on green CI for that exact commit), adopted in this repo's own CI first; every CI file the product generates (`new-app` scaffolds, `new-tool`, packs) uses them; the DEV-GUIDELINES CI row states the rule; `brains-audit` flags a brain whose CI runs everything on every push. #1.0 #ci
+- [ ] 1.0 — fast CI as a product standard (owner, 2026-11-29): `lib/ci/ci-changes.sh` (compare with the last green ancestor, not the parent; notes run only the Markdown check; nightly and by-hand runs check everything) and `lib/ci/ci-green.sh` (deploy only on green CI for that exact commit), adopted in this repo's own CI first; every CI file the product generates (`new-app` scaffolds, `new-tool`, packs) uses them; the DEV-GUIDELINES CI row states the rule (done); `brains-audit` flags a brain whose CI runs everything on every push (done, on `upstream/1.0-brains-audit`). #1.0 #ci
 - [ ] 1.0 — setup's missing pieces: a `packages` step (the core `Brewfile`, `setup-tools.sh`, `macos-defaults.sh`, each confirmed), and Tailscale and other accounts left to packs. #1.0 #setup
 - [ ] 1.0 — the README and the diagrams (`docs/diagrams/render.py`) still describe the 0.x fork-and-pull flow: rewrite with step 5 (the words). #1.0 #docs
 - [ ] 1.0, step 3 — building: `new-tool` and the tool contract (one-file `uv run --script` + argparse, replacing Typer + Rich), the CLAUDE.md tool list tested against the tools, CI runs only what a commit affects, `notify` with a macOS default; "not checked" is never a pass. #1.0 #build

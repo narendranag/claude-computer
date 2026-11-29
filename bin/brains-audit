@@ -1,0 +1,243 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""brains-audit — every brain against the brain standard (docs/DEV-GUIDELINES.md, "Every brain has"). Reads only.
+
+The brains are the ones in the registry: your instance and every entry in brains.toml. Each brain has
+one or more kinds, inferred from the files it has, and is checked against every kind it has:
+
+  every   CLAUDE.md · TASKS.md with ## Now, Next, Later and Done and no bad line · DECISIONS.md · README.md ·
+          .gitignore · and, in a git repo, a pre-commit hook that runs gitleaks (in .git/hooks or in the
+          folder core.hooksPath names)
+  code    a brain with package.json, pyproject.toml, go.mod, Cargo.toml, Makefile or Package.swift:
+          justfile · .editorconfig · a CI workflow in .github/workflows · fast CI: a workflow that runs
+          on a push or pull request has change detection (`ci-changes`, `paths-filter`, or an `if:`
+          on a changes job's outputs). One that runs everything on every push is a finding.
+
+A brain registered in brains.toml whose folder is missing is a finding, and its other checks are "not
+checked". Not checked is never a pass: the row says so, it is counted apart, and a brain with one is
+not `ok`. It does not change the exit code.
+
+Usage:
+  brains-audit [BRAIN]... [--json]
+
+  BRAIN   audit only these brains (a registered name, or claude-computer for the instance); none: all
+  --json  one JSON array, one object per brain: name, path, kinds, ok, passed, findings, not_checked, checks
+
+After a run over every brain it writes summary/brains-audit.json in $CC_STATE (counts: brains, ok,
+findings, not_checked; fresh for a day) for the console. A run over named brains writes nothing: a
+partial count would read as the whole.
+
+Exit codes: 0 every brain meets the standard (a not-checked check is shown, not failed) · 1 findings
+(or brains.toml is broken) · 2 usage · 5 an unknown brain
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import cc  # noqa: E402
+import contracts  # noqa: E402
+
+CODE_MARKERS = ("package.json", "pyproject.toml", "go.mod", "Cargo.toml", "Makefile", "Package.swift")
+PASS, FAIL, NA, UNCHECKED = "pass", "fail", "na", "not_checked"
+FRESH_FOR = 86400
+CHANGE_DETECTION = re.compile(r"ci-changes|paths-filter|^\s*(?:-\s*)?if:.*\bneeds\.[\w-]*changes?[\w-]*\.outputs\.", re.M)
+PUSH_TRIGGER = re.compile(r"\b(?:push|pull_request)\b")
+EVERY_ORDER = ("claude", "tasks", "decisions", "readme", "gitignore", "hook")
+CODE_ORDER = ("justfile", "editorconfig", "ci", "fast-ci")
+FAST_CI_FINDING = "CI runs everything on every push; see the fast-CI rule"
+
+
+class Brain:
+    """One brain's audit: kinds, and each check's state with a note."""
+
+    def __init__(self, b: dict):
+        self.name, self.path, self.dir = b["name"], b["path"], Path(b["dir"])
+        self.kinds: list[str] = []
+        self.checks: dict[str, dict] = {}
+
+    def set(self, check: str, state: str, note: str = "") -> None:
+        self.checks[check] = {"state": state, "note": note}
+
+    def mark(self, check: str, passed: bool, note: str = "") -> None:
+        self.set(check, PASS if passed else FAIL, "" if passed else note)
+
+    def listed(self, state: str) -> list[dict]:
+        return [{"check": c, "message": v["note"]} for c, v in self.checks.items() if v["state"] == state]
+
+    def to_dict(self) -> dict:
+        findings, unchecked = self.listed(FAIL), self.listed(UNCHECKED)
+        return {"name": self.name, "path": self.path, "kinds": self.kinds,
+                "ok": not findings and not unchecked,
+                "passed": sum(1 for v in self.checks.values() if v["state"] == PASS),
+                "findings": findings, "not_checked": unchecked, "checks": self.checks}
+
+
+# ---------------------------------------------------------------- the checks
+
+
+def git(folder: Path, *args: str) -> subprocess.CompletedProcess | None:
+    """git in the folder, or None when git can't be run."""
+    try:
+        return subprocess.run(["git", "-C", str(folder), *args], capture_output=True, text=True, timeout=20, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def check_tasks(b: Brain) -> None:
+    r = contracts.read_tasks(b.dir / "TASKS.md")
+    if r.status == contracts.MISSING:
+        return b.mark("tasks", False, "TASKS.md is missing")
+    if not r.ok:
+        return b.mark("tasks", False, r.reason)
+    parsed = r.data
+    have = {s["name"] for s in parsed["sections"] if s["known"]}
+    missing = [s for s in contracts.SECTIONS if s not in have]
+    why = [f"no ## {s} section" for s in missing]
+    probs = parsed["problems"]
+    if probs:
+        shown = "; ".join(f"line {p['line']}: {p['msg']}" for p in probs[:3])
+        why.append(f"{len(probs)} problem(s): {shown}" + (" …" if len(probs) > 3 else ""))
+    b.mark("tasks", not why, "TASKS.md: " + "; ".join(why))
+
+
+def check_hook(b: Brain) -> None:
+    if not (b.dir / ".git").exists():
+        return b.set("hook", NA)
+    cfg = git(b.dir, "config", "--get", "core.hooksPath")
+    top = git(b.dir, "rev-parse", "--git-path", "hooks")
+    if cfg is None or top is None or top.returncode != 0:
+        return b.set("hook", UNCHECKED, "git could not be run here")
+    where = cfg.stdout.strip() if cfg.returncode == 0 and cfg.stdout.strip() else top.stdout.strip()
+    folder = Path(where).expanduser()
+    if not folder.is_absolute():
+        folder = b.dir / folder
+    hook = folder / "pre-commit"
+    try:
+        text = hook.read_text(encoding="utf-8", errors="replace") if hook.is_file() else None
+    except OSError:
+        return b.set("hook", UNCHECKED, f"{hook} cannot be read")
+    if text is None:
+        return b.mark("hook", False, "git repo with no pre-commit hook; add one that runs gitleaks (core.hooksPath or .git/hooks)")
+    b.mark("hook", "gitleaks" in text, "the pre-commit hook does not run gitleaks")
+
+
+def workflows(b: Brain) -> list[Path]:
+    folder = b.dir / ".github" / "workflows"
+    if not folder.is_dir():
+        return []
+    return sorted(p for p in folder.iterdir() if p.is_file() and p.suffix in (".yml", ".yaml"))
+
+
+def check_fast_ci(b: Brain, files: list[Path]) -> None:
+    texts: list[str] = []
+    for p in files:
+        try:
+            texts.append(p.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):
+            return b.set("fast-ci", UNCHECKED, f"{p.name} cannot be read")
+    # a workflow is CI when something in it runs on a push or a pull request
+    ci = [t for t in texts if PUSH_TRIGGER.search(t.split("jobs:", 1)[0])]
+    if not ci:
+        return b.set("fast-ci", NA)
+    b.mark("fast-ci", any(CHANGE_DETECTION.search(t) for t in ci), FAST_CI_FINDING)
+
+
+def audit(folder: dict) -> Brain:
+    b = Brain(folder)
+    if not b.dir.is_dir():
+        b.kinds = ["every"]
+        for c in EVERY_ORDER:
+            b.set(c, UNCHECKED, "the folder is missing")
+        b.set("folder", FAIL, f"{b.path} is registered in brains.toml but the folder is missing")
+        return b
+    b.set("folder", PASS)
+    has = lambda n: (b.dir / n).is_file()  # noqa: E731
+    code = any(has(m) for m in CODE_MARKERS)
+    b.kinds = ["every", "code"] if code else ["every"]
+
+    b.mark("claude", has("CLAUDE.md"), "CLAUDE.md is missing")
+    check_tasks(b)
+    b.mark("decisions", has("DECISIONS.md"), "DECISIONS.md is missing")
+    b.mark("readme", has("README.md"), "README.md is missing")
+    b.mark("gitignore", has(".gitignore"), ".gitignore is missing")
+    check_hook(b)
+
+    if code:
+        b.mark("justfile", has("justfile"), "a code brain needs a justfile")
+        b.mark("editorconfig", has(".editorconfig"), "a code brain needs an .editorconfig")
+        files = workflows(b)
+        b.mark("ci", bool(files), "a code brain needs a CI workflow in .github/workflows")
+        if files:
+            check_fast_ci(b, files)
+        else:
+            b.set("fast-ci", NA)
+    return b
+
+
+# ---------------------------------------------------------------- output
+
+
+def print_table(rows: list[Brain]) -> None:
+    w = max(len(b.name) for b in rows)
+    for b in rows:
+        d = b.to_dict()
+        n = len(b.listed(FAIL))
+        u = len(b.listed(UNCHECKED))
+        state = "ok" if d["ok"] else ("findings" if n else "not checked")
+        print(f"{b.name:<{w}}  {'+'.join(b.kinds):<10}  {d['passed']} passed  {n} findings  {u} not checked  [{state}]")
+        for f in b.listed(FAIL):
+            print(f"{'':<{w}}    - {f['check']}: {f['message']}")
+        for f in b.listed(UNCHECKED):
+            print(f"{'':<{w}}    ? {f['check']}: not checked ({f['message']})")
+
+
+def write_summary(rows: list[Brain], registry_problem: str) -> None:
+    counts = {"brains": len(rows), "ok": sum(1 for b in rows if b.to_dict()["ok"]),
+              "findings": sum(len(b.listed(FAIL)) for b in rows),
+              "not_checked": sum(len(b.listed(UNCHECKED)) for b in rows)}
+    try:
+        contracts.write_summary("brains-audit", counts, [registry_problem] if registry_problem else [], FRESH_FOR)
+    except (OSError, ValueError) as e:
+        print(f"brains-audit: could not write the summary: {e}", file=sys.stderr)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="brains-audit", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("brains", nargs="*", metavar="BRAIN")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args()
+
+    registered, reg = contracts.all_brains()
+    by_name = {b["name"]: b for b in registered}
+    for n in a.brains:
+        if n not in by_name:
+            raise cc.CCError(cc.EX_CONFIG, f"no brain called {n!r}; `brains list` shows them")
+    chosen = [by_name[n] for n in dict.fromkeys(a.brains)] if a.brains else registered
+
+    rows = [audit(b) for b in chosen]
+    problem = ""
+    if reg.status in (contracts.BROKEN, contracts.NEWER):
+        problem = f"brains.toml is {reg.status}: {reg.reason}"
+        print(f"brains-audit: {problem}", file=sys.stderr)
+    if a.json:
+        print(json.dumps([b.to_dict() for b in rows], indent=2, ensure_ascii=False))
+    else:
+        print_table(rows)
+    if not a.brains:
+        write_summary(rows, problem)
+    failed = any(b.listed(FAIL) for b in rows) or reg.status in (contracts.BROKEN, contracts.NEWER)
+    return cc.EX_FAIL if failed else 0
+
+
+if __name__ == "__main__":
+    cc.run_main(main)
