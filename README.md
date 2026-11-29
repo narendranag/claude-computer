@@ -61,20 +61,21 @@ Check the status line reads **⏵⏵ auto mode on** and type `/setup`. It goes t
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/packs-dark.svg">
-  <img alt="The core holds what one Mac needs in its first hour: install, update, rollback and setup; brains, tasks, questions and dashboards; the console; map-check and security-check; an encrypted secrets store; settings-build; notify, session-open and wt; new-app, new-tool and docs-build; and the setup and bye commands. Seven opt-in packs sit beside it, all off until added: research, google, vault, storage, telegram, app-cloudflare and fleet, plus your own tools." src="docs/diagrams/packs.svg" width="100%">
+  <img alt="The core holds what one Mac needs in its first hour: install, update, rollback and setup; brains, tasks, questions and dashboards; the console; map-check and security-check; an encrypted secrets store; settings-build; notify, session-open and wt; new-app for command-line tools, new-tool and docs-build; and the setup and bye commands. Eight opt-in packs sit beside it, all off until added: research, google, vault, storage, telegram, app-cloudflare, app-native and fleet, plus your own tools." src="docs/diagrams/packs.svg" width="100%">
 </picture>
 
-The core's tools are listed in [`docs/TOOLS.md`](docs/TOOLS.md). A pack is a folder in the release with its own tools, Claude skills, jobs and tests, off until you run `claude-computer pack add NAME`, and `pack remove NAME` undoes it. Nothing is on by default. [`docs/PACKS.md`](docs/PACKS.md) has the format.
+The core's tools are listed in [`docs/TOOLS.md`](docs/TOOLS.md). A pack is a folder in the release with its own tools, Claude skills, jobs and tests, off until you run `claude-computer pack add NAME`, and `pack remove NAME` undoes it. Nothing is on by default. The core's `new-app` makes a `cli` project; the web, phone and desktop targets are packs. [`docs/PACKS.md`](docs/PACKS.md) has the format.
 
-| Pack             | What it adds                                                                                                |
-| ---------------- | ----------------------------------------------------------------------------------------------------------- |
-| `research`       | Web search, pages as markdown and a headless browser: tavily, exa, firecrawl and browse.                    |
-| `google`         | Google from the command line: gcal, gmail, gdrive, gtasks, and analytics for GA4 and Tag Manager.           |
-| `vault`          | A second brain in Obsidian: vault-setup, the nightly filing, tasks and commitments, transcripts and capture. |
-| `storage`        | Cold storage in R2: archive-push and archive-pull, camera-ingest, and an encrypted two-way resources-sync.  |
-| `telegram`       | Urgent messages to your phone: tg-send, and the channel `notify --urgent` uses.                             |
-| `app-cloudflare` | Web apps and sites on Cloudflare Workers and D1: new-app web, ssr and site, deploys only on green CI, https-check. |
-| `fleet`          | More than one machine: fleet add, list and check, a read-only probe over ssh, and the Machines list in the console. |
+| Pack             | What it adds                                                                                                                  |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `research`       | Web search, pages as markdown and a headless browser: tavily, exa, firecrawl and browse.                                      |
+| `google`         | Google from the command line: gcal, gmail, gdrive, gtasks, and analytics for GA4 and Tag Manager.                             |
+| `vault`          | A second brain in Obsidian: vault-setup, the nightly filing, tasks and commitments, transcripts and capture.                  |
+| `storage`        | Cold storage in R2: archive-push and archive-pull, camera-ingest, and an encrypted two-way resources-sync.                    |
+| `telegram`       | Urgent messages to your phone: tg-send, and the channel `notify --urgent` uses.                                               |
+| `app-cloudflare` | Web apps and sites on Cloudflare Workers and D1: new-app web, ssr and site, deploys only on green CI, https-check.            |
+| `fleet`          | More than one machine: fleet add, list and check, a read-only probe over ssh, and the Machines list in the console.           |
+| `app-native`     | Phone apps on Expo (React Native) and desktop apps on Tauri v2: new-app mobile and desktop, built and tested with no account. |
 
 ## Updating
 

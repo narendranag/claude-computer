@@ -10,14 +10,14 @@ A file can be read by you, by Claude, by any script and by the console, and git 
 
 ## How the product does it
 
-| File                    | Written by                     |
-| ----------------------- | ------------------------------ |
-| `brains.toml`           | `brains add`, or you           |
+| File                    | Written by                      |
+| ----------------------- | ------------------------------- |
+| `brains.toml`           | `brains add`, or you            |
 | `TASKS.md`              | the brain's session, or `tasks` |
-| `.dashboard/state.json` | `dashboard`, and `questions`   |
-| `summary/<name>.json`   | the job that owns it           |
-| `machines/<host>.md`    | this Mac's session             |
-| `notify.jsonl`          | `notify`, and only it          |
+| `.dashboard/state.json` | `dashboard`, and `questions`    |
+| `summary/<name>.json`   | the job that owns it            |
+| `machines/<host>.md`    | this Mac's session              |
+| `notify.jsonl`          | `notify`, and only it           |
 
 - `lib/contracts.py` reads each one and returns the data it could use plus a status: `ok`, `missing`, `stale`, `broken` or `newer`. "Not checked" is never a pass, and a missing summary is shown as missing, not as zero.
 - Unknown keys are ignored, so a newer writer does not break an older reader. A version never changes shape.

@@ -432,6 +432,7 @@ PACKS = [
     ("telegram", "Urgent messages to your phone.", "tg-send"),
     ("app-cloudflare", "Web apps and sites on Workers and D1.", "new-app web|ssr|site · https-check"),
     ("fleet", "More than one machine, over ssh.", "fleet add|list|check · fleet-probe"),
+    ("app-native", "Phone apps on Expo, desktop on Tauri.", "new-app mobile|desktop"),
 ]
 CORE_ITEMS = [
     "install, update, rollback, setup, doctor",
@@ -441,24 +442,24 @@ CORE_ITEMS = [
     "an encrypted secrets store",
     "settings-build: your rules over the base",
     "notify, session-open, wt",
-    "new-app, new-tool, docs-build",
+    "new-app (cli), new-tool, docs-build",
     "/setup, /bye and three subagents",
 ]
 
 
 def draw_packs(t: dict) -> str:
-    W, H = 1280, 700
+    W, H = 1280, 760
     s = SVG(W, H, t, "The core and the packs",
             "The core is everything a solo developer on one Mac needs in the first hour: install, update, rollback "
             "and setup; brains, tasks, questions and dashboards; the console; map-check and security-check; an "
-            "encrypted secrets store; settings-build; notify, session-open and wt; new-app, new-tool and docs-build; "
+            "encrypted secrets store; settings-build; notify, session-open and wt; new-app for command-line tools, new-tool and docs-build; "
             "and the setup and bye commands with three subagents. Everything else is an opt-in pack: research, "
-            "google, vault, storage, telegram, app-cloudflare and fleet, plus your own tools. claude-computer pack "
+            "google, vault, storage, telegram, app-cloudflare, app-native and fleet, plus your own tools. claude-computer pack "
             "add turns one on and remove turns it off.")
     s.header("Diagram 3 · Core and packs", "The core is the first hour. Everything else is a pack.",
              "Nothing is on by default. A pack adds tools, skills, jobs and tests, and remove undoes each of them.")
 
-    y0, ch = 176, 424
+    y0, ch = 176, 476
     cx, cw = 48, 400
     card(s, cx, y0, cw, ch)
     s.rect(cx, y0, cw, 5, r=2.5, fill=t["accent"])
@@ -466,7 +467,7 @@ def draw_packs(t: dict) -> str:
     s.text(cx + 24, y0 + 66, "what one Mac needs in its first hour", 12.5, 400, t["muted"])
     s.line(cx + 24, y0 + 80, cx + cw - 24, y0 + 80, t["line"])
     for i, it in enumerate(CORE_ITEMS):
-        y = y0 + 116 + i * 33
+        y = y0 + 122 + i * 37
         s.add(f'<circle cx="{cx + 34}" cy="{y - 4}" r="8.5" fill="{t["accent"]}" fill-opacity="0.16"/>')
         s.path(f"M{cx + 30},{y - 4} L{cx + 33},{y - 1} L{cx + 38.5},{y - 8}", t["accent"], 1.8)
         fits(it, 13.5, cw - 80, f"core {it}")
@@ -475,7 +476,7 @@ def draw_packs(t: dict) -> str:
     gx = cx + cw + 32
     gw = W - 48 - gx
     pw_ = (gw - 14) / 2
-    ph = (ch - 3 * 14) / 4
+    ph = (ch - 4 * 14) / 5
     cells = [(n, sm, tl, False) for n, sm, tl in PACKS] + [
         ("yours", "Your own tools, in your instance.", "new-tool NAME → bin/NAME", True)]
     for i, (name, summary, tools, mine) in enumerate(cells):
