@@ -24,6 +24,9 @@ Usage:
                                                     create an event (default: primary); ISO like
                                                     2026-10-01T09:00:00+05:30, or a date (2026-10-01) for all-day
 
+--account NAME  act as a second Google account (before the command: `gcal --account work …`);
+                its own token, google.token_acct_NAME; the first run opens a browser to sign in
+
 Auth: OAuth token shared with gmail/gdrive/gtasks, kept in the secrets store (see lib/google_auth.py).
 Exit codes: 0 ok · 1 API error · 2 usage · 3 sops missing · 4 no key / not admitted · 5 credentials not set
 """
@@ -103,6 +106,7 @@ def show(items: list[dict], as_json: bool, multi: bool) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(prog="gcal", add_help=False)
     ap.add_argument("-h", "--help", action="store_true")
+    ap.add_argument("--account")
     sub = ap.add_subparsers(dest="cmd")
     cl = sub.add_parser("calendars", add_help=False)
     cl.add_argument("--json", action="store_true")
@@ -141,6 +145,7 @@ def main() -> int:
     if a.help or not a.cmd:
         print(__doc__)
         return cc.EX_OK if a.help else cc.EX_USAGE
+    google_auth.use_account(a.account)
 
     cal = google_auth.service("calendar", "v3")
     if a.cmd == "calendars":

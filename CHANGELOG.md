@@ -9,6 +9,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 ### Added
 
 - **`.githooks/pre-push` runs CI's checks on what you push.** For the commits not yet on the remote it checks out the pushed tip into a temporary worktree and runs shellcheck and `bash -n` on changed shell scripts, ruff on changed Python, `jq` on `claude-global/settings.json`, and the `tests/<name>.sh` (and `tests/<name>-dry-run.sh`) of each changed `bin/<name>`, `install.sh`, `setup-tools.sh`, hook or test; a change under `lib/` runs every test. A failure refuses the push; docs-only pushes run nothing; `git push --no-verify` bypasses it. It is on wherever `core.hooksPath` is `.githooks`, which the installer and `/setup` already set. `tests/pre-push.sh` covers it, with its own CI step.
+- **A second Google account: `--account NAME` on `gcal`, `gmail`, `gdrive` and `gtasks`** (`gcal --account work today`). The same OAuth client and scopes, with its own token in `google.token_acct_NAME`; the first run opens a browser and asks Google which account to sign in as. No flag, no change. `ACCOUNT_SCOPES` in `lib/google_auth.py` (empty by default) adds scopes to one named account only, so the others are not asked to consent again. `docs/SECRETS.md` says how to set one up; `tests/google-account.sh` covers it offline.
 
 ### Fixed
 

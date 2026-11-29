@@ -137,6 +137,11 @@ jobs:
       - name: analytics matrix
         run: ./tests/analytics.sh
 
+      # lib/google_auth.py's second-account plumbing (--account, ACCOUNT_SCOPES), on fake Google
+      # libraries and a fake secrets store: no sign-in, no network.
+      - name: google-account matrix
+        run: ./tests/google-account.sh
+
       # The rm-guard hook: rm without a prompt only inside temporary folders; every other rm asks.
       - name: rm-guard hook
         run: ./tests/rm-guard.sh

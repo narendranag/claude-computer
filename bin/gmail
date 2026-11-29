@@ -23,6 +23,9 @@ Usage:
   --reply ID   answer that message: same thread, In-Reply-To/References set, "Re:" added to the subject
   --attach F   attach a file (repeatable); Gmail's limit is 25 MB for the whole message
 
+--account NAME  act as a second Google account (before the command: `gmail --account work …`);
+                its own token, google.token_acct_NAME; the first run opens a browser to sign in
+
 Auth: OAuth token shared with gcal/gdrive/gtasks, kept in the secrets store (see lib/google_auth.py).
 Exit codes: 0 ok · 1 API error · 2 usage · 3 sops missing · 4 no key / not admitted · 5 credentials not set
 """
@@ -134,6 +137,7 @@ def label_ids(svc, names: list[str], create: bool) -> list[str]:
 def main() -> int:
     ap = argparse.ArgumentParser(prog="gmail", add_help=False)
     ap.add_argument("-h", "--help", action="store_true")
+    ap.add_argument("--account")
     sub = ap.add_subparsers(dest="cmd")
     s = sub.add_parser("search", add_help=False)
     s.add_argument("query")
@@ -170,6 +174,7 @@ def main() -> int:
     if a.help or not a.cmd:
         print(__doc__)
         return cc.EX_OK if a.help else cc.EX_USAGE
+    google_auth.use_account(a.account)
 
     svc = google_auth.service("gmail", "v1").users()
     if a.cmd == "labels":
