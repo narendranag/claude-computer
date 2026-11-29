@@ -6,11 +6,6 @@
 
 ## Now
 
-- [ ] 1.0, step 1 — skeleton: split the product (tools, helpers, Claude's side, packs; installed at a pinned release, never edited) from the instance (a private repo with the map, tasks, decisions, `instance.toml`, `packs.toml`, the settings overlay, the secrets store and the user's own tools). #1.0 #skeleton
-- [ ] 1.0, step 1 — the installer puts the product in its own folder and links its tools onto the user's PATH; one `update` command shows the changelog, then moves to the new release; no file merging. #1.0 #skeleton
-- [ ] 1.0, step 1 — the same repo is a Claude Code plugin marketplace: skills, commands, agents and hooks ship as a versioned plugin; the global rules come from a SessionStart hook (under 10,000 characters); permissions stay in the instance's overlay. #1.0 #skeleton
-- [ ] 1.0, step 1 — `/setup` makes the instance: the private repo, the age key and secrets store, the map of this Mac, the overlay; only GitHub and Claude asked for. A fresh-instance test runs it non-interactively in CI. #1.0 #skeleton
-
 ## Next
 
 - [ ] 1.0 — fast CI as a product standard (owner, 2026-11-29): `lib/ci/ci-changes.sh` (compare with the last green ancestor, not the parent; notes run only the Markdown check; nightly and by-hand runs check everything) and `lib/ci/ci-green.sh` (deploy only on green CI for that exact commit), adopted in this repo's own CI first; every CI file the product generates (`new-app` scaffolds, `new-tool`, packs) uses them; the DEV-GUIDELINES CI row states the rule; `brains-audit` flags a brain whose CI runs everything on every push. #1.0 #ci
@@ -33,6 +28,12 @@
 - [ ] Before 1.0: the owner runs the first hour on a clean macOS account. #1.0
 
 ## Done
+
+- [x] 1.0, step 1 — skeleton: split the product (tools, helpers, Claude's side, packs; installed at a pinned release, never edited) from the instance (a private repo with the map, tasks, decisions, `instance.toml`, `packs.toml`, the settings overlay, the secrets store and the user's own tools). #1.0 #skeleton
+- [x] 1.0, step 1 — the installer puts the product in its own folder and links its tools onto the user's PATH; one `update` command shows the changelog, then moves to the new release; no file merging. #1.0 #skeleton
+- [x] 1.0, step 1 — the same repo is a Claude Code plugin marketplace: skills, commands, agents and hooks ship as a versioned plugin; the global rules come from a SessionStart hook (under 10,000 characters); permissions stay in the instance's overlay. #1.0 #skeleton
+- [x] 1.0, step 1 — `/setup` makes the instance: the private repo, the age key and secrets store, the map of this Mac, the overlay; only GitHub and Claude asked for. A fresh-instance test runs it non-interactively in CI. #1.0 #skeleton
+- [x] 1.0 step 1 merged 2026-11-29: #36 plugin layout (`operator`), #37 CC_PRODUCT/CC_HOME, #40 `claude-computer`, #41 installer, #42 `setup`, #43 first-hour CI on macOS; also #35 fast CI, #38 public-repo guard, #39 fixed dashboard design. #1.0
 
 - [x] v0.9.0 released: #34 merged, tagged 2026-11-29; the site stays on 0.8 until 1.0. #release
 - [x] The field study of the fleet since 0.8 and the renewal plan; the owner chose 1.0 on main, the hybrid distribution, both ready branches held for 1.0 (2026-11-29). #study
