@@ -86,7 +86,7 @@ case "$mf" in "$WORK/inst/machines/"*.md) ok "cc_machine_file with no host is th
 
 banner "(5) the skeleton an instance starts from"
 for f in machines/_example.md secrets/README.md secrets/secrets.example.yaml settings.overlay.example.json \
-  analytics.defaults.example.yaml instance.toml packs.toml brains.toml; do
+  analytics.defaults.example.yaml instance.toml packs.toml brains.toml README.md .gitignore; do
   [ -f "templates/instance/$f" ] && ok "templates/instance/$f" || bad "templates/instance/$f is missing"
 done
 for old in docs/machines secrets settings/overlay.example.json analytics.defaults.example.yaml; do

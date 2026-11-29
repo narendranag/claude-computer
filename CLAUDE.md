@@ -42,6 +42,7 @@ You are the operator for this user's machines. This repo is the shared brain for
 | `bin/console`, `docs/CONSOLE.md`              | the local console: read-only pages over the six files, on `127.0.0.1` only; `console open` starts it      |
 | `bin/questions`                               | the questions your sessions ask: you answer, accept, park or drop them, and the session reads its inbox   |
 | `bin/bye-check`                               | is this brain safe to close: nothing unsaved or unpushed, and a Resume line; `/bye` runs it               |
+| `bin/brains-audit`                            | every brain against the brain standard (`docs/DEV-GUIDELINES.md`): files, scan hook, fast CI              |
 | `lib/cc.py`, `lib/google_auth.py`             | the same for the `uv run --script` scripts; Google OAuth                                                  |
 | `claude/`                                     | the plugin Claude Code installs — `RULES.md`, hooks, slash commands, skills, three agents                 |
 | `settings/base.json`                          | the product's settings; `settings-build` adds your overlay and writes `~/.claude/settings.json`           |
