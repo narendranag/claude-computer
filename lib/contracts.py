@@ -14,7 +14,8 @@ back as a status, and "not checked" is never shown as a pass.
 
 The six: brains.toml, TASKS.md, .dashboard/state.json (version 1), summary/<name>.json, the machine
 record machines/<host>.md, and notify.jsonl. Writers exist for the two that $CC_STATE holds
-(write_summary, append_notify); the others have one writer each, named in docs/CONTRACTS.md.
+(write_summary, append_notify) and for state.json (write_dashboard_state, used by `questions`); the
+others have one writer each, named in docs/CONTRACTS.md.
 """
 
 from __future__ import annotations
@@ -381,6 +382,18 @@ def read_dashboard_state(path: Path) -> Read:
         return Read(BROKEN, None, f"{Path(path).name}: not JSON: {e}")
     status, why = validate_dashboard_state(doc)
     return Read(status, doc if status == OK else None, "; ".join(why))
+
+
+def write_dashboard_state(path: Path, doc: dict) -> None:
+    """Write state.json atomically. Raises ValueError unless doc is a valid version 1 state.
+
+    A caller reads the file with read_dashboard_state, changes the rows it means to, and passes the
+    whole document back, so keys this release does not know are kept.
+    """
+    status, why = validate_dashboard_state(doc)
+    if status != OK:
+        raise ValueError("; ".join(why) or status)
+    atomic_write(Path(path), json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
 
 
 # ------------------------------------------------------------------ summary/<name>.json
