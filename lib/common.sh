@@ -39,10 +39,11 @@ cc_usage() {
   awk 'NR==1 && /^#!/ {next} /^#/ {sub(/^# ?/, ""); print; next} {exit}' "$0"
 }
 
+# Stops at `--`: what follows is another command's arguments (`secrets exec -- cmd --help`).
 cc_wants_help() {
   local a
   for a in "$@"; do
-    case "$a" in -h|--help) cc_usage; exit "$EX_OK" ;; esac
+    case "$a" in --) return 0 ;; -h|--help) cc_usage; exit "$EX_OK" ;; esac
   done
 }
 
