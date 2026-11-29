@@ -42,6 +42,7 @@ git init -q --bare -b main "$WORK/remote.git"
 git init -q -b main "$REPO"
 git -C "$REPO" remote add origin "$WORK/remote.git"
 mkdir -p "$REPO/bin" "$REPO/lib" "$REPO/tests" "$REPO/docs" "$REPO/settings"
+mkdir -p "$REPO/packs/alpha/bin" "$REPO/packs/alpha/tests" "$REPO/packs/beta/tests"
 printf '#!/usr/bin/env bash\necho a\n' > "$REPO/bin/a"
 printf '#!/usr/bin/env bash\necho c\n' > "$REPO/bin/c"
 printf '#!/usr/bin/env -S uv run --script\nprint(1)\n' > "$REPO/bin/p"
@@ -49,9 +50,15 @@ printf 'cc_x() { :; }\n' > "$REPO/lib/common.sh"
 printf '#!/usr/bin/env bash\necho "ran a" >> "$STUB_LOG"\n' > "$REPO/tests/a.sh"
 printf '#!/usr/bin/env bash\necho "ran b" >> "$STUB_LOG"\n' > "$REPO/tests/b.sh"
 printf '#!/usr/bin/env bash\necho "ran c-dry-run" >> "$STUB_LOG"\n' > "$REPO/tests/c-dry-run.sh"
+printf '#!/usr/bin/env bash\necho "ran packs" >> "$STUB_LOG"\n' > "$REPO/tests/packs.sh"
+printf '#!/usr/bin/env bash\necho "ran plugin-layout" >> "$STUB_LOG"\n' > "$REPO/tests/plugin-layout.sh"
+printf '#!/usr/bin/env bash\necho t\n' > "$REPO/packs/alpha/bin/tool"
+printf '#!/usr/bin/env bash\necho "ran alpha-one" >> "$STUB_LOG"\n' > "$REPO/packs/alpha/tests/one.sh"
+printf '#!/usr/bin/env bash\necho "ran alpha-two" >> "$STUB_LOG"\n' > "$REPO/packs/alpha/tests/two.sh"
+printf '#!/usr/bin/env bash\necho "ran beta-one" >> "$STUB_LOG"\n' > "$REPO/packs/beta/tests/one.sh"
 printf '# docs\n' > "$REPO/docs/x.md"
 printf '{}\n' > "$REPO/settings/base.json"
-chmod +x "$REPO"/bin/* "$REPO"/tests/*.sh
+chmod +x "$REPO"/bin/* "$REPO"/tests/*.sh "$REPO"/packs/*/bin/* "$REPO"/packs/*/tests/*.sh
 git -C "$REPO" add -A
 git -C "$REPO" commit -q -m base
 git -C "$REPO" push -q origin main
@@ -126,6 +133,32 @@ expect_log "ran a"
 expect_log "ran b"
 expect_log "ran c-dry-run"
 expect_log "lib/common.sh"
+
+printf '\na pack: its own tests, the pack and plugin-layout tests, its bin/ linted\n'
+change 'echo "# touched" >> packs/alpha/bin/tool'
+push "refs/heads/main $(head_sha) refs/heads/main $BASE"
+expect_rc 0 "a changed pack tool passes"
+expect_log "shellcheck --exclude=SC1091 -- packs/alpha/bin/tool"
+expect_log "ran alpha-one"
+expect_log "ran alpha-two"
+expect_log "ran packs"
+expect_log "ran plugin-layout"
+expect_no_log "ran beta-one"
+expect_no_log "ran c-dry-run"
+
+printf '\na pack file that is not code still runs the pack tests\n'
+change 'echo more > packs/beta/README.md'
+push "refs/heads/main $(head_sha) refs/heads/main $BASE"
+expect_rc 0 "a pack's Markdown passes"
+expect_log "ran beta-one"
+expect_log "ran packs"
+expect_no_log "ran alpha-one"
+
+printf '\na failing pack test refuses the push\n'
+change 'printf "#!/usr/bin/env bash\necho \"FAIL beta\"\nexit 1\n" > packs/beta/tests/one.sh'
+push "refs/heads/main $(head_sha) refs/heads/main $BASE"
+expect_rc 1 "a failing packs/beta/tests/one.sh refuses the push"
+case "$out" in *"FAIL beta"*"push refused"*) ok "the failure is shown, then the refusal" ;; *) bad "output was: $out" ;; esac
 
 printf '\nsettings/base.json\n'
 change 'echo "{" > settings/base.json'

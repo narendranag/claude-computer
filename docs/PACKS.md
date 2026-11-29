@@ -108,7 +108,7 @@ enabled = ["research"]
 
 ## Tests and CI
 
-Each pack's `tests/*.sh` run offline in the product's CI, in the same job as the core's tests, when anything under `packs/` or the core changed. `tests/packs.sh` drives the commands above against a toy release; `tests/plugin-layout.sh` checks every pack's manifest, plugin and marketplace entry; `tests/tools-list.sh` checks that `docs/TOOLS.md` lists each pack's tools under the pack and that each answers `--help`.
+Each pack's `tests/*.sh` run offline in the product's CI, dealt out among the same shards as the core's tests by `lib/ci/shard.sh`, when anything under `packs/` or the core changed. The `pre-push` hook runs a pack's tests, `tests/packs.sh` and `tests/plugin-layout.sh` when you push a change under `packs/<name>/`. `tests/packs.sh` drives the commands above against a toy release; `tests/plugin-layout.sh` checks every pack's manifest, plugin and marketplace entry; `tests/tools-list.sh` checks that `docs/TOOLS.md` lists each pack's tools under the pack and that each answers `--help`.
 
 ## The packs
 

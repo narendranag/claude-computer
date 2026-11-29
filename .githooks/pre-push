@@ -13,6 +13,8 @@
 #                                                  the same rule on the basename
 #   claude/RULES.md, claude/hooks/hooks.json, the plugin and marketplace manifests, claude/skills/*
 #                                                  tests/plugin-layout.sh
+#   packs/<name>/*                                 that pack's tests/*.sh, plus tests/packs.sh and
+#                                                  tests/plugin-layout.sh (its bin/ is linted like the core's)
 #   lib/*                                          every tests/*.sh (sourced by every script)
 #   settings/base.json                             jq parses it
 # A push that only touches docs runs nothing. The full matrix takes minutes; one script's test
@@ -54,7 +56,7 @@ shell="" python="" all=0 settings=0
 while IFS= read -r f; do
   [ -f "$tree/$f" ] || continue
   case "$f" in
-    bin/* | lib/*.sh | *.sh | .githooks/*)
+    bin/* | packs/*/bin/* | lib/*.sh | *.sh | .githooks/*)
       case "$(head -1 -- "$tree/$f")" in
         *python* | *'uv run'*) python="$python $f" ;;
         *bash* | *' sh' | */sh) shell="$shell $f" ;;
@@ -63,6 +65,12 @@ while IFS= read -r f; do
     *.py) python="$python $f" ;;
   esac
   case "$f" in
+    packs/*/*)
+      p="${f#packs/}"; p="${p%%/*}"
+      for t in "$tree"/packs/"$p"/tests/*.sh; do
+        if [ -f "$t" ]; then tests="$tests packs/$p/tests/$(basename "$t")"; fi
+      done
+      add_test packs; add_test plugin-layout ;;
     lib/*) all=1 ;;
     settings/base.json) settings=1 ;;
     claude/RULES.md | claude/hooks/hooks.json | claude/.claude-plugin/* | .claude-plugin/* | claude/skills/* | .template-version)
