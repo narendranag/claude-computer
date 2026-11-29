@@ -4,7 +4,7 @@ The `operator` plugin hands you these at the start of every session, and again a
 
 ## Start where the work is
 
-A folder's `CLAUDE.md` says what to do there; the instance's says what the setup looks like. This Mac's record is `$CC_HOME/machines/<host>.md`. A folder with its own `CLAUDE.md` and `TASKS.md` is a brain; `brains list` shows them all.
+A folder's `CLAUDE.md` says what to do there; the instance's says what the setup looks like. This Mac's record is `$CC_HOME/machines/<host>.md`. One Mac is the default: other machines exist for you only when the `fleet` pack is on and they are listed in `$CC_HOME/docs/FLEET.md`; anything not listed is out of scope. A folder with its own `CLAUDE.md` and `TASKS.md` is a brain; `brains list` shows them all.
 
 ## Ask by consequence
 
@@ -31,7 +31,7 @@ If a step is deterministic, make it a script (in the instance's `bin/`, with `ne
 
 ## The map is a contract
 
-`$CC_HOME/machines/<host>.md` records what is installed, running, listening and scheduled on this Mac. After any change to it (an install, a service, a port, a scheduled job, a key), update that file in the same session; `map-check` diffs it against reality and drift is a bug.
+`$CC_HOME/machines/<host>.md` records what is installed, running, listening and scheduled on this Mac. After any change to it (an install, a service, a port, a scheduled job, a key), update that file in the same session; `map-check` diffs it against reality and drift is a bug. For another machine (the fleet pack), a probe only reads, the ssh user comes from `~/.ssh/config` and is never guessed, each record has one writer, and a fact copied from a probe is dated.
 
 ## Tasks and decisions
 
