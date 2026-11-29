@@ -280,7 +280,6 @@ cc_env_path() {
   case "$1" in
     TAVILY_API_KEY) echo tavily.api_key ;;
     FIRECRAWL_API_KEY) echo firecrawl.api_key ;;
-    JINA_API_KEY) echo jina.api_key ;;
     EXA_API_KEY) echo exa.api_key ;;
     OPENAI_API_KEY) echo openai.api_key ;;
     GOOGLE_MAPS_API_KEY) echo google-maps.api_key ;;

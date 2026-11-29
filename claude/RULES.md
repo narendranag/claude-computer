@@ -27,7 +27,7 @@ Only one session commits and pushes in a repo that several sessions or brains to
 
 ## Scripts over prose
 
-If a step is deterministic, make it a script (in the instance's `bin/`, with `new-tool <name>`; the `cli-tool` skill is the contract) and have commands and rules call it. `claude-computer tools` lists every tool, the product's and yours, with what each is for. Every tool on the PATH answers `--help`, and most take `--json`: prefer them to ad-hoc `curl` or an MCP server. Exit codes are shared: 0 ok, 1 something to do, 2 usage, 3 a dependency is missing, 4 locked, 5 not configured, 75 try later (offline or busy). A check that could not run says "not checked"; it never reads as a pass.
+If a step is deterministic, make it a script (in the instance's `bin/`, with `new-tool <name>`; the `cli-tool` skill is the contract) and have commands and rules call it. `claude-computer tools` (and `claude-computer pack list`, for the optional packs) lists every tool, the product's and yours, with what each is for. Every tool on the PATH answers `--help`, and most take `--json`: prefer them to ad-hoc `curl` or an MCP server. Exit codes are shared: 0 ok, 1 something to do, 2 usage, 3 a dependency is missing, 4 locked, 5 not configured, 75 try later (offline or busy). A check that could not run says "not checked"; it never reads as a pass.
 
 ## The map is a contract
 

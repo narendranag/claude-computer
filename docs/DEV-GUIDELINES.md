@@ -61,6 +61,7 @@ A deterministic job is a script, not a paragraph in a prompt. `claude-computer t
 - **Exit codes** are shared: 0 ok, 1 it ran and found a problem, 2 usage, 3 a dependency is missing, 4 locked, 5 not configured, 75 try later. A check that could not run says "not checked" and never exits as a pass.
 - **No prompts.** A change has `--dry-run`; one that needs the user's yes takes `--yes`.
 - **Secrets** only through `cc.secret` or `cc_secret`, read where used and never printed (see "Secrets").
+- **A tool of a pack** (`packs/<name>/bin/`, `docs/PACKS.md`) follows the same contract, finds the product's `lib/` three folders up, and has its test in `packs/<name>/tests/`, which CI runs with the core's.
 - **A test per tool**, `tests/<name>.sh`, plain bash 3.2, offline, in a throwaway `CC_HOME`. In the product, `tests/tools-list.sh` checks that every tool answers `--help` and that `docs/TOOLS.md` is current; in an instance, CI runs the tests a change affects against the newest product release.
 
 ## Commits
@@ -127,7 +128,7 @@ Every project documents itself the same way, so a person and an agent can both f
 - **`docs-build` generates the rest**, and the generated files are committed so a reader needs no tools: `llms.txt` and `data/manifest.json` and `data/glossary.json` for agents, and `index.html` for people — every document in one offline page with search, contents, dark mode and print styles. It validates as it builds: front matter, `depends_on`/`related`, every link and `#anchor`, stale includes. `docs-build --check` is part of `just lint`.
 - **Project-specific checks and data** go in `docs/docs_ext.py` (`SITE`, `validate(ctx)`, `data(ctx)`; see `docs-build --help`) — for example, validating example config files against each other, or extracting a catalogue table into JSON.
 - **Client repos** carry a vendored copy (`docs-build --vendor docs` writes `docs/build.py`), because the people who build them don't have `~/claude-computer`.
-- **Start one** with `docs-build --init docs --title "<project>"`; `new-app` and `new-client` do it for you.
+- **Start one** with `docs-build --init docs --title "<project>"`; `new-app` does it for you.
 
 A file another tool reads by path keeps its name and format — no number, no front matter — and is linked from the index as it is.
 

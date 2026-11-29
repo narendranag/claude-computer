@@ -4,14 +4,18 @@
 # Usage:
 #   schedule list                   jobs defined here, and whether each is loaded on this machine
 #   schedule install <job>|--all    write ~/Library/LaunchAgents/local.claude-computer.<job>.plist and load it
-#   schedule remove <job>           unload and delete it
+#   schedule define <job> <when> <command>
+#                                   the same for a job a pack defines (PACK.toml, docs/PACKS.md): <when> is
+#                                   interval:<seconds>, daily:<HH>:<MM>, weekly:<0-6, Sunday=0>:<HH>:<MM> or
+#                                   watch:<path>; <command> runs under zsh -lc with the wrappers' folder on
+#                                   its PATH. A name the table below uses is refused
+#   schedule remove <job>           unload and delete it (any job, a pack's too)
 #
 # Jobs (edit the table below to add one; then record it in machines/<host>.md):
 #   tasks-sync       hourly           vault task copies
 #   capture          every 5 min      your Telegram messages to the bot + Gmail label `vault` → vault inbox/
 #                                     (one machine only: Telegram gives each message to the first that asks)
 #   resources-sync   hourly           encrypted two-way sync of ~/resources
-#   feeds-sync       daily 06:00      reading digest
 #   daily-note       daily 06:30      draft today's note with `claude -p`, unattended: the vault is
 #                                     the working directory and --allowedTools is read/edit, `commitments
 #                                     brief` (read-only) + git commit
@@ -19,7 +23,6 @@
 #                                     worktree, landed only past the vault-lint gate (bin/vault-nightly)
 #   map-check        daily 09:00      drift report → tg-send only when there is drift
 #   transcripts-sync on db change     MacParakeet transcriptions → vault/inbox/transcripts (WatchPaths)
-#   library-push     weekly           cold copy of ~/library/books, comics (Calibre) to R2
 #
 # Logs: ~/Library/Logs/claude-computer/<job>.log
 # Exit codes: 0 ok · 1 launchctl failed, or this table and JOBS disagree · 2 usage / unknown job · 3 not macOS
@@ -31,7 +34,9 @@ cc_is_macos || cc_die "$EX_DEPS" "launchd is macOS-only; on Linux use a systemd 
 AGENTS="$HOME/Library/LaunchAgents"
 LOGS="$HOME/Library/Logs/claude-computer"
 PREFIX="local.claude-computer"
-JOBS="tasks-sync capture resources-sync feeds-sync daily-note vault-nightly map-check transcripts-sync library-push"
+# the wrappers claude-computer writes (its own tools and the packs'), so a job can call a tool by name
+DATA_BIN="${CC_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/claude-computer}/bin"
+JOBS="tasks-sync capture resources-sync daily-note vault-nightly map-check transcripts-sync"
 
 # The job list lives twice — the table in the header above, which `--help` prints, and JOBS.
 # Two copies drift, so `list` diffs them and fails instead of quietly telling you half the truth.
@@ -51,7 +56,6 @@ job_def() {
     tasks-sync)     echo "interval:3600|$b/tasks-sync" ;;
     capture)        echo "interval:300|$b/capture" ;;
     resources-sync) echo "interval:3600|$b/resources-sync" ;;
-    feeds-sync)     echo "daily:06:00|$b/feeds-sync" ;;
     # The one job that runs Claude with nobody watching, so it is fenced in twice:
     # the working directory is the vault (Claude's workspace, and the only tree it may
     # edit), and --allowedTools is the shortest list that can draft and commit a note
@@ -65,7 +69,6 @@ job_def() {
     # A private per-run file, not a fixed /tmp path any other user could pre-create.
     map-check)      echo "daily:09:00|t=\$(mktemp -t cc-map-check) || exit 1; trap 'rm -f \"\$t\"' EXIT; $b/map-check >\"\$t\" 2>&1 || $b/tg-send <\"\$t\"" ;;
     transcripts-sync) echo "watch:$HOME/Library/Application Support/MacParakeet/macparakeet.db|$b/transcripts-sync" ;;
-    library-push)   echo "weekly:0:03:00|$b/library-push" ;;
     *) return 1 ;;
   esac
 }
@@ -74,7 +77,8 @@ loaded() { launchctl print "gui/$(id -u)/$PREFIX.$1" >/dev/null 2>&1; }
 
 install_job() {
   local job="$1" def sched cmd plist timing
-  def="$(job_def "$job")" || cc_die "$EX_USAGE" "unknown job: $job (see: schedule list)"
+  def="${2:-}"
+  [ -n "$def" ] || def="$(job_def "$job")" || cc_die "$EX_USAGE" "unknown job: $job (see: schedule list)"
   sched="${def%%|*}"; cmd="${def#*|}"
   plist="$AGENTS/$PREFIX.$job.plist"
   case "$sched" in
@@ -104,7 +108,7 @@ install_job() {
   <key>StandardErrorPath</key><string>$LOGS/$job.log</string>
   <key>ProcessType</key><string>Background</string>
   <key>EnvironmentVariables</key>
-  <dict><key>PATH</key><string>$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string><key>CC_HOME</key><string>$CC_HOME</string></dict>
+  <dict><key>PATH</key><string>$DATA_BIN:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string><key>CC_HOME</key><string>$CC_HOME</string></dict>
 </dict>
 </plist>
 PLIST
@@ -121,7 +125,20 @@ case "${1:-}" in
       d="$(job_def "$j")"
       s="${d%%|*}"; case "$s" in watch:*) s="on file change" ;; weekly:*) s="weekly" ;; esac
       printf '%-17s %-15s %s\n' "$j" "$s" "$(loaded "$j" && echo loaded || echo -)"
+    done
+    # jobs a pack defined: a plist of ours that the table does not know
+    for f in "$AGENTS/$PREFIX."*.plist; do
+      [ -e "$f" ] || continue
+      j="${f##*/}"; j="${j#"$PREFIX".}"; j="${j%.plist}"
+      case " $JOBS " in *" $j "*) continue ;; esac
+      printf '%-17s %-15s %s\n' "$j" "a pack's" "$(loaded "$j" && echo loaded || echo -)"
     done ;;
+  define)
+    [ $# -ge 4 ] || { cc_usage >&2; exit "$EX_USAGE"; }
+    case "$2" in *[!a-z0-9-]* | [!a-z]*) cc_die "$EX_USAGE" "job names are lowercase letters, digits and '-': $2" ;; esac
+    case " $JOBS " in *" $2 "*) cc_die "$EX_USAGE" "$2 is one of the table's jobs: use schedule install $2" ;; esac
+    case "$3" in interval:[0-9]* | daily:[0-9]*:[0-9]* | weekly:[0-6]:[0-9]*:[0-9]* | watch:?*) ;; *) cc_die "$EX_USAGE" "not a schedule: $3 (interval:SECONDS, daily:HH:MM, weekly:DAY:HH:MM, watch:PATH)" ;; esac
+    install_job "$2" "$3|$4" ;;
   install)
     [ -n "${2:-}" ] || { cc_usage >&2; exit "$EX_USAGE"; }
     if [ "$2" = "--all" ]; then for j in $JOBS; do install_job "$j"; done; else install_job "$2"; fi ;;

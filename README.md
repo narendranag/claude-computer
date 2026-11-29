@@ -102,7 +102,7 @@ The home directory gets a handful of top-level folders that sit beside the macOS
 
 **Top-level folders are containers, not repos** (except `claude-computer` and `vault`). Repos live one level down; a folder there with no `CLAUDE.md` may group the repos of one thing — a product with a site and an API.
 
-**A client folder is a repo of its own**, so the client's documents in `brief/` are versioned and backed up like code, and never live on one machine only. Code built for that client is a separate repo inside the client's folder, which the client repo ignores. `new-client <name>` makes one; `new-app <type> <name> --dir ~/clients/<client>` adds the code.
+**A client folder is a repo of its own**, so the client's documents in `brief/` are versioned and backed up like code, and never live on one machine only. Code built for that client is a separate repo inside the client's folder, which the client repo ignores. `new-app <type> <name> --dir ~/clients/<client>` adds the code.
 
 **The brain-per-folder rule.** Any folder that needs automation gets its own `CLAUDE.md` — a _brain_ — and a `TASKS.md`. You start Claude in the folder where the work is; that brain says what to do _here_, and points to `~/claude-computer/docs/` for what the system looks like. `archive/` has a brain whose two jobs are archive and retrieve. `library/camera` has one that ingests cards and finds photos by metadata. `resources/` has one that OCRs scans and tracks passport expiry dates. Folders that just hold files have no brain.
 
@@ -194,7 +194,7 @@ Auto mode is only sane with guard rails. These are mine.
 
 **Machine secrets and human logins are different things.** Website logins and passkeys stay in your password manager — Apple Passwords is enough. The secrets file holds only what scripts need. If your keys sit in a plaintext dotenv file today, `secrets import-env` moves them in one pass, printing names and counts and never a value; **you do every step that types a credential**.
 
-**Browser profiles are credentials too.** Headless browsing uses Playwright's own Chromium through `bin/browse`, and its persistent profiles hold logged-in sessions. They live in `~/.config/browse/profiles/`, mode 700, are listed as a sensitive location in every machine file, are unreadable by Claude in settings, and `security-check` fails if they're ever inside a git work tree.
+**Browser profiles are credentials too.** Headless browsing uses Playwright's own Chromium through `browse`, a tool of the research pack (`claude-computer pack add research`), and its persistent profiles hold logged-in sessions. They live in `~/.config/browse/profiles/`, mode 700, are listed as a sensitive location in every machine file, are unreadable by Claude in settings, and `security-check` fails if they're ever inside a git work tree.
 
 **Agent Reach's login channels are an exception you choose.** X, Reddit, LinkedIn and the rest work by keeping a cookie or key in `~/.agent-reach/config.yaml`, outside the secrets store, or by driving your logged-in Chrome. None is installed by default. If you want one, you run `agent-reach configure` yourself. Claude is set to ask before that command and a deny rule covers reading the file — a pattern match, not a sandbox, like every rule here — and `security-check` fails if the file is not mode 600. Use a secondary account: platforms ban accounts they catch being scripted.
 
@@ -210,9 +210,9 @@ Auto mode is only sane with guard rails. These are mine.
 
 **One terminal for many agents.** Ghostty opens every window into one [herdr](https://herdr.dev) session. Its sidebar shows each agent — every Claude Code session you have running — as working, blocked, done or idle, and macOS tells you when one finishes or needs you; ⌘J jumps to it. Ghostty's ⌘ shortcuts drive herdr's tabs and panes, and the prompt is a powerlevel10k-style Starship line sized to fit a pane beside the sidebar. The full keymap is in [`dotfiles/ghostty.config`](dotfiles/ghostty.config).
 
-**CLI first, MCP last.** An MCP server loads its full tool schemas into every session's context. Five research servers can cost thousands of tokens before you've typed anything, in every session, forever. So each service gets a thin wrapper in `bin/` instead — `tavily "query"`, `exa "query"`, `firecrawl <url>`, `jina <url>`, `browse <url>`, `gcal`, `gmail`, `gdrive`, `gtasks` — that decrypts its key from the secrets file and prints markdown. The global `CLAUDE.md` lists them in one paragraph. Standing context cost: one paragraph. MCP is reserved for things that are stateful or OAuth-bound in a way a wrapper can't handle. It's more work up front and permanently cheaper.
+**CLI first, MCP last.** An MCP server loads its full tool schemas into every session's context. Five research servers can cost thousands of tokens before you've typed anything, in every session, forever. So each service gets a thin wrapper in `bin/` instead — `tavily "query"`, `exa "query"`, `firecrawl <url>`, `browse <url>` (the research pack), `gcal`, `gmail`, `gdrive`, `gtasks` — that decrypts its key from the secrets file and prints markdown. The global `CLAUDE.md` lists them in one paragraph. Standing context cost: one paragraph. MCP is reserved for things that are stateful or OAuth-bound in a way a wrapper can't handle. It's more work up front and permanently cheaper.
 
-**Headless browsing is Playwright, not Chrome.** `browse` drives Playwright's bundled Chromium: markdown by default, `--screenshot`, `--pdf`, and `--profile` for sites you've logged into yourself with `browse --login`. Google Chrome stays the human's browser. The same engine runs end-to-end tests in every web app the scaffold creates. It even rendered the screenshots I used to check the diagrams in this README.
+**Headless browsing is Playwright, not Chrome.** `browse`, in the research pack, drives Playwright's bundled Chromium: markdown by default, `--screenshot`, `--pdf`, and `--profile` for sites you've logged into yourself with `browse --login`. Google Chrome stays the human's browser. The same engine runs end-to-end tests in every web app the scaffold creates. It even rendered the screenshots I used to check the diagrams in this README.
 
 **One search tool, configured once.** Agents don't search the same way: Claude Code runs `rg` from the shell but wraps `grep` in its own embedded tool, Codex is told to prefer `rg`, and the two return different files for the same pattern. So the global `CLAUDE.md` says `rg`, always; [`dotfiles/ripgreprc`](dotfiles/ripgreprc) caps every printed line at 200 bytes — one match in a minified bundle went from 40 KB of context to under 300 bytes — and changes nothing about what matches; scaffolds carry a `.ignore` for lockfiles and bundles; and `map-check` fails if the config isn't the one in the repo.
 
@@ -270,8 +270,6 @@ vault/
 
 `transcripts-sync` reads the database read-only past a per-machine cursor, and stamps every note with the recording's id, so a lost cursor can't duplicate anything and a transcript you've already processed is never overwritten. `/transcripts` then does the thinking: a meeting note in `memory/meetings/`, matched to its calendar event, with its people and orgs linked, its decisions and commitments as notes of their own, **every action item routed to the brain that owns it** under `## Next` with a link back, and the raw transcript filed in `sources/transcripts/`. Action items nobody owns go to `## Unassigned` — which sits at the top of the task map, must be emptied by every weekly review, and while it holds more than ten pings Telegram once a day.
 
-**The reading pipeline.** `bin/feeds-sync` runs every morning: RSS through `feedparser`, full text through Firecrawl for sites that only publish teasers, falling back to `browse` for pages that need a real browser, and newsletters pulled from Gmail — which is also the clean route for paywalled outlets, whose RSS carries only headlines. It writes one digest per day into `sources/feeds/`, and the daily note links to it. Clipping from the browser uses **Obsidian Web Clipper** pointed at `inbox/`. `/inbox` then files everything.
-
 ## Workflows
 
 <picture>
@@ -281,26 +279,23 @@ vault/
 
 **Four forms, one rule: if it can be a script, it's a script.** A slash command is for when a step needs judgment or a conversation, and it orchestrates scripts rather than reimplementing them. A hook is for what must happen every time without asking. A scheduled job is for what must happen without a session, installed as a launchd agent by `bin/schedule`.
 
-| Workflow                 | Trigger             | Form                                                                   |
-| ------------------------ | ------------------- | ---------------------------------------------------------------------- |
-| Session start / end      | every session       | hooks → `git pull`, `tasks-sync` / commit + push `docs/`, `tg-send`    |
-| New machine              | rare                | `/setup` → Brewfiles, `setup-tools.sh`, `map-check`                    |
-| New project              | often               | `/new-app` → `bin/new-app`                                             |
-| New vault                | once per machine    | `vault-setup` → the vault, its plugins, its Obsidian config            |
-| Meeting transcripts      | on recording        | `transcripts-sync` (watches the MacParakeet database) → `/transcripts` |
-| Process inbox            | daily               | `/inbox` (transcripts first, then `quick.md`, then the rest)           |
-| Daily note               | 06:30 + on demand   | scheduled draft + `/today`, with commitments due and people met        |
-| Reading digest           | 06:00               | `feeds-sync`                                                           |
-| Fleet drift              | daily               | `map-check` → `tg-send` on drift                                       |
-| Weekly review            | weekly              | `/review` — empties `## Unassigned` first, then overdue commitments    |
-| Site goes live           | per domain          | `https-check <domain>` (`--fix` on Cloudflare); `/graduate`, `/review` |
-| Archive / retrieve       | ad hoc              | `/archive`, `/retrieve` → `archive-push`, `archive-pull`               |
-| Camera card              | when a card goes in | `camera-ingest`                                                        |
-| Books / comics cold copy | weekly              | `library-push`                                                         |
-| Family documents         | hourly              | `resources-sync`                                                       |
-| Graduate a project       | ad hoc              | `/graduate`                                                            |
-| Upstream a lesson        | occasional          | `/upstream` → PR against this template                                 |
-| Rotate a secret          | ad hoc              | `/rotate`                                                              |
+| Workflow            | Trigger             | Form                                                                   |
+| ------------------- | ------------------- | ---------------------------------------------------------------------- |
+| Session start / end | every session       | hooks → `git pull`, `tasks-sync` / commit + push `docs/`, `tg-send`    |
+| New machine         | rare                | `/setup` → Brewfiles, `setup-tools.sh`, `map-check`                    |
+| New project         | often               | `/new-app` → `bin/new-app`                                             |
+| New vault           | once per machine    | `vault-setup` → the vault, its plugins, its Obsidian config            |
+| Meeting transcripts | on recording        | `transcripts-sync` (watches the MacParakeet database) → `/transcripts` |
+| Process inbox       | daily               | `/inbox` (transcripts first, then `quick.md`, then the rest)           |
+| Daily note          | 06:30 + on demand   | scheduled draft + `/today`, with commitments due and people met        |
+| Fleet drift         | daily               | `map-check` → `tg-send` on drift                                       |
+| Weekly review       | weekly              | `/review` — empties `## Unassigned` first, then overdue commitments    |
+| Site goes live      | per domain          | `https-check <domain>` (`--fix` on Cloudflare); `/graduate`, `/review` |
+| Archive / retrieve  | ad hoc              | `/archive`, `/retrieve` → `archive-push`, `archive-pull`               |
+| Camera card         | when a card goes in | `camera-ingest`                                                        |
+| Family documents    | hourly              | `resources-sync`                                                       |
+| Graduate a project  | ad hoc              | `/graduate`                                                            |
+| Rotate a secret     | ad hoc              | `/rotate`                                                              |
 
 **Build them in this order.** Plumbing first — secrets, notifications, the hooks, `tasks-sync`, `map-check` — because everything else assumes keys, sync and a trustworthy map. Then the daily loop, because you touch it every day. Then the per-trigger jobs, when their trigger first happens. `/setup` gets validated properly only when you build machine two.
 

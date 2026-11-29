@@ -33,33 +33,34 @@ You are the operator for this user's machines. This repo is the shared brain for
 
 ## Where things are
 
-| Path                                          | What                                                                                                      |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Path                                          | What                                                                                                              |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `bin/`, `docs/TOOLS.md`                       | every tool and what it is for: `claude-computer tools` lists the product's and yours; `new-tool <name>` makes one |
-| `lib/common.sh`                               | the `cc_*` helpers and `EX_*` exit codes every bash script sources                                        |
-| `lib/contracts.py`, `docs/CONTRACTS.md`       | readers and writers for the six files the console reads, and what each one is                             |
-| `docs/CONSOLE.md`, `lib/sessions.py`          | the local console's pages and buttons; the herdr and tmux backends that open sessions                     |
-| `lib/cc.py`, `lib/google_auth.py`             | the same for the `uv run --script` scripts; Google OAuth                                                  |
-| `claude/`                                     | the plugin Claude Code installs — `RULES.md`, hooks, slash commands, skills, three agents                 |
-| `settings/base.json`                          | the product's settings; `settings-build` adds your overlay and writes `~/.claude/settings.json`           |
-| `.claude-plugin/marketplace.json`             | the marketplace that lists the plugin in `claude/`                                                        |
-| `Brewfile`, `Brewfile.dev`, `Brewfile.server` | packages, layered by role                                                                                 |
-| `install.sh`                                  | the one-liner: the tools, then the product, then `claude-computer setup`; `docs/INSTALL.md` explains it   |
-| `tests/`                                      | what CI runs beyond shellcheck — `install-dry-run.sh` and `install-product.sh` drive `install.sh`         |
-| `setup-tools.sh`                              | what Homebrew can't install — runtimes, Playwright, Agent Reach, VS Code extensions                       |
-| `vscode-extensions.txt`                       | the extension list `setup-tools.sh vscode` installs, and `map-check` diffs                                |
-| `dotfiles/`                                   | shell, prompt, terminal, git — linked by `/setup`                                                         |
-| `macos-defaults.sh`                           | `defaults write` for a new Mac                                                                            |
-| `templates/`                                  | scaffolds for new apps and for the other brains (vault, archive, camera, resources)                       |
-| `.githooks/`                                  | the gitleaks pre-commit scan and the pre-push CI gate; enabled with `git config core.hooksPath .githooks` |
-| `docs/FIRST-PROMPT.md`                        | what to type in Claude after the installer: `/setup`                                                      |
-| `docs/DEV-GUIDELINES.md`                      | how every project is built                                                                                |
-| `docs/SECRETS.md`                             | every secret the scripts expect, how to get each value, and the age keys                                  |
-| `templates/instance/`                         | what a new instance starts from: machine, secrets and overlay examples, the `.toml` stubs                 |
-| `docs/FLEET.md`                               | index of machines                                                                                         |
-| `docs/DECISIONS.md`                           | append-only decision log                                                                                  |
-| `docs/TEMPLATE-DECISIONS.md`                  | why the template is built this way; supersede it in `docs/DECISIONS.md`                                   |
-| `machines/` (in `CC_HOME`)                    | one file per machine, in your instance, not the product                                                   |
-| `CHANGELOG.md`                                | what changed between template versions                                                                    |
-| `UPSTREAM`                                    | the template's URL, used by `/setup` and `/upstream` to set the fetch-only remote                         |
-| `.template-version`                           | the template release this instance is on; `bin/template-pull` reads and updates it                        |
+| `packs/`, `docs/PACKS.md`                     | optional tools and Claude skills you turn on with `claude-computer pack add NAME`                                 |
+| `lib/common.sh`                               | the `cc_*` helpers and `EX_*` exit codes every bash script sources                                                |
+| `lib/contracts.py`, `docs/CONTRACTS.md`       | readers and writers for the six files the console reads, and what each one is                                     |
+| `docs/CONSOLE.md`, `lib/sessions.py`          | the local console's pages and buttons; the herdr and tmux backends that open sessions                             |
+| `lib/cc.py`, `lib/google_auth.py`             | the same for the `uv run --script` scripts; Google OAuth                                                          |
+| `claude/`                                     | the plugin Claude Code installs — `RULES.md`, hooks, slash commands, skills, three agents                         |
+| `settings/base.json`                          | the product's settings; `settings-build` adds your overlay and writes `~/.claude/settings.json`                   |
+| `.claude-plugin/marketplace.json`             | the marketplace that lists the plugin in `claude/`                                                                |
+| `Brewfile`, `Brewfile.dev`, `Brewfile.server` | packages, layered by role                                                                                         |
+| `install.sh`                                  | the one-liner: the tools, then the product, then `claude-computer setup`; `docs/INSTALL.md` explains it           |
+| `tests/`                                      | what CI runs beyond shellcheck — `install-dry-run.sh` and `install-product.sh` drive `install.sh`                 |
+| `setup-tools.sh`                              | what Homebrew can't install — runtimes, Playwright, Agent Reach, VS Code extensions                               |
+| `vscode-extensions.txt`                       | the extension list `setup-tools.sh vscode` installs, and `map-check` diffs                                        |
+| `dotfiles/`                                   | shell, prompt, terminal, git — linked by `/setup`                                                                 |
+| `macos-defaults.sh`                           | `defaults write` for a new Mac                                                                                    |
+| `templates/`                                  | scaffolds for new apps and for the other brains (vault, archive, camera, resources)                               |
+| `.githooks/`                                  | the gitleaks pre-commit scan and the pre-push CI gate; enabled with `git config core.hooksPath .githooks`         |
+| `docs/FIRST-PROMPT.md`                        | what to type in Claude after the installer: `/setup`                                                              |
+| `docs/DEV-GUIDELINES.md`                      | how every project is built                                                                                        |
+| `docs/SECRETS.md`                             | every secret the scripts expect, how to get each value, and the age keys                                          |
+| `templates/instance/`                         | what a new instance starts from: machine, secrets and overlay examples, the `.toml` stubs                         |
+| `docs/FLEET.md`                               | index of machines                                                                                                 |
+| `docs/DECISIONS.md`                           | append-only decision log                                                                                          |
+| `docs/TEMPLATE-DECISIONS.md`                  | why the template is built this way; supersede it in `docs/DECISIONS.md`                                           |
+| `machines/` (in `CC_HOME`)                    | one file per machine, in your instance, not the product                                                           |
+| `CHANGELOG.md`                                | what changed between template versions                                                                            |
+| `UPSTREAM`                                    | the template's URL, used by `/setup` to set the fetch-only remote                                                 |
+| `.template-version`                           | the template release this instance is on; `bin/template-pull` reads and updates it                                |

@@ -1,0 +1,16 @@
+# research — web search, page-to-markdown and a headless browser. See docs/PACKS.md for the format.
+schema = 1
+name = "research"
+summary = "Web search, pages as markdown and a headless browser: tavily, exa, firecrawl and browse."
+version = "1.0.0"
+
+[needs]
+packs = []
+# jq reads the search APIs' answers. browse also wants Playwright's Chromium: ./setup-tools.sh --only playwright
+brew = ["jq"]
+# Names in the secrets store, as name.field. Set each yourself: secrets set <name>.<field>
+secrets = ["tavily.api_key", "exa.api_key", "firecrawl.api_key"]
+accounts = ["A Tavily, an Exa and a Firecrawl account, for the API keys (each has a free tier)"]
+
+[ci]
+keep = ["packs/research/*"]

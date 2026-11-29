@@ -35,7 +35,7 @@ Removing one: `secrets revoke <host>` on a manager that stays. It drops the host
 
 ## Client secrets
 
-A credential a client shares with you lives in that client's repo, not in this store: `~/clients/<name>/secrets/secrets.yaml`, a sops file encrypted to the same recipients. Its repo is private (`new-client` makes it so, `security-check` fails it otherwise), and the pre-commit hook it was given refuses plaintext there too. Once, in the client folder:
+A credential a client shares with you lives in that client's repo, not in this store: `~/clients/<name>/secrets/secrets.yaml`, a sops file encrypted to the same recipients. Its repo is private (`security-check` fails it otherwise), and the pre-commit hook it was given refuses plaintext there too. Once, in the client folder:
 
 ```bash
 cp "$CC_HOME/.sops.yaml" . && mkdir -p secrets && echo '{}' > secrets/secrets.yaml

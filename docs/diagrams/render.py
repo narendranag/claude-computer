@@ -688,15 +688,14 @@ def draw_forms(t: dict) -> str:
          ["SessionStart → pull · transcripts · tasks", "Stop → push docs/ · tg-send", "Notification → tg-send"],
          "human", "lines"),
         ("Scheduled job", "must happen without a session", "bin/schedule → launchd",
-         ["on change|transcripts-sync", "hourly|tasks-sync, resources-sync", "06:00|feeds-sync",
-          "06:30|daily note", "09:00|map-check", "weekly|library-push"], "r2", "lines"),
+         ["on change|transcripts-sync", "hourly|tasks-sync, resources-sync", "06:30|daily note", "09:00|map-check"], "r2", "lines"),
     ]
     groups = [
         ("plumbing", ["secrets", "vault-setup", "tg-send", "tasks-sync", "map-check", "security-check", "schedule"]),
-        ("research", ["tavily", "exa", "firecrawl", "jina", "browse"]),
+        ("research", ["tavily", "exa", "firecrawl", "browse"]),
         ("google", ["gcal", "gmail", "gdrive"]),
-        ("storage", ["archive-push", "archive-pull", "camera-ingest", "library-push", "resources-sync"]),
-        ("daily", ["feeds-sync", "transcripts-sync", "new-app", "wt"]),
+        ("storage", ["archive-push", "archive-pull", "camera-ingest", "resources-sync"]),
+        ("daily", ["transcripts-sync", "new-app", "wt"]),
     ]
 
     lx, ly, lw, base_gap = 48, 176, 600, 16

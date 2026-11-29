@@ -3,10 +3,13 @@
 # you ask for it. The product's own are under packs/ in the release; yours go in bin/ and skills/
 # of this instance.
 #
-# Turn one on by listing it here:
+# Turn one on with `claude-computer pack add research`, off with `claude-computer pack remove research`:
+# they check what the pack needs, link its tools, enable its Claude plugin, install its jobs and edit the
+# line below, keeping these comments. You can also list one here by hand:
 #
 #   enabled = ["research", "google"]
 #
-# Nothing is on by default.
+# `claude-computer pack list` shows what your release has; docs/PACKS.md in the product says how a pack
+# is made. Nothing is on by default.
 
 enabled = []

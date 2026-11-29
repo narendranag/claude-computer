@@ -6,7 +6,7 @@
 #
 #   oh-my-zsh    curl installer, keeping the linked ~/.zshrc
 #   runtimes     mise → Python + Node LTS (uv and pnpm come from the Brewfile)
-#   playwright   Playwright CLI (uv tool, version pinned to match bin/browse) + its bundled Chromium.
+#   playwright   Playwright CLI (uv tool, version pinned to match packs/research/bin/browse) + its bundled Chromium.
 #                Headless browsing is Playwright's Chromium, never Google Chrome --headless;
 #                the Chrome cask stays for the human and for Claude in Chrome.
 #   agent-reach  Agent Reach (uv tool, pinned to a commit) + yt-dlp + mcporter with Exa, and its
@@ -21,7 +21,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-PLAYWRIGHT_VERSION="1.63.0"   # keep in step with the header of bin/browse
+PLAYWRIGHT_VERSION="1.63.0"   # keep in step with the header of packs/research/bin/browse
 # Agent Reach is pinned to a commit, never main: it installs a skill Claude follows. A commit
 # rather than a tag because the v1.5.0 tag predates `install --system` and hidden-input
 # `configure`, and main still calls itself 1.5.0. bin/map-check reads this line.

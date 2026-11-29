@@ -364,12 +364,12 @@ for t in sops jq; do
   chmod +x "$WORK/argvlog/$t"
 done
 : > "$WORK/argv.log"
-on alpha env PATH="$WORK/argvlog:$WORK/bin-alpha:$SYSBIN" sh -c 'printf "fake-argv-0004" | "$0" set jina.api_key --stdin' "$S"
+on alpha env PATH="$WORK/argvlog:$WORK/bin-alpha:$SYSBIN" sh -c 'printf "fake-argv-0004" | "$0" set tavily.api_key --stdin' "$S"
 check_exit 0 "$rc"
 printf 'EXA_API_KEY=fake-argv-0005\n' > "$WORK/argv.env"
 on alpha env PATH="$WORK/argvlog:$WORK/bin-alpha:$SYSBIN" "$S" import-env "$WORK/argv.env" --overwrite
 check_exit 0 "$rc"
-on alpha env PATH="$WORK/argvlog:$WORK/bin-alpha:$SYSBIN" "$S" exec --only JINA_API_KEY -- sh -c :
+on alpha env PATH="$WORK/argvlog:$WORK/bin-alpha:$SYSBIN" "$S" exec --only TAVILY_API_KEY -- sh -c :
 check_exit 0 "$rc"
 grep -q '^sops set --value-stdin' "$WORK/argv.log" && ok "sops set was called" || bad "argv log is empty"
 lacks "$WORK/argv.log" "fake-argv-0004"

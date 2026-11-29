@@ -104,7 +104,7 @@ with_claude
 # ------------------------------------------------------------------ a source repo
 mkdir -p "$SRC/bin" "$SRC/lib" "$SRC/settings" "$SRC/.claude-plugin" "$SRC/claude/.claude-plugin"
 cp -p "$ROOT/bin/claude-computer" "$ROOT/bin/settings-build" "$SRC/bin/"
-cp -p "$ROOT/lib/cc.py" "$ROOT/lib/cc_setup.py" "$SRC/lib/"
+cp -p "$ROOT/lib/cc.py" "$ROOT/lib/cc_setup.py" "$ROOT/lib/cc_packs.py" "$ROOT/lib/contracts.py" "$SRC/lib/"
 cp "$ROOT/settings/base.json" "$SRC/settings/"
 cp "$ROOT/.claude-plugin/marketplace.json" "$SRC/.claude-plugin/"
 cp "$ROOT/claude/.claude-plugin/plugin.json" "$SRC/claude/.claude-plugin/"
@@ -410,7 +410,7 @@ cc setup --repo not-a-slug; check_exit 2 $?
 says "OWNER/NAME"
 cc setup --repo a/b --no-remote; check_exit 2 $?
 cc pack; check_exit 2 $?
-says "coming in a later 1.0 step"
+says "say what to do: list, add NAME, remove NAME or doctor"
 cc; check_exit 2 $?
 cc frobnicate; check_exit 2 $?
 cc update --bogus; check_exit 2 $?

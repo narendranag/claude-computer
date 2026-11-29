@@ -253,6 +253,30 @@ status(c.read_notify(log), "newer", "a line from a newer version")
 log.write_text("")
 status(c.read_notify(log), "ok", "an empty log")
 
+print("\n(6b) PACK.toml")
+GOOD_PACK = ('name = "demo"\nsummary = "A demo pack."\nversion = "1.2.3"\n\n[needs]\npacks = ["base"]\nbrew = ["jq", "homebrew/cask/foo"]\n'
+             'secrets = ["demo.api_key"]\naccounts = ["A demo account"]\n\n[[job]]\nname = "tick"\nschedule = "interval:300"\ncommand = "demo-tool tick"\n\n[ci]\nkeep = ["packs/demo/*"]\n')
+status(c.read_pack_manifest(work / "packs" / "none" / "PACK.toml"), "missing", "no manifest")
+r = c.read_pack_manifest(put("packs/demo/PACK.toml", GOOD_PACK))
+check(r.ok and r.data["name"] == "demo" and r.data["needs"]["packs"] == ["base"] and r.data["needs"]["secrets"] == ["demo.api_key"]
+      and r.data["jobs"] == [{"name": "tick", "schedule": "interval:300", "command": "demo-tool tick"}] and r.data["ci"]["keep"] == ["packs/demo/*"],
+      "a good manifest, every field read")
+r = c.read_pack_manifest(put("packs/min/PACK.toml", 'name = "min"\nsummary = "Small."\nversion = "0.1.0"\n'))
+check(r.ok and r.data["needs"] == {"packs": [], "brew": [], "secrets": [], "accounts": []} and r.data["jobs"] == [], "needs, jobs and ci are optional")
+r = c.read_pack_manifest(put("packs/extra/PACK.toml", 'name = "extra"\nsummary = "s"\nversion = "1.0.0"\nfuture = 1\n[needs]\nnew_kind = ["x"]\n'))
+check(r.ok, "unknown keys are ignored")
+status(c.read_pack_manifest(put("packs/syn/PACK.toml", "name = \n")), "broken", "unparseable TOML")
+status(c.read_pack_manifest(put("packs/other/PACK.toml", GOOD_PACK)), "broken", "the name is not the folder's")
+status(c.read_pack_manifest(put("packs/new/PACK.toml", GOOD_PACK.replace('name = "demo"', 'schema = 2\nname = "new"'))), "newer", "a newer schema")
+for label, old, new in [("no summary", 'summary = "A demo pack."\n', ""), ("a bad version", "1.2.3", "one"),
+                        ("a secret without a field", "demo.api_key", "demo"), ("a brew name with a space", '"jq"', '"j q"'),
+                        ("a bad schedule", "interval:300", "every day"), ("a job without a command", 'command = "demo-tool tick"', ""),
+                        ("a pack that needs itself", 'packs = ["base"]', 'packs = ["demo"]')]:
+    r = c.read_pack_manifest(put("packs/demo/PACK.toml", GOOD_PACK.replace(old, new)))
+    check(r.status == "broken" and r.reason, f"broken: {label}")
+r = c.read_pack_manifest(put("packs/demo/PACK.toml", GOOD_PACK.replace("interval:300", "every day")))
+check(r.data["name"] == "demo" and r.data["jobs"] == [] and r.data["needs"]["packs"] == ["base"], "a broken manifest still returns the parts that were usable")
+
 print("\n(7) the roots")
 check(cc.state_path("summary", "x.json") == work / "state" / "summary" / "x.json", "state_path follows CC_STATE")
 

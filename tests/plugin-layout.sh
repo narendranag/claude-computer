@@ -12,7 +12,10 @@
 # claude-global, outside the changelog · (7) the agents: front matter, a model alias, a DECISION NEEDED
 # block, the scout read-only, and RULES.md names each · (8) the compact-restore hook: wired on
 # SessionStart with the matcher `compact`, silent without a TASKS.md, capped at 60 lines and 4,000 bytes ·
-# (9) the cli-tool skill: front matter that names it, and the two commands RULES.md points to exist
+# (9) the cli-tool skill: front matter that names it, and the two commands RULES.md points to exist ·
+# (10) the packs: each has a readable PACK.toml, a plugin named operator-<pack> at the version PACK.toml
+# gives, listed in the marketplace at ./packs/<pack>/plugin, with skills or commands that have front matter;
+# the marketplace lists nothing else; the first plugin is still the core's
 #
 # Exit codes: 0 every check passed · 1 a check failed
 #
@@ -24,6 +27,7 @@ cd -P "$(dirname "$0")/.." || exit 1
 command -v jq > /dev/null || { echo "jq is required" >&2; exit 1; }
 command -v python3 > /dev/null || { echo "python3 is required" >&2; exit 1; }
 
+ROOT_DIR="$PWD"
 PASS=0
 FAIL=0
 ok()  { printf '    ok   %s\n' "$*"; PASS=$((PASS + 1)); }
@@ -48,7 +52,8 @@ for f in claude/.claude-plugin/plugin.json .claude-plugin/marketplace.json claud
 done
 # The plugin's name is whatever plugin.json says; everything else must agree with it.
 plugin_n="$(jq -r .name claude/.claude-plugin/plugin.json)"
-is "marketplace lists one plugin" "$(jq -r '.plugins | length' .claude-plugin/marketplace.json)" "1"
+npacks="$(find packs -maxdepth 2 -name PACK.toml 2> /dev/null | wc -l | tr -d ' ')"
+is "marketplace lists the core plugin and one per pack" "$(jq -r '.plugins | length' .claude-plugin/marketplace.json)" "$((npacks + 1))"
 is "marketplace plugin name = plugin.json name" "$(jq -r '.plugins[0].name' .claude-plugin/marketplace.json)" "$plugin_n"
 is "marketplace plugin source" "$(jq -r '.plugins[0].source' .claude-plugin/marketplace.json)" "./claude"
 for d in agents commands hooks skills; do
@@ -175,6 +180,79 @@ for w in 'new-tool' 'claude-computer tools' 'cc.secret' 'not checked' 'tests/<na
 done
 # shellcheck disable=SC2016
 if grep -qF '`cli-tool`' claude/RULES.md && grep -qF '`claude-computer tools`' claude/RULES.md && [ -x bin/new-tool ]; then ok "RULES.md points to the skill and the tool list, and new-tool exists"; else bad "RULES.md does not point to cli-tool and claude-computer tools, or bin/new-tool is missing"; fi
+
+banner "(10) the packs"
+for pj in packs/*/PACK.toml; do
+  [ -f "$pj" ] || continue
+  d="$(dirname "$pj")"
+  pack="$(basename "$d")"
+  py="$(python3 - "$ROOT_DIR" "$pj" << 'PY'
+import sys
+sys.path.insert(0, sys.argv[1] + "/lib")
+import contracts
+r = contracts.read_pack_manifest(sys.argv[2])
+print(f"{r.status}|{r.data['version'] if r.data else ''}|{r.reason}")
+PY
+)"
+  is "$pack: PACK.toml reads" "${py%%|*}" "ok"
+  case "$py" in ok\|*) ;; *) printf '         | %s\n' "$py" >&2 ;; esac
+  pv="$(printf '%s' "$py" | cut -d'|' -f2)"
+  pl="$d/plugin/.claude-plugin/plugin.json"
+  if [ -f "$pl" ] && jq -e . "$pl" > /dev/null 2>&1; then
+    is "$pack: plugin name" "$(jq -r .name "$pl")" "operator-$pack"
+    is "$pack: plugin version = PACK.toml version" "$(jq -r .version "$pl")" "$pv"
+  else bad "$pack: $pl is missing or not valid JSON"; fi
+  is "$pack: marketplace entry" "$(jq -r --arg n "operator-$pack" '[.plugins[] | select(.name == $n) | .source] | join(",")' .claude-plugin/marketplace.json)" "./packs/$pack/plugin"
+  if [ -d "$d/plugin/skills" ] || [ -d "$d/plugin/commands" ]; then ok "$pack: the plugin has skills or commands"; else bad "$pack: the plugin has no skills/ or commands/"; fi
+  for sk in "$d"/plugin/skills/*/SKILL.md; do
+    [ -f "$sk" ] || continue
+    is "$pack: $(basename "$(dirname "$sk")") skill name" "$(sed -n 's/^name: //p' "$sk" | head -1)" "$(basename "$(dirname "$sk")")"
+    if sed -n '2,8p' "$sk" | grep -q '^description: .'; then ok "$pack: $(basename "$(dirname "$sk")") has a description"; else bad "$pack: $sk has no description"; fi
+  done
+  for cm in "$d"/plugin/commands/*.md; do
+    [ -f "$cm" ] || continue
+    if sed -n '2,6p' "$cm" | grep -q '^description: .'; then ok "$pack: $(basename "$cm") has a description"; else bad "$pack: $cm has no description"; fi
+  done
+  if [ -d "$d/bin" ]; then
+    unx="$(find "$d/bin" -maxdepth 1 -type f ! -perm -u+x ! -name '.*' | paste -sd' ' -)"
+    is "$pack: every file in bin/ is executable" "$unx" ""
+  fi
+done
+# a pack's [ci] keep globs must be covered by CI_KEEP in the workflow, or its tests would not run when only they changed
+ci_keep="$(sed -n 's/^ *CI_KEEP: "\(.*\)"$/\1/p' .github/workflows/ci.yml | head -1)"
+for pj in packs/*/PACK.toml; do
+  [ -f "$pj" ] || continue
+  pack="$(basename "$(dirname "$pj")")"
+  globs="$(python3 - "$pj" << 'PY'
+import sys, tomllib
+print("\n".join(tomllib.load(open(sys.argv[1], "rb")).get("ci", {}).get("keep", [])))
+PY
+)"
+  uncovered=""
+  while IFS= read -r g; do
+    [ -n "$g" ] || continue
+    hit=0
+    set -f
+    for pat in $ci_keep; do
+      # shellcheck disable=SC2254 # a glob on purpose
+      case "$g" in $pat) hit=1; break ;; esac
+    done
+    set +f
+    [ "$hit" = 1 ] || uncovered="$uncovered $g"
+  done <<GLOBS
+$globs
+GLOBS
+  is "$pack: every [ci] keep glob is in CI_KEEP" "$uncovered" ""
+done
+extra="$(jq -r '.plugins[1:][] | .name' .claude-plugin/marketplace.json | while IFS= read -r n; do [ -f "packs/${n#operator-}/PACK.toml" ] || printf '%s ' "$n"; done)"
+is "every marketplace entry after the core's belongs to a pack" "$extra" ""
+if command -v claude > /dev/null 2>&1 && claude plugin validate --help > /dev/null 2>&1; then
+  for pl in claude packs/*/plugin; do
+    if CLAUDE_CONFIG_DIR="$CC_HOME/claude-config" claude plugin validate "$pl" > /dev/null 2>&1; then ok "claude plugin validate $pl"; else bad "claude plugin validate $pl failed"; fi
+  done
+else
+  ok "claude plugin validate: not run (no claude here)"
+fi
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

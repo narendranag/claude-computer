@@ -16,7 +16,8 @@
 
 The build also declares Claude's side: `extraKnownMarketplaces.<marketplace>` (the product root, whose
 .claude-plugin/marketplace.json lists the plugin in claude/) and `enabledPlugins` for `<plugin>@<marketplace>`,
-both names read from that manifest, and `env.CC_HOME` (your instance) and `env.CC_PRODUCT` (the product this
+both names read from that manifest, plus `operator-<pack>@<marketplace>` for each pack your instance's
+packs.toml has on (docs/PACKS.md) whose plugin the manifest lists, and `env.CC_HOME` (your instance) and `env.CC_PRODUCT` (the product this
 runs from, links resolved), so hooks and jobs Claude starts find the same two roots. All of it is in the base
 before the overlay applies, so the overlay can still change or unset it. Run from an installed release (a
 folder under `<data>/releases/`), the marketplace is `<data>/current`, which `claude-computer update` and
@@ -78,6 +79,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import cc  # noqa: E402
+import cc_packs  # noqa: E402
 
 EX_OK, EX_FAIL, EX_USAGE, EX_CONFIG = 0, 1, 2, 5
 LISTS = ("allow", "ask", "deny")
@@ -118,6 +120,11 @@ def wire_plugin(base: dict, root: Path) -> dict:
     out.setdefault("env", {}).update({"CC_HOME": str(cc.HOME), "CC_PRODUCT": str(cc.PRODUCT.resolve())})
     out.setdefault("extraKnownMarketplaces", {})[marketplace] = {"source": {"source": "directory", "path": str(root)}}
     out.setdefault("enabledPlugins", {})[plugin] = True
+    # a pack your instance has on brings its plugin, operator-<pack>, when this product's marketplace lists it
+    listed = cc_packs.marketplace_plugins(cc.PRODUCT)
+    for pack in cc_packs.enabled_names():
+        if cc_packs.PLUGIN_PREFIX + pack in listed:
+            out["enabledPlugins"][f"{cc_packs.PLUGIN_PREFIX}{pack}@{marketplace}"] = True
     return out
 
 
