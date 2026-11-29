@@ -7,7 +7,7 @@ dev:
     pnpm tauri dev
 
 test:
-    pnpm vitest run
+    pnpm vitest run --passWithNoTests
 
 lint:
     pnpm biome check .

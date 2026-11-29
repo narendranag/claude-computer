@@ -7,10 +7,11 @@
 ## Now
 
 - [ ] **Resume here:** step 3: `new-tool` and the tool contract (one-file `uv run --script` + argparse), then the `new-app` scaffolds to the standard. #1.0
-- [ ] 1.0 — the `new-app` scaffolds meet the brain standard: each needs a `README.md` and a fast-CI workflow (`templates/_shared/ci` holds only a README); `brains-audit` on a fresh scaffold finds nothing. #1.0 #build
 
 ## Next
 
+- [ ] 1.0 — the scaffolds against the real generators: run `new-app web|mobile|desktop` with network once and fix what CI finds; the justfile `lint` recipes call `pnpm biome`, which no scaffold installs; desktop has no lint script. #1.0 #build
+- [ ] 1.0 — PostHog claims left over: `claude/commands/new-app.md` and the DEV-GUIDELINES Analytics row say a key is wired into every scaffold; it is not. Say what is true (step 4 packs own analytics and errors). #1.0 #docs
 - [ ] 1.0 — fast CI as a product standard (owner, 2026-11-29): `lib/ci/ci-changes.sh` (compare with the last green ancestor, not the parent; notes run only the Markdown check; nightly and by-hand runs check everything) and `lib/ci/ci-green.sh` (deploy only on green CI for that exact commit), adopted in this repo's own CI first; every CI file the product generates (`new-app` scaffolds, `new-tool`, packs) uses them; the DEV-GUIDELINES CI row states the rule (done); `brains-audit` flags a brain whose CI runs everything on every push (done, on `upstream/1.0-brains-audit`). #1.0 #ci
 - [ ] 1.0 — setup's missing pieces: a `packages` step (the core `Brewfile`, `setup-tools.sh`, `macos-defaults.sh`, each confirmed), and Tailscale and other accounts left to packs. #1.0 #setup
 - [ ] 1.0 — the README and the diagrams (`docs/diagrams/render.py`) still describe the 0.x fork-and-pull flow: rewrite with step 5 (the words). #1.0 #docs
@@ -28,6 +29,7 @@
 
 ## Done
 
+- [x] 1.0 — the `new-app` scaffolds meet the brain standard: each needs a `README.md` and a fast-CI workflow (`templates/_shared/ci` holds only a README); `brains-audit` on a fresh scaffold finds nothing. #1.0 #build Merged with step 3 PR B.
 - [x] 1.0, step 2 — the console, in the core: one small local server (this Mac only) with Home (waiting on you, each brain's Now tasks and dashboard, links; used as the browser's start page, set by hand), Dashboards, Tasks (a board per brain, edits checked against a checksum), This Mac (the map and the last checks), and Sessions (herdr or tmux through one adapter: live sessions, open a briefed session from a task or question, blocked-session alerts, cost). One fixed design; every action a CLI call with an Undo. #1.0 #console Merged as #47 (read-only pages) and #49 (actions with Undo, Sessions, `session-open`, the blocked watch, the login job; clicked through in Chrome).
 - [x] 1.0, step 2 — the six files, fixed and tested: `brains.toml` (the one registry; a folder scan only suggests additions), `TASKS.md`, `.dashboard/state.json` v1, a `summary.json` per brain or pack (counts, errors, freshness), the machine record, `notify.jsonl`. #1.0 #console Merged as #44 (`lib/contracts.py`, `brains`, `tasks`, `notify`, `dashboard check`).
 - [x] 1.0, step 2 — the method: a brains registry, the brain standard and `brains-audit`; `questions` with four endings and a proposed default, never a timeout; `bye-check`, `/bye` and a compact-restore hook; the three subagents the fleet uses — `implementer` (Sonnet: multi-file work from a settled plan), `mechanic` (Haiku: mechanical edits whose check is written first), `scout` (Haiku, read-only lookups) — each handing back a DECISION NEEDED block instead of guessing, with model aliases (`sonnet`, `haiku`) rather than pinned IDs, and the delegation rule (brief: goal, files, limits, report; the main session reviews what comes back); the global rules rewritten for a stranger (ask by consequence, dated pre-approvals, one committer per shared repo). #1.0 #method Merged as #45 (`questions`), #46 (`bye-check`, `/bye`, compact-restore, the three agents, `RULES.md`) and #48 (`brains-audit`, the standard; a fresh instance passes it).

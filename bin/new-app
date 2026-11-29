@@ -9,9 +9,12 @@
 #   --dry-run      print the steps, change nothing
 #
 # Steps: run the stack's own scaffolder (create-next-app / create-expo-app / uv init /
-# create-tauri-app) → overlay templates/<type> (CLAUDE.md, TASKS.md, justfile, …) →
-# substitute __NAME__ → install the secret-scan pre-commit hook → first commit →
-# gh repo create --private --push. /new-app wraps this and writes the real CLAUDE.md.
+# create-tauri-app) → overlay templates/<type> (README.md, CLAUDE.md, TASKS.md, justfile, …) →
+# substitute __NAME__ → docs/ → fast CI (.github/workflows/ci.yml and its own copy of
+# lib/ci/ci-changes.sh; ci-green.sh too where `just deploy` exists) → the secret-scan pre-commit
+# hook (.githooks/, core.hooksPath) → first commit → gh repo create --private --push. The result
+# meets the brain standard (docs/DEV-GUIDELINES.md, "Every brain has"): `brains-audit` finds nothing.
+# /new-app wraps this and writes the real CLAUDE.md.
 #
 # Exit codes: 0 ok · 1 a step failed · 2 usage / target exists · 3 missing tool
 set -euo pipefail
@@ -58,9 +61,12 @@ case "$type" in
            if [ "$dry" -eq 1 ]; then do_ pnpm add -D -E "@playwright/test@$pw"; do_ pnpm add -D vitest @opennextjs/cloudflare wrangler
              do_ pnpm pkg set scripts.preview=… scripts.deploy=… scripts.cf-typegen=…; do_ pnpm exec playwright install chromium
            else (cd "$dir" && web_deps); fi ;;
-  mobile)  cc_need pnpm; do_ pnpm create expo-app@latest "$dir" --template default ;;
+  mobile)  cc_need pnpm; do_ pnpm create expo-app@latest "$dir" --template default
+           # The justfile and CI run vitest; the Expo template does not bring it.
+           if [ "$dry" -eq 1 ]; then do_ pnpm add -D vitest; else (cd "$dir" && pnpm add -D vitest); fi ;;
   cli)     cc_need uv;   do_ uv init --package --name "$name" "$dir"
-                         [ "$dry" -eq 1 ] || (cd "$dir" && uv add typer rich && uv add --dev pytest ruff pyright) ;;
+                         # argparse is in the standard library: no runtime dependencies, dev tools only.
+                         [ "$dry" -eq 1 ] || (cd "$dir" && uv add --dev pytest ruff pyright) ;;
   desktop) cc_need pnpm
            # create-tauri-app scaffolds into ./<name>, so it has to run in $parent — not in
            # whatever directory the caller happened to be in.
@@ -68,6 +74,7 @@ case "$type" in
            else
              (cd "$parent" && pnpm create tauri-app@latest "$name" --manager pnpm --template react-ts --yes)
              [ -d "$dir" ] || cc_die "$EX_FAIL" "tauri scaffold did not create $dir"
+             (cd "$dir" && pnpm add -D vitest)
            fi ;;
 esac
 
@@ -87,11 +94,21 @@ if [ "$dry" -eq 0 ]; then
   done < <(cd "$tpl" && find . -type f ! -name '.DS_Store')
   [ "$fail" -eq 0 ] || cc_die "$EX_FAIL" "could not overlay templates/$type onto $dir"
 
+  # The CLI's package folder is named after the project (dashes become underscores), so its code comes
+  # from templates/cli/src/__PKG__ and moves over the stub `uv init` wrote.
+  pkg="${name//-/_}"
+  if [ "$type" = cli ]; then
+    if ! { mv "$dir/src/__PKG__/__init__.py" "$dir/src/$pkg/__init__.py" && rmdir "$dir/src/__PKG__"; }; then
+      cc_die "$EX_FAIL" "could not place the CLI's code in $dir/src/$pkg"
+    fi
+  fi
+
   # __NAME__, not {{name}}: `{{…}}` is just's own interpolation syntax, so a justfile
   # carrying the scaffold placeholder is unparseable until it is substituted.
   while read -r f; do
-    sed -i '' "s/__NAME__/$name/g" "$f" 2>/dev/null || sed -i "s/__NAME__/$name/g" "$f" || fail=1
-  done < <(grep -rlI '__NAME__' "$dir" --exclude-dir=node_modules --exclude-dir=.venv 2>/dev/null)
+    sed -i '' -e "s/__NAME__/$name/g" -e "s/__PKG__/$pkg/g" "$f" 2>/dev/null \
+      || sed -i -e "s/__NAME__/$name/g" -e "s/__PKG__/$pkg/g" "$f" || fail=1
+  done < <(grep -rlI -e '__NAME__' -e '__PKG__' "$dir" --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=.git 2>/dev/null)
   [ "$fail" -eq 0 ] || cc_die "$EX_FAIL" "could not substitute the project name in $dir"
 fi
 
@@ -105,6 +122,33 @@ if [ "$dry" -eq 0 ]; then
   else
     cc_info "  skipped: docs-build needs uv and pandoc; later, run: docs-build --init docs --title $name"
   fi
+fi
+
+# Fast CI: the workflow is the shared head (changes + docs jobs) and the stack's jobs from
+# templates/_shared/ci, with this stack's CI_SKIP (notes) and CI_KEEP (code even when it matches
+# CI_SKIP). The scripts are copied from lib/ci/, so the project stands alone; the deploy gate
+# (ci-green.sh) goes only where there is a `just deploy`.
+step "fast CI (.github/workflows/ci.yml, .github/ci/ci-changes.sh)"
+if [ "$dry" -eq 0 ]; then
+  case "$type" in
+    cli)     ci_skip='*.md docs/*'; ci_keep='src/* tests/*' ;;
+    web)     ci_skip='*.md docs/*'; ci_keep='src/* public/* content/* e2e/* tests/*' ;;
+    mobile)  ci_skip='*.md docs/*'; ci_keep='app/* src/* components/* assets/* hooks/* constants/* tests/*' ;;
+    desktop) ci_skip='*.md docs/*'; ci_keep='src/* src-tauri/* public/* tests/*' ;;
+  esac
+  ci_src="$(cc_product_path templates/_shared/ci)"
+  [ -f "$ci_src/head.yml" ] && [ -f "$ci_src/jobs-$type.yml" ] || cc_die "$EX_CONFIG" "no CI parts for $type in $ci_src"
+  head="$(cat "$ci_src/head.yml")"
+  head="${head//__CI_SKIP__/$ci_skip}"
+  head="${head//__CI_KEEP__/$ci_keep}"
+  mkdir -p "$dir/.github/workflows" "$dir/.github/ci"
+  { printf '%s\n\n' "$head"; cat "$ci_src/jobs-$type.yml"; } > "$dir/.github/workflows/ci.yml" \
+    || cc_die "$EX_FAIL" "could not write $dir/.github/workflows/ci.yml"
+  cp "$(cc_product_path lib/ci/ci-changes.sh)" "$dir/.github/ci/ci-changes.sh" || cc_die "$EX_FAIL" "could not copy ci-changes.sh"
+  if [ "$type" = web ]; then
+    cp "$(cc_product_path lib/ci/ci-green.sh)" "$dir/.github/ci/ci-green.sh" || cc_die "$EX_FAIL" "could not copy ci-green.sh"
+  fi
+  chmod +x "$dir"/.github/ci/*.sh
 fi
 
 # A client folder is its own repo; a code repo inside it is a separate repo, so the client's
@@ -122,7 +166,12 @@ step "git init + secret-scan hook + first commit"
 if [ "$dry" -eq 0 ]; then
   cd "$dir"
   [ -d .git ] || git init -q -b main
-  cp "$(cc_product_path .githooks/pre-commit)" .git/hooks/pre-commit
+  # The hook lives in the repo (.githooks/), so a clone has it too once core.hooksPath is set.
+  mkdir -p .githooks
+  if ! { cp "$(cc_product_path templates/_shared/githooks/pre-commit)" .githooks/pre-commit && chmod +x .githooks/pre-commit; }; then
+    cc_die "$EX_FAIL" "could not install the pre-commit hook"
+  fi
+  git config core.hooksPath .githooks
   git add -A
   git commit -q -m "chore: scaffold $type app from claude-computer template" || exit "$EX_FAIL"
 fi

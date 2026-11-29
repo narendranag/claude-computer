@@ -1,0 +1,50 @@
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * *"
+
+# actions: read lets the changes job ask which commits already have a green run.
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # CI runs only what a commit can affect. This job compares HEAD with the nearest ancestor that already
+  # has a green run; if only notes changed since, the code jobs are skipped (a skipped job leaves the
+  # run green, so .github/ci/ci-green.sh still holds) and only the docs job runs. No green ancestor,
+  # HEAD already green, gh failing, a nightly or by-hand run: everything runs. CI_SKIP lists the notes;
+  # CI_KEEP lists what is code even when it matches CI_SKIP, and wins. A file in neither list is code.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          CI_SKIP: "__CI_SKIP__"
+          CI_KEEP: "__CI_KEEP__"
+        run: .github/ci/ci-changes.sh
+
+  # The one check that always runs, including when only notes changed.
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Markdown is Prettier-formatted
+        env:
+          PRETTIER_VERSION: "3.6.2"
+        run: npx --yes "prettier@${PRETTIER_VERSION}" --check README.md CLAUDE.md TASKS.md DECISIONS.md
+

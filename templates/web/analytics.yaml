@@ -1,6 +1,6 @@
 # analytics.yaml — GA4 + Google Tag Manager for __NAME__. Source of truth: `analytics setup` and
-# `analytics sync` apply it and write the IDs below. Marketing events only; in-app behaviour goes to PostHog.
-# Guide: ~/claude-computer/docs/DEV-GUIDELINES.md, "Analytics".
+# `analytics sync` apply it and write the IDs below. Marketing events only; in-app behaviour goes to your product analytics.
+# Guide: docs/DEV-GUIDELINES.md in the claude-computer product, "Analytics".
 project: __NAME__
 domain: __NAME__.example.com # set the real domain before `analytics setup`
 ga: {}
