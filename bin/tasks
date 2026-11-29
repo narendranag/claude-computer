@@ -3,29 +3,54 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""tasks — read every brain's TASKS.md in one list, and check one for mistakes.
+"""tasks — read every brain's TASKS.md in one list, check one for mistakes, and change a task.
 
 A TASKS.md has the sections `## Now`, `## Next`, `## Later` and `## Done` (docs/CONTRACTS.md). A task is
 `- [ ] text 📅 YYYY-MM-DD #tag`, or `- [x] text ✅ YYYY-MM-DD` once done; indented lines belong to the
-task above. Other headings are kept but not listed. This tool only reads.
+task above. Other headings are kept but not listed. `list` and `check` only read. The write commands
+change the one task's lines and leave every other byte of the file as it was; the console's buttons call
+them.
 
 Usage:
   tasks list [--brain NAME] [--section SECTION] [--due] [--json]
   tasks check [PATH] [--json]
+  tasks add BRAIN "TEXT" [--section S] [--due DATE] [--sha SHA] [--json]
+  tasks done BRAIN LINE [--on DATE] [--sha SHA] [--json]
+  tasks undone BRAIN LINE [--sha SHA] [--json]
+  tasks move BRAIN LINE SECTION [--sha SHA] [--json]
+  tasks edit BRAIN LINE "TEXT" [--sha SHA] [--json]
+  tasks remove BRAIN LINE [--sha SHA] [--json]
 
   list    open tasks (Now, Next and Later) of the instance and every registered brain.
           --section Now|Next|Later|Done  only that section (Done lists finished tasks)
           --due                          only tasks with a due date, soonest first
   check   flag a bad checkbox, a bad date, an unknown section or a task outside a section.
           PATH is a TASKS.md or a folder holding one (default: ./TASKS.md)
+  add     a new task at the end of a section (default Now); TEXT may carry #tags
+  done    tick a task and stamp its ✅ date (--on, default today); it stays in its section
+  undone  untick it and remove the ✅ date
+  move    take a task to the end of another section
+  edit    replace a task's text (keep its #tags in TEXT to keep them); its dates stay
+  remove  delete a task and its indented lines
+  BRAIN   a registered brain's name (`brains list`), or a folder inside one, such as `.`
+  LINE    the task's line in TASKS.md, as `list --json` gives it
+  --sha   the checksum of TASKS.md you were looking at (the console shows it). If the file has changed
+          since, nothing is written and the exit is 1: reload and look again. Without it, the file is
+          read at once and the line is trusted
+  --json  print the result: brain, sha256 (of the new file), line, section, text, due, done, done_on and
+          prior (the same fields as they were), which is what an undo needs. text is the words of the task
+          as edit takes them; full adds the #tags that follow a date
 
-Exit codes: 0 ok · 1 check found problems · 2 usage · 5 no TASKS.md to check
+Exit codes: 0 ok · 1 check found problems, or a write was refused (the file changed since --sha, a task
+already in that state) · 2 usage · 5 no TASKS.md, no such brain, or no task at that line
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -102,6 +127,235 @@ def cmd_check(a) -> int:
     return 1 if problems else 0
 
 
+# ---------------------------------------------------------------- writing
+
+DONE_MARK, DUE_MARK = contracts._MARK["done"], contracts._MARK["due"]
+_BOX = re.compile(r"^- \[[ xX]\]")
+_DONE_STAMP = re.compile(r"\s*" + DONE_MARK + r"\s*\d{4}-\d{2}-\d{2}")
+_SHA = re.compile(r"^[0-9a-f]{64}$")
+
+
+def find_brain(arg: str) -> dict:
+    """A registered brain by name, else the registered brain whose folder holds the folder given."""
+    brains, _ = contracts.all_brains()
+    for b in brains:
+        if b["name"] == arg:
+            return b
+    where = Path(arg).expanduser()
+    if where.is_dir():
+        here = where.resolve()
+        best = None
+        for b in brains:
+            d = Path(b["dir"]).resolve()
+            if (here == d or d in here.parents) and (best is None or len(d.parts) > len(best[0].parts)):
+                best = (d, b)
+        if best:
+            return best[1]
+    die(cc.EX_CONFIG, f"no brain {arg!r}: use a name from `brains list`, or a folder inside a registered brain")
+
+
+def eol_of(line: str) -> str:
+    return line[len(line.rstrip("\r\n")):]
+
+
+def full_text(it: dict) -> str:
+    """The task's text with its #tags, as you would type it."""
+    return " ".join([it["text"], *("#" + t for t in it["tags"])]).strip()
+
+
+def split_body(raw: str) -> tuple[str, str, str]:
+    """(the `- [ ] ` prefix, the text before the first date mark, the rest from that mark on) of a task's first line."""
+    line = raw.rstrip("\r\n")
+    m = contracts._CHECKBOX.match(line)
+    prefix, body = line[:m.end()], line[m.end():]
+    marks = [i for i in (body.find(DUE_MARK), body.find(DONE_MARK)) if i >= 0]
+    cut = min(marks) if marks else len(body)
+    return prefix, body[:cut], body[cut:]
+
+
+def snapshot(it: dict, raw: str) -> dict:
+    """What a task is: `text` is what edit replaces (the words, and the #tags among them); `full` has every tag."""
+    return {"line": it["line"] + 1, "section": it["section"], "text": " ".join(split_body(raw)[1].split()), "full": full_text(it),
+            "due": it["due"], "done": it["done"], "done_on": it["done_on"]}
+
+
+def clean_text(text: str) -> str:
+    text = " ".join(text.split())
+    if not text:
+        die(cc.EX_USAGE, "the task needs text")
+    if DUE_MARK in text or DONE_MARK in text:
+        die(cc.EX_USAGE, f"the text cannot hold {DUE_MARK} or {DONE_MARK}: they mark dates (use --due)")
+    return text
+
+
+def clean_date(value: str | None, flag: str) -> str | None:
+    if value is None:
+        return None
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            dt.date.fromisoformat(value)
+            return value
+    except ValueError:
+        pass
+    die(cc.EX_USAGE, f"{flag} {value!r}: a date as YYYY-MM-DD")
+
+
+def task_line(done: bool, text: str, due: str | None, done_on: str | None, eol: str) -> str:
+    return (f"- [{'x' if done else ' '}] {text}" + (f" {DUE_MARK} {due}" if due else "")
+            + (f" {DONE_MARK} {done_on}" if done_on else "") + eol)
+
+
+def open_for_write(a) -> tuple[dict, Path, dict]:
+    """The brain, its TASKS.md and the parsed file, after the --sha check."""
+    b = find_brain(a.brain)
+    path = Path(b["dir"]) / "TASKS.md"
+    r = contracts.read_tasks(path)
+    if r.status == contracts.MISSING:
+        die(cc.EX_CONFIG, f"{b['name']} has no TASKS.md ({path})")
+    if not r.ok:
+        die(cc.EX_FAIL, f"{b['name']}: TASKS.md is {r.status}: {r.reason}")
+    if a.sha is not None and (not _SHA.match(a.sha) or a.sha != r.data["sha256"]):
+        die(cc.EX_FAIL, "TASKS.md changed since you opened it; reload and try again")
+    return b, path, r.data
+
+
+def item_at(parsed: dict, line: int, b: dict) -> dict:
+    for it in parsed["items"]:
+        if it["line"] == line - 1 and it["known"]:
+            return it
+    die(cc.EX_CONFIG, f"{b['name']} has no task at line {line}; `tasks list --json` shows the lines")
+
+
+def section_arg(name: str) -> str:
+    s = next((x for x in contracts.SECTIONS if x.lower() == name.lower()), None)
+    if not s:
+        die(cc.EX_USAGE, f"section {name!r}: one of {', '.join(contracts.SECTIONS)}")
+    return s
+
+
+def insert_at(lines: list[str], parsed: dict, section: str) -> int:
+    """Where a new task goes: after the last task of the section, else straight after its heading, else
+    in a new heading at the end of the file (made here, and its index returned)."""
+    secs = parsed["sections"]
+    for i, s in enumerate(secs):
+        if not (s["known"] and s["name"] == section):
+            continue
+        start = s["line"]
+        end = secs[i + 1]["line"] - 1 if i + 1 < len(secs) else len(lines)
+        ends = [it["end"] for it in parsed["items"] if it["known"] and it["section"] == section and start <= it["line"] < end]
+        return max(ends) if ends else start
+    eol = eol_of(lines[0]) or "\n" if lines else "\n"
+    if lines and not eol_of(lines[-1]):
+        lines[-1] += eol
+    if lines and lines[-1].strip():
+        lines.append(eol)
+    lines.append(f"## {section}{eol}")
+    return len(lines)
+
+
+def put(lines: list[str], at: int, block: list[str], parsed: dict) -> None:
+    """Insert block lines at index `at`; a last line with no newline gets the file's own first."""
+    if at and not eol_of(lines[at - 1]):
+        lines[at - 1] += eol_of(parsed["lines"][0]) or "\n"
+    lines[at:at] = block
+
+
+def save(b: dict, path: Path, lines: list[str], line: int | None, prior: dict | None) -> dict:
+    text = "".join(lines)
+    try:
+        contracts.atomic_write(path, text)
+    except OSError as e:
+        die(cc.EX_FAIL, f"{b['name']}: cannot write TASKS.md: {e}")
+    parsed = contracts.tasks_parse(text)
+    it = next((x for x in parsed["items"] if line is not None and x["line"] == line - 1), None)
+    out: dict = {"ok": True, "brain": b["name"], "sha256": parsed["sha256"], "prior": prior}
+    out.update(snapshot(it, parsed["lines"][it["line"]]) if it else
+               {"line": None, "section": None, "text": None, "full": None, "due": None, "done": None, "done_on": None})
+    return out
+
+
+def report(a, out: dict, verb: str) -> int:
+    if a.json:
+        print(json.dumps(out, indent=2, ensure_ascii=False))
+    else:
+        where = f":{out['line']}" if out["line"] else ""
+        print(f"{verb} {out['brain']}{where}" + (f" ({out['section']})" if out["section"] else ""))
+    return 0
+
+
+def cmd_add(a) -> int:
+    b, path, parsed = open_for_write(a)
+    section = section_arg(a.section)
+    text, due = clean_text(a.text), clean_date(a.due, "--due")
+    lines = list(parsed["lines"])
+    eol = eol_of(lines[0]) or "\n" if lines else "\n"
+    at = insert_at(lines, parsed, section)
+    put(lines, at, [task_line(False, text, due, None, eol)], parsed)
+    return report(a, save(b, path, lines, at + 1, None), "added")
+
+
+def cmd_done(a) -> int:
+    b, path, parsed = open_for_write(a)
+    it = item_at(parsed, a.line, b)
+    if it["done"]:
+        die(cc.EX_FAIL, f"{b['name']}:{a.line} is already done")
+    on = clean_date(a.on, "--on") or dt.date.today().isoformat()
+    lines = list(parsed["lines"])
+    raw = lines[it["line"]]
+    body = _DONE_STAMP.sub("", _BOX.sub("- [x]", raw.rstrip("\r\n"), count=1)).rstrip()
+    lines[it["line"]] = f"{body} {DONE_MARK} {on}" + eol_of(raw)
+    return report(a, save(b, path, lines, a.line, snapshot(it, raw)), "done")
+
+
+def cmd_undone(a) -> int:
+    b, path, parsed = open_for_write(a)
+    it = item_at(parsed, a.line, b)
+    if not it["done"]:
+        die(cc.EX_FAIL, f"{b['name']}:{a.line} is not done")
+    lines = list(parsed["lines"])
+    raw = lines[it["line"]]
+    body = _DONE_STAMP.sub("", _BOX.sub("- [ ]", raw.rstrip("\r\n"), count=1)).rstrip()
+    lines[it["line"]] = body + eol_of(raw)
+    return report(a, save(b, path, lines, a.line, snapshot(it, raw)), "reopened")
+
+
+def cmd_move(a) -> int:
+    b, path, parsed = open_for_write(a)
+    it = item_at(parsed, a.line, b)
+    section = section_arg(a.section)
+    if it["section"] == section:
+        die(cc.EX_FAIL, f"{b['name']}:{a.line} is already in {section}")
+    lines = list(parsed["lines"])
+    prior = snapshot(it, lines[it["line"]])
+    block = lines[it["line"]:it["end"]]
+    del lines[it["line"]:it["end"]]
+    if not eol_of(block[-1]):
+        block[-1] += eol_of(parsed["lines"][0]) or "\n"
+    again = contracts.tasks_parse("".join(lines))  # the file as it is without the task: where the section ends now
+    at = insert_at(lines, again, section)
+    put(lines, at, block, again)
+    return report(a, save(b, path, lines, at + 1, prior), "moved")
+
+
+def cmd_edit(a) -> int:
+    b, path, parsed = open_for_write(a)
+    it = item_at(parsed, a.line, b)
+    lines = list(parsed["lines"])
+    raw = lines[it["line"]]
+    prefix, _, tail = split_body(raw)
+    lines[it["line"]] = f"{prefix}{clean_text(a.text)}" + (f" {tail}" if tail else "") + (eol_of(raw) or "\n")
+    return report(a, save(b, path, lines, a.line, snapshot(it, raw)), "edited")
+
+
+def cmd_remove(a) -> int:
+    b, path, parsed = open_for_write(a)
+    it = item_at(parsed, a.line, b)
+    lines = list(parsed["lines"])
+    prior = snapshot(it, lines[it["line"]])
+    del lines[it["line"]:it["end"]]
+    return report(a, save(b, path, lines, None, prior), "removed")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="tasks", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -113,8 +367,27 @@ def main() -> int:
     p = sub.add_parser("check")
     p.add_argument("path", nargs="?")
     p.add_argument("--json", action="store_true")
+    for name in ("add", "done", "undone", "move", "edit", "remove"):
+        p = sub.add_parser(name)
+        p.add_argument("brain")
+        if name == "add":
+            p.add_argument("text")
+            p.add_argument("--section", default="Now")
+            p.add_argument("--due")
+        else:
+            p.add_argument("line", type=int)
+        if name == "done":
+            p.add_argument("--on")
+        if name == "move":
+            p.add_argument("section")
+        if name == "edit":
+            p.add_argument("text")
+        p.add_argument("--sha")
+        p.add_argument("--json", action="store_true")
     a = ap.parse_args()
-    return {"list": cmd_list, "check": cmd_check}[a.cmd](a)
+    handlers = {"list": cmd_list, "check": cmd_check, "add": cmd_add, "done": cmd_done, "undone": cmd_undone,
+                "move": cmd_move, "edit": cmd_edit, "remove": cmd_remove}
+    return handlers[a.cmd](a)
 
 
 if __name__ == "__main__":

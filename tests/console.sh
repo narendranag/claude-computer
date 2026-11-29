@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/console.sh — bin/console: the local server and its read-only pages (docs/CONSOLE.md).
+# tests/console.sh — bin/console: the local server, its pages, its actions and Sessions (docs/CONSOLE.md).
 #
 # Usage: ./tests/console.sh
 #
@@ -12,7 +12,14 @@
 # methods 405, no CORS, the headers, the Content-Security-Policy hash · (4) no path traversal · (5) a brain's
 # dashboard page served as it is · (6) blocks that are not ok: missing, broken, stale, newer · (7) escaping ·
 # (8) the map-check summary the console reads · (9) `open` with the stub opener, `stop` · (10) a port that is
-# not the console's.
+# not the console's · then, on a second throwaway instance and its own servers, with stand-ins for herdr,
+# tmux, ccusage, claude, the editor and launchctl that answer from files: (11) /act refuses anything but the
+# console's own page: no or bad token, a foreign Origin, the wrong content type, an oversize body, an action
+# not on the list, a brain given as a path · (12) each questions action and its Undo · (13) each tasks action
+# and its Undo, to the same bytes, and a stale checksum · (14) open a folder, an editor, a session ·
+# (15) the controls on the pages, hidden until the script runs · (16) the Sessions page: grouping, blocked
+# first, cost and its cache, tmux, no backend · (17) a tmux window, the brief as one argument · (18) the
+# blocked-session watch notifies once · (19) the login job's plist, install and uninstall.
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -33,17 +40,27 @@ WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-console-test.XXXXXX")" && pwd -P)"
 CC_STATE="$WORK/state"
 CC_CONSOLE_NOW="2026-12-01T12:00:00+00:00"
 CC_NOTIFY_BANNER=off
-export CC_STATE CC_CONSOLE_NOW CC_NOTIFY_BANNER
-unset XDG_STATE_HOME CC_NOTIFY_FROM CC_CONSOLE_PORT CC_CONSOLE_OPENER
+# the real herdr, tmux, ccusage, claude and launchctl are never run: every case names its own stand-ins
+CC_SESSIONS_HERDR="$WORK/none"
+CC_SESSIONS_TMUX="$WORK/none"
+CC_SESSIONS_CCUSAGE="$WORK/none"
+CC_SESSIONS_CLAUDE="$WORK/none"
+CC_CONSOLE_LAUNCHCTL="$WORK/none"
+export CC_STATE CC_CONSOLE_NOW CC_NOTIFY_BANNER CC_SESSIONS_HERDR CC_SESSIONS_TMUX CC_SESSIONS_CCUSAGE CC_SESSIONS_CLAUDE CC_CONSOLE_LAUNCHCTL
+unset XDG_STATE_HOME CC_NOTIFY_FROM CC_CONSOLE_PORT CC_CONSOLE_OPENER CC_CONSOLE_EDITOR CC_CONSOLE_WATCH_EVERY
 PATH="$ROOT/bin:$PATH"
 OUT="$WORK/out.txt"
 HDR="$WORK/headers.txt"
 OTHER_PID=""
 SERVER_PID=""
+SERVER3_PID=""
+SERVER4_PID=""
 cleanup() {
   console stop > /dev/null 2>&1
   [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2> /dev/null
   [ -n "$OTHER_PID" ] && kill "$OTHER_PID" 2> /dev/null
+  [ -n "$SERVER3_PID" ] && kill "$SERVER3_PID" 2> /dev/null
+  [ -n "$SERVER4_PID" ] && kill "$SERVER4_PID" 2> /dev/null
   rm -rf "$WORK" "$CC_HOME"
 }
 trap cleanup EXIT
@@ -142,7 +159,9 @@ lacks "Use tabs?"
 lacks "Old question?"
 lacks "Move the docs?"
 says "1 question parked"
-says "arrive in the next release"
+lacks "arrive in the next release"
+says 'data-do="question.answer"'
+says "Work on this"
 says "ship it"
 says "due 2026-12-02"
 says "Alpha task"
@@ -228,6 +247,7 @@ PY
 get / -H "Origin: https://evil.example"
 hlacks "access-control"
 hsays "Content-Security-Policy: default-src 'none'"
+hsays "connect-src 'self'"   # the buttons' fetch to /act; without it every action fails in a browser
 hsays "X-Content-Type-Options: nosniff"
 hsays "Referrer-Policy: no-referrer"
 hsays "Cache-Control: no-store"
@@ -244,12 +264,17 @@ styles = re.findall(r"<style>(.*?)</style>", body, re.S)
 assert len(styles) == 1, f"{len(styles)} style blocks"
 want = "'sha256-" + base64.b64encode(hashlib.sha256(styles[0].encode()).digest()).decode() + "'"
 assert f"style-src {want};" in hdr, "the CSP does not carry the style's hash"
-assert "<script" not in body.lower(), "the page has a script"
+scripts = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", body, re.S)
+assert len(scripts) == 1, f"{len(scripts)} scripts"
+assert "<script src" not in body.lower(), "a script is loaded from a file"
+swant = "'sha256-" + base64.b64encode(hashlib.sha256(scripts[0].encode()).digest()).decode() + "'"
+assert f"script-src {swant};" in hdr, "the CSP does not carry the script's hash"
+assert re.search(r"(?i)\son[a-z]+=", body) is None, "an inline event handler"
 assert " style=" not in body, "the page has an inline style attribute"
 assert re.search(r"(?i)\b(src|href)=[\"']?https?://[^\"']*\.(js|css|png|gif|svg)", body) is None, "a page loads an outside file"
 print("ok")
 PY
-is "$(cat "$WORK/hash.txt")" "ok" "the inline style is allowed by its hash; no script, no style attribute, no outside file"
+is "$(cat "$WORK/hash.txt")" "ok" "the inline style and the one script are allowed by their hash; no handler attribute, no style attribute, no outside file"
 
 printf '\n(4) no path traversal\n'
 for p in /tasks/../x /tasks/..%2Fx /tasks/%2e%2e%2f%2e%2e%2fetc%2fpasswd /tasks/..%2F..%2F..%2Fetc%2Fpasswd /tasks/%2Fetc%2Fpasswd \
@@ -508,6 +533,493 @@ check_exit 1 $?
 says "cannot listen"
 kill "$OTHER_PID" 2> /dev/null
 OTHER_PID=""
+
+# ---------------------------------------------------------------- actions, sessions and the login job
+# A second throwaway instance (H2, S2, W2) and its own server, so the cases above keep their fixtures. The
+# stand-ins for herdr, tmux, ccusage, claude, the opener, the editor and launchctl read their answers from
+# files in $WORK, so a case changes what they say between two requests.
+H2="$WORK/home2"
+S2="$WORK/state2"
+W2="$WORK/w2"
+S3="$WORK/state3"
+PORT3="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
+PORT4="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
+BASE3="http://127.0.0.1:$PORT3"
+SERVER3_PID=""
+SERVER4_PID=""
+mkdir -p "$H2" "$S2" "$S3" "$W2/alpha" "$W2/beta" "$WORK/fakehome"
+# shellcheck disable=SC2016
+{
+  printf '#!/bin/sh\nprintf "CALL\\n" >> "%s/herdr.log"\nfor a in "$@"; do printf "  [%%s]\\n" "$a" >> "%s/herdr.log"; done\n' "$WORK" "$WORK"
+  printf 'case "$1 $2" in\n'
+  printf '  "agent list") [ -f "%s/herdr.agents" ] && cat "%s/herdr.agents" || exit 1 ;;\n' "$WORK" "$WORK"
+  printf '  "tab create") echo %s ;;\n' "'{\"result\":{\"root_pane\":{\"pane_id\":\"w1:p9\"},\"tab\":{\"tab_id\":\"w1:t9\"}}}'"
+  printf '  "agent wait") [ -f "%s/herdr.notready" ] && exit 1 || exit 0 ;;\n' "$WORK"
+  printf 'esac\nexit 0\n'
+} > "$WORK/stub/herdr"
+# shellcheck disable=SC2016
+{
+  printf '#!/bin/sh\nprintf "CALL\\n" >> "%s/tmux.log"\nfor a in "$@"; do printf "  [%%s]\\n" "$a" >> "%s/tmux.log"; done\n' "$WORK" "$WORK"
+  printf 'case "$1" in\n'
+  printf '  list-sessions) [ -f "%s/tmux.up" ] && exit 0 || exit 1 ;;\n' "$WORK"
+  printf '  list-panes) cat "%s/tmux.panes" ;;\n' "$WORK"
+  printf '  new-window) echo %%7 ;;\n'
+  printf 'esac\nexit 0\n'
+} > "$WORK/stub/tmux"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\n[ -f "%s/ccusage.json" ] && cat "%s/ccusage.json" || exit 1\n' "$WORK" "$WORK" > "$WORK/stub/ccusage"
+printf '#!/bin/sh\nexit 0\n' > "$WORK/stub/claude"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/opener2.log"\n' "$WORK" > "$WORK/stub/opener2"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/editor.log"\n' "$WORK" > "$WORK/stub/editor"
+# shellcheck disable=SC2016
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/launchctl.log"\n' "$WORK" > "$WORK/stub/launchctl"
+chmod +x "$WORK"/stub/*
+printf '[[brain]]\nname = "alpha"\npath = "%s/alpha"\n\n[[brain]]\nname = "beta"\npath = "%s/beta"\n' "$W2" "$W2" > "$H2/brains.toml"
+printf '## Now\n- [ ] ship it 📅 2026-12-02 #web\n- [ ] second thing\n\n## Next\n- [ ] later thing\n\n## Later\n- [ ] one day #idea\n\n## Done\n- [x] old ✅ 2026-11-01\n' > "$W2/alpha/TASKS.md"
+cp "$W2/alpha/TASKS.md" "$WORK/alpha-tasks.orig"
+printf '## Now\n- [ ] only\n' > "$W2/beta/TASKS.md"
+h2() { CC_HOME="$H2" CC_STATE="$S2" "$@"; }
+h2 dashboard --dir "$W2/alpha" init "Alpha task" --task one=First > /dev/null 2>&1
+h2 dashboard --dir "$W2/alpha" question q-hold "Ship on Friday?" --default "yes" --hold > /dev/null 2>&1
+h2 dashboard --dir "$W2/alpha" question q-prop "Rename the repo?" --default "keep the name" > /dev/null 2>&1
+h2 dashboard --dir "$W2/alpha" question q-nodef "Which colour?" --hold > /dev/null 2>&1
+h2 dashboard --dir "$W2/alpha" question q-park "Move the docs?" --default "no" --hold > /dev/null 2>&1
+h2 dashboard --dir "$W2/alpha" question q-drop "Old idea?" --hold > /dev/null 2>&1
+H2STATE="$W2/alpha/.dashboard/state.json"
+# every tool the server might call is a stand-in; the real herdr, tmux, claude and launchctl are never run
+CC_HOME="$H2" CC_STATE="$S2" CC_CONSOLE_PORT="$PORT3" CC_SESSIONS_HERDR="$WORK/stub/herdr" CC_SESSIONS_TMUX="$WORK/stub/tmux" \
+  CC_SESSIONS_CCUSAGE="$WORK/stub/ccusage" CC_SESSIONS_CLAUDE="$WORK/stub/claude" CC_CONSOLE_OPENER="$WORK/stub/opener2" \
+  CC_CONSOLE_EDITOR="$WORK/stub/editor" console serve > "$WORK/server3.log" 2>&1 &
+SERVER3_PID=$!
+n=0
+until curl -s -o /dev/null --max-time 2 "$BASE3/state.json" || [ "$n" -ge 100 ]; do n=$((n + 1)); sleep 0.1; done
+TOKEN2="$(cat "$S2/console.token" 2> /dev/null)"
+BASE2="$BASE3"
+
+# act 'JSON': POST /act to the second server. A_ORIGIN, A_TOKEN and A_TYPE replace the right header when set (to empty: left out)
+act() {
+  CODE="$(curl -s --max-time 30 -D "$HDR" -o "$OUT" -w '%{http_code}' -X POST -H "Content-Type: ${A_TYPE-application/json}" \
+    -H "Origin: ${A_ORIGIN-$BASE2}" -H "X-Console-Token: ${A_TOKEN-$TOKEN2}" --data-binary "$1" "$BASE2/act")"
+}
+get3() { p="$1"; shift; CODE="$(curl -s --path-as-is --max-time 10 -D "$HDR" -o "$OUT" -w '%{http_code}' "$@" "$BASE3$p")"; }
+aok() { if [ "$CODE" = 200 ] && [ "$(jq -r .ok "$OUT")" = true ]; then ok "$1"; else bad "$1: $CODE $(head -c 300 "$OUT")"; fi; }
+refused() { if [ "$CODE" = "$1" ] && [ "$(jq -r .ok "$OUT" 2> /dev/null)" = false ]; then ok "$2 -> $1"; else bad "$2: want $1, got $CODE ($(head -c 200 "$OUT"))"; fi; }
+qget() { jq -r --arg id "$1" ".questions[] | select(.id == \$id) | $2" "$H2STATE"; }
+tsha() { sha256sum "$W2/${1:-alpha}/TASKS.md" 2> /dev/null | cut -d' ' -f1 || shasum -a 256 "$W2/${1:-alpha}/TASKS.md" | cut -d' ' -f1; }
+undo_of() { jq -c '.undo' "$OUT"; }
+
+printf '\n(11) /act is shut to anything but the console'"'"'s own page\n'
+[ -n "$TOKEN2" ] && ok "the server made a token" || bad "no token in $S2/console.token"
+if [ "$(uname -s)" = Darwin ]; then mode="$(stat -f '%Lp' "$S2/console.token")"; else mode="$(stat -c '%a' "$S2/console.token")"; fi
+is "$mode" "600" "the token file is mode 0600"
+is "${#TOKEN2}" "64" "the token is 64 hex characters"
+get3 /
+says_page() { if grep -qF -- "$1" "$OUT"; then ok "page says: $1"; else bad "page lacks '$1'"; fi; }
+says_page "<meta name=\"console-token\" content=\"$TOKEN2\">"
+CTRL="$WORK/state-before.txt"
+cksum "$H2STATE" "$W2/alpha/TASKS.md" > "$CTRL"
+Q='{"do":"question.accept","args":{"brain":"alpha","id":"q-prop"}}'
+A_TOKEN="" act "$Q"
+refused 403 "no token"
+A_TOKEN="0000" act "$Q"
+refused 403 "a wrong token"
+A_TOKEN="$(printf '%s' "$TOKEN2" | tr '0-9a-f' '1-9a-f0')" act "$Q"
+refused 403 "a token that is nearly right"
+A_ORIGIN="https://evil.example" act "$Q"
+refused 403 "a foreign Origin"
+A_ORIGIN="http://127.0.0.1:1" act "$Q"
+refused 403 "the wrong port in Origin"
+A_ORIGIN="http://localhost:$PORT3" act "$Q"
+refused 403 "an Origin that is not the Host the request used"
+A_ORIGIN="" act "$Q"
+refused 403 "no Origin"
+A_TYPE="text/plain" act "$Q"
+refused 415 "text/plain"
+A_TYPE="application/x-www-form-urlencoded" act "$Q"
+refused 415 "a form post"
+python3 -c 'import json; print(json.dumps({"do": "question.answer", "args": {"brain": "alpha", "id": "q-prop", "text": "x" * 100000}}))' > "$WORK/big.json"
+act "@$WORK/big.json"
+refused 413 "a body over 64 KB"
+act '{ not json'
+refused 400 "a body that is not JSON"
+act '[1,2]'
+refused 400 "a body that is not an object"
+act '{"do":"question.accept","args":{"brain":"alpha","id":"q-prop"},"extra":1}'
+refused 400 "an extra top-level key"
+act '{"do":"rm.everything","args":{}}'
+refused 400 "an action that is not on the list"
+act '{"do":"questions","args":{}}'
+refused 400 "a command name is not an action"
+act '{"do":"../bin/questions","args":{}}'
+refused 400 "a path is not an action"
+act '{"do":"question.accept","args":{"brain":"alpha","id":"q-prop","shell":"x"}}'
+refused 400 "an argument that action does not take"
+act '{"do":"question.accept","args":{"brain":"alpha"}}'
+refused 400 "a missing argument"
+act '{"do":"question.accept","args":{"brain":"/etc","id":"q-prop"}}'
+refused 400 "a brain given as a path"
+act '{"do":"question.accept","args":{"brain":".","id":"q-prop"}}'
+refused 400 "a brain given as ."
+act '{"do":"question.accept","args":{"brain":"alpha","id":"q-prop; rm -rf /"}}'
+refused 400 "an id with shell characters"
+act '{"do":"tasks.done","args":{"brain":"alpha","sha":"abc","line":1}}'
+refused 400 "a checksum that is not one"
+act '{"do":"tasks.done","args":{"brain":"alpha","sha":"'"$(tsha)"'","line":"1"}}'
+refused 400 "a line that is a string"
+act '{"do":"open.folder","args":{"brain":"alpha","path":"/"}}'
+refused 400 "open.folder takes no path"
+get3 /act
+code_is 405 "GET /act"
+hsays "Allow: POST"
+get3 /act -X PUT -H 'Content-Type: application/json' -d '{}'
+code_is 405 "PUT /act"
+get3 /act -X POST -H "Host: evil.example" -H "Origin: http://evil.example" -H "X-Console-Token: $TOKEN2" -H 'Content-Type: application/json' -d '{}'
+code_is 421 "POST /act with a foreign Host"
+get3 / -X POST -H "Origin: $BASE3" -H "X-Console-Token: $TOKEN2" -H 'Content-Type: application/json' -d '{}'
+code_is 405 "POST anywhere but /act"
+cksum "$H2STATE" "$W2/alpha/TASKS.md" > "$CTRL.after"
+is "$(cat "$CTRL.after")" "$(cat "$CTRL")" "none of those changed a file"
+
+printf '\n(12) the questions actions, each with its Undo\n'
+act '{"do":"question.answer","args":{"brain":"alpha","id":"q-hold","text":"Yes, on Friday; -- and keep the \"quotes\""}}'
+aok "answer"
+hsays "Content-Type: application/json"
+hlacks "access-control"
+is "$(qget q-hold .resolution)" "answered" "answered"
+is "$(qget q-hold .answer)" 'Yes, on Friday; -- and keep the "quotes"' "the text arrived as one argument, quotes and dashes intact"
+is "$(qget q-hold .answered_via)" "console" "answered via the console"
+is "$(jq -r '.undo.do' "$OUT")" "question.reopen" "the undo of an answer is reopen"
+act "$(undo_of)"
+aok "undo the answer"
+is "$(qget q-hold '.resolution // "open"')" "open" "reopened"
+is "$(jq -r '.undo' "$OUT")" "null" "a reopen has no undo"
+act '{"do":"question.accept","args":{"brain":"alpha","id":"q-prop"}}'
+aok "accept"
+is "$(qget q-prop .answer)" "keep the name" "the default became the answer"
+is "$(jq -r '.undo.do' "$OUT")" "question.reopen" "the undo of accept is reopen"
+act "$(undo_of)"
+aok "undo the accept"
+is "$(qget q-prop '.resolution // "open"')" "open" "reopened"
+act '{"do":"question.accept","args":{"brain":"alpha","id":"q-nodef"}}'
+refused 422 "accept a question with no default"
+act '{"do":"question.park","args":{"brain":"alpha","id":"q-park"}}'
+aok "park"
+is "$(qget q-park .resolution)" "parked" "parked"
+is "$(jq -r '.undo.do' "$OUT")" "question.unpark" "the undo of park is unpark"
+act "$(undo_of)"
+aok "undo the park"
+is "$(qget q-park '.resolution // "open"')" "open" "unparked"
+is "$(jq -r '.undo.do' "$OUT")" "question.park" "the undo of unpark is park"
+act '{"do":"question.park","args":{"brain":"alpha","id":"q-park"}}'
+act '{"do":"question.unpark","args":{"brain":"alpha","id":"q-park"}}'
+aok "unpark"
+act '{"do":"question.drop","args":{"brain":"alpha","id":"q-drop"}}'
+aok "drop"
+is "$(qget q-drop .resolution)" "dropped" "dropped"
+is "$(jq -r '.undo.do' "$OUT")" "question.reopen" "the undo of drop is reopen"
+act "$(undo_of)"
+aok "undo the drop"
+act '{"do":"question.answer","args":{"brain":"alpha","id":"q-drop","text":"  "}}'
+refused 400 "an empty answer"
+act '{"do":"question.answer","args":{"brain":"alpha","id":"q-drop","text":"first"}}'
+act '{"do":"question.answer","args":{"brain":"alpha","id":"q-drop","text":"second"}}'
+refused 422 "answer a question that is already answered"
+says "already"
+edit_json "$H2STATE" '(.questions[] | select(.id == "q-drop")) += {acked_at: "2026-12-01T11:00:00+00:00"}'
+act '{"do":"question.reopen","args":{"brain":"alpha","id":"q-drop"}}'
+refused 422 "reopen after the session acted"
+says "already acted"
+is "$(qget q-drop .answer)" "first" "the answer the session acted on is still there"
+act '{"do":"question.accept","args":{"brain":"alpha","id":"nope"}}'
+refused 422 "a question that does not exist"
+is "$(jq -r '.version' "$H2STATE")" "1" "state.json is still valid"
+h2 dashboard --dir "$W2/alpha" check > "$OUT" 2>&1
+check_exit 0 $?
+
+printf '\n(13) the tasks actions, each with its Undo\n'
+ORIG="$WORK/alpha-tasks.orig"
+same() { if cmp -s "$ORIG" "$W2/alpha/TASKS.md"; then ok "$1: TASKS.md is byte for byte as it was"; else bad "$1: TASKS.md differs: $(diff "$ORIG" "$W2/alpha/TASKS.md" | head -5)"; fi; }
+get3 /tasks/alpha
+code_is 200 "/tasks/alpha"
+says_page "data-do=\"tasks.done\""
+says_page "data-do=\"tasks.move\""
+says_page "data-do=\"tasks.add\""
+says_page "data-needs-js hidden"
+SHA="$(tsha)"
+says_page "$SHA"
+act '{"do":"tasks.add","args":{"brain":"alpha","sha":"'"$SHA"'","text":"write the docs #site","section":"Next","due":"2026-12-09"}}'
+aok "add"
+grep -qF -- '- [ ] write the docs #site 📅 2026-12-09' "$W2/alpha/TASKS.md" && ok "the line is in the file" || bad "no new line: $(cat "$W2/alpha/TASKS.md")"
+is "$(jq -r '.undo.do' "$OUT")" "tasks.remove" "the undo of add is remove"
+act "$(undo_of)"
+aok "undo the add"
+same "add, then undo"
+SHA="$(tsha)"
+act '{"do":"tasks.done","args":{"brain":"alpha","sha":"'"$SHA"'","line":2}}'
+aok "done"
+grep -qE -- '^- \[x\] ship it 📅 2026-12-02 #web ✅ 2026-12-01$' "$W2/alpha/TASKS.md" && ok "ticked, with today's date from the console's clock" || bad "$(head -3 "$W2/alpha/TASKS.md")"
+is "$(jq -r '.undo.do' "$OUT")" "tasks.undone" "the undo of done is undone"
+act "$(undo_of)"
+aok "undo the done"
+same "done, then undo"
+SHA="$(tsha)"
+act '{"do":"tasks.undone","args":{"brain":"alpha","sha":"'"$SHA"'","line":12}}'
+aok "undone on a finished task"
+grep -qF -- '- [ ] old' "$W2/alpha/TASKS.md" && ok "unticked, its date removed" || bad "$(tail -2 "$W2/alpha/TASKS.md")"
+is "$(jq -r '.undo.do' "$OUT")" "tasks.done" "the undo of undone is done"
+is "$(jq -r '.undo.args.on' "$OUT")" "2026-11-01" "…with the date it had"
+act "$(undo_of)"
+aok "undo the undone"
+same "undone, then undo"
+SHA="$(tsha)"
+act '{"do":"tasks.move","args":{"brain":"alpha","sha":"'"$SHA"'","line":3,"section":"Next"}}'
+aok "move"
+sed -n '/^## Next/,/^## Later/p' "$W2/alpha/TASKS.md" | grep -qF 'second thing' && ok "it is in Next" || bad "not in Next"
+is "$(jq -r '.undo.args.section' "$OUT")" "Now" "the undo of move is a move back"
+act "$(undo_of)"
+aok "undo the move"
+same "move, then undo"
+SHA="$(tsha)"
+act '{"do":"tasks.edit","args":{"brain":"alpha","sha":"'"$SHA"'","line":2,"text":"ship it now #web"}}'
+aok "edit"
+grep -qF -- '- [ ] ship it now #web 📅 2026-12-02' "$W2/alpha/TASKS.md" && ok "the text changed, the date stayed" || bad "$(head -3 "$W2/alpha/TASKS.md")"
+act "$(undo_of)"
+aok "undo the edit"
+same "edit, then undo"
+SHA="$(tsha)"
+act '{"do":"tasks.remove","args":{"brain":"alpha","sha":"'"$SHA"'","line":3}}'
+aok "remove"
+act "$(undo_of)"
+aok "undo the remove (an add)"
+grep -qF -- '- [ ] second thing' "$W2/alpha/TASKS.md" && ok "the task is back" || bad "gone"
+printf '%s\n' "$ORIG" > /dev/null
+cp "$ORIG" "$W2/alpha/TASKS.md"
+# a stale checksum is refused, and nothing is written
+SHA="$(tsha)"
+printf '\n## Later\n- [ ] added by hand\n' >> "$W2/alpha/TASKS.md"
+cp "$W2/alpha/TASKS.md" "$WORK/alpha-tasks.edited"
+act '{"do":"tasks.done","args":{"brain":"alpha","sha":"'"$SHA"'","line":2}}'
+refused 409 "a stale checksum"
+says "changed since you opened it; reload"
+is "$(jq -r '.stale' "$OUT")" "true" "the answer says stale"
+cmp -s "$WORK/alpha-tasks.edited" "$W2/alpha/TASKS.md" && ok "nothing was written" || bad "the file changed"
+act '{"do":"tasks.add","args":{"brain":"alpha","sha":"'"$SHA"'","text":"x"}}'
+refused 409 "a stale checksum on add"
+act '{"do":"tasks.done","args":{"brain":"alpha","sha":"'"$(tsha)"'","line":4}}'
+refused 422 "a line that is not a task"
+cp "$ORIG" "$W2/alpha/TASKS.md"
+act '{"do":"tasks.add","args":{"brain":"alpha","sha":"'"$(tsha)"'","text":"bad 📅 date"}}'
+refused 422 "a text that carries a date mark"
+act '{"do":"tasks.add","args":{"brain":"alpha","sha":"'"$(tsha)"'","text":"a\nb"}}'
+refused 400 "a text with a line break"
+act '{"do":"tasks.move","args":{"brain":"alpha","sha":"'"$(tsha)"'","line":2,"section":"Soon"}}'
+refused 400 "a section that does not exist"
+same "the refusals"
+
+printf '\n(14) open a folder, an editor, a session\n'
+act '{"do":"open.folder","args":{"brain":"alpha"}}'
+aok "open.folder"
+is "$(tail -1 "$WORK/opener2.log")" "$W2/alpha" "the opener got the brain's folder"
+is "$(jq -r '.undo' "$OUT")" "null" "no undo for an open"
+act '{"do":"open.editor","args":{"brain":"beta"}}'
+aok "open.editor"
+is "$(tail -1 "$WORK/editor.log")" "$W2/beta" "the editor got the folder"
+rm -f "$WORK/herdr.agents" "$WORK/tmux.up"
+act '{"do":"session.open","args":{"brain":"alpha","brief":"Work on this: ship it"}}'
+refused 422 "session.open with no backend"
+says "no session backend"
+printf '{"result":{"agents":[]}}\n' > "$WORK/herdr.agents"
+: > "$WORK/herdr.log"
+# shellcheck disable=SC2016
+act '{"do":"session.open","args":{"brain":"alpha","brief":"In the alpha brain: work on this task: ship it -- \"now\" $(touch '"$WORK"'/pwned)"}}'
+aok "session.open through herdr"
+is "$(jq -r '.undo' "$OUT")" "null" "no undo for a session"
+grep -qF '  [tab]' "$WORK/herdr.log" && grep -qF '  [create]' "$WORK/herdr.log" && ok "herdr tab create was called" || bad "no tab create: $(cat "$WORK/herdr.log")"
+grep -qF "  [$W2/alpha]" "$WORK/herdr.log" && ok "in the brain's folder" || bad "no folder in the call"
+# shellcheck disable=SC2016
+grep -qFx '  [In the alpha brain: work on this task: ship it -- "now" $(touch '"$WORK"'/pwned)]' "$WORK/herdr.log" && ok "the brief reached herdr as one argument, unchanged" || bad "the brief was changed: $(tail -4 "$WORK/herdr.log")"
+[ ! -e "$WORK/pwned" ] && ok "nothing in the brief ran" || bad "the brief ran a command"
+printf '{"result":{"agents":[{"agent":"claude","agent_status":"idle","cwd":"%s","name":"alpha","pane_id":"w1:p1"}]}}\n' "$W2/alpha" > "$WORK/herdr.agents"
+act '{"do":"session.open","args":{"brain":"alpha","brief":"again"}}'
+refused 422 "a second session in one folder"
+says "one session per folder"
+act '{"do":"session.open","args":{"brain":"alpha","brief":""}}'
+refused 400 "an empty brief"
+
+printf '\n(15) the pages carry their controls\n'
+get3 /
+code_is 200 "/ on the second server"
+says_page 'data-do="question.answer"'
+says_page 'data-do="question.accept"'
+says_page 'data-do="question.park"'
+says_page 'data-do="question.drop"'
+says_page 'data-do="session.open"'
+says_page 'data-do="open.folder"'
+says_page "Work on this"
+says_page 'data-needs-js hidden'
+python3 -I - "$OUT" "$HDR" "$TOKEN2" << 'PY' > "$WORK/hash2.txt" 2>&1
+import base64, hashlib, re, sys
+body, hdr = (open(p, encoding="utf-8").read() for p in sys.argv[1:3])
+token = sys.argv[3]
+scripts = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", body, re.S)
+assert len(scripts) == 1, len(scripts)
+h = "'sha256-" + base64.b64encode(hashlib.sha256(scripts[0].encode()).digest()).decode() + "'"
+assert f"script-src {h};" in hdr, "script hash"
+assert "unsafe-inline" not in hdr
+assert token in body
+# no control without the script: every button is inside a hidden block, and the page has no form
+assert "<form" not in body
+buttons = re.findall(r"<button[^>]*>", body)
+assert buttons and all('type="button"' in b for b in buttons)
+print("ok")
+PY
+is "$(cat "$WORK/hash2.txt")" "ok" "one script, by its hash; the token in the page; buttons only inside hidden blocks"
+get3 /tasks/beta
+says_page "only"
+
+printf '\n(16) the Sessions page\n'
+# herdr answering: blocked first, grouped by brain, a folder in no brain under Other folders
+printf '{"daily":[{"period":"2026-11-30","totalCost":1.5},{"period":"2026-12-01","totalCost":12.5}]}\n' > "$WORK/ccusage.json"
+printf '{"result":{"agents":[
+ {"agent":"claude","agent_status":"working","cwd":"%s","name":"beta","pane_id":"w1:p2"},
+ {"agent":"claude","agent_status":"idle","cwd":"%s/deeper","name":"alpha-deeper","pane_id":"w1:p3"},
+ {"agent":"claude","agent_status":"blocked","cwd":"%s/alpha","name":"alpha","pane_id":"w1:p1"},
+ {"agent":"claude","agent_status":"done","cwd":"%s","name":"loose","pane_id":"w1:p4"},
+ {"agent":"codex","agent_status":"working","cwd":"%s","name":"not-claude","pane_id":"w1:p5"}]}}\n' "$W2/beta" "$W2/alpha" "$W2" "$WORK/elsewhere" "$W2/alpha" > "$WORK/herdr.agents"
+get3 /sessions
+code_is 200 "/sessions"
+says_page "herdr · 4 sessions"
+python3 -I - "$OUT" << 'PY' > "$WORK/order.txt" 2>&1
+import re, sys
+b = open(sys.argv[1], encoding="utf-8").read()
+at = lambda s: b.index(s)
+assert at(">alpha</h3>") < at(">beta</h3>") < at(">Other folders</h3>"), "groups: the one with a blocked session first, Other folders last"
+assert at("w1:p1") < at("w1:p3"), "blocked before idle inside alpha"
+assert "not-claude" not in b, "only Claude sessions"
+assert b.count("blocked</span>") == 1
+print("ok")
+PY
+is "$(cat "$WORK/order.txt")" "ok" "grouped by brain, blocked first, Claude only"
+says_page "elsewhere"
+# cost: from ccusage (written above, before the first look), then kept for 60 s
+get3 /sessions
+# shellcheck disable=SC2016
+says_page '$12.50'
+printf '{"daily":[{"period":"2026-12-01","totalCost":99.99}]}\n' > "$WORK/ccusage.json"
+get3 /sessions
+# shellcheck disable=SC2016
+if grep -qF '$99.99' "$OUT"; then bad "cost was not cached"; else ok "ccusage's answer is kept for 60 s"; fi
+# herdr not answering, tmux is: state unknown, only claude panes
+rm -f "$WORK/herdr.agents"
+: > "$WORK/tmux.up"
+printf '%%1\t%s/alpha\tclaude\t@1\twin-a\n%%2\t%s/beta\tzsh\t@2\twin-b\n%%3\t%s/beta\tclaude\t@3\twin-c\n' "$W2" "$W2" "$W2" > "$WORK/tmux.panes"
+get3 /sessions
+says_page "tmux · 2 sessions"
+says_page "state unknown"
+says_page "cannot say whether a session is working or blocked"
+lacks_page() { if grep -qF -- "$1" "$OUT"; then bad "page has '$1'"; else ok "page lacks: $1"; fi; }
+lacks_page "win-b"
+# neither: said, never an empty list that looks like no sessions
+rm -f "$WORK/tmux.up"
+get3 /sessions
+says_page "No session backend"
+lacks_page "No Claude session is running"
+# a Mac with none of the tools at all
+CC_HOME="$H2" CC_STATE="$S3" CC_CONSOLE_PORT="$PORT4" console serve > "$WORK/server5.log" 2>&1 &
+SERVER4_PID=$!
+n=0
+until curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$PORT4/state.json" || [ "$n" -ge 100 ]; do n=$((n + 1)); sleep 0.1; done
+CODE="$(curl -s --max-time 10 -o "$OUT" -w '%{http_code}' "http://127.0.0.1:$PORT4/sessions")"
+code_is 200 "/sessions on a Mac with nothing"
+says "No session backend"
+says "Cost not checked: ccusage is not installed"
+says 'aria-current="page">Sessions'
+kill "$SERVER4_PID" 2> /dev/null
+wait "$SERVER4_PID" 2> /dev/null
+SERVER4_PID=""
+rm -f "$S3/console-watch.json"
+
+printf '\n(17) a tmux window, and a brief that is one argument\n'
+: > "$WORK/tmux.up"
+: > "$WORK/tmux.panes"
+: > "$WORK/tmux.log"
+act '{"do":"session.open","args":{"brain":"beta","brief":"-x; echo hi"}}'
+aok "session.open through tmux"
+grep -qF '  [new-window]' "$WORK/tmux.log" && ok "tmux new-window" || bad "no new-window: $(cat "$WORK/tmux.log")"
+grep -qFx "  [ -x; echo hi]" "$WORK/tmux.log" && ok "a brief that starts with - cannot become a flag, and is one argument" || bad "$(tail -5 "$WORK/tmux.log")"
+grep -qFx '  [--]' "$WORK/tmux.log" && ok "the command follows --" || bad "no --"
+rm -f "$WORK/tmux.up"
+
+printf '\n(18) the blocked-session watch notifies once\n'
+printf '{"result":{"agents":[
+ {"agent":"claude","agent_status":"blocked","cwd":"%s/alpha","name":"alpha","pane_id":"w1:p1"},
+ {"agent":"claude","agent_status":"blocked","cwd":"%s/beta","name":"beta","pane_id":"w1:p2"},
+ {"agent":"claude","agent_status":"working","cwd":"%s","name":"loose","pane_id":"w1:p4"}]}}\n' "$W2" "$W2" "$WORK" > "$WORK/herdr.agents"
+# alpha has been blocked for 10 minutes by the console's clock; beta only just started to be
+printf '{"blocked": {"herdr:w1:p1": {"since": "2026-12-01T11:50:00+00:00", "notified": false}}}\n' > "$S3/console-watch.json"
+CC_HOME="$H2" CC_STATE="$S3" CC_CONSOLE_PORT="$PORT4" CC_CONSOLE_WATCH_EVERY=1 CC_SESSIONS_HERDR="$WORK/stub/herdr" \
+  CC_SESSIONS_TMUX="$WORK/none" CC_SESSIONS_CCUSAGE="$WORK/none" console serve --watch > "$WORK/server4.log" 2>&1 &
+SERVER4_PID=$!
+n=0
+until [ "$(CC_STATE="$S3" notify tail --json 2> /dev/null | jq '.entries | length' 2> /dev/null)" = "1" ] || [ "$n" -ge 100 ]; do n=$((n + 1)); sleep 0.1; done
+sleep 4
+CC_STATE="$S3" notify tail --json > "$OUT" 2>&1
+is "$(jq '.entries | length' "$OUT")" "1" "one notification, however many checks ran"
+is "$(jq -r '.entries[0].urgent' "$OUT")" "true" "it is urgent"
+is "$(jq -r '.entries[0].brain' "$OUT")" "alpha" "it names the brain"
+is "$(jq -r '.entries[0].from' "$OUT")" "console" "from the console"
+jq -r '.entries[0].text' "$OUT" | grep -q "blocked for 10 minutes" && ok "it says how long" || bad "text: $(jq -r '.entries[0].text' "$OUT")"
+is "$(jq -r '.blocked["herdr:w1:p1"].notified' "$S3/console-watch.json")" "true" "the episode is marked"
+is "$(jq -r '.blocked["herdr:w1:p2"].notified' "$S3/console-watch.json")" "false" "a session blocked for no time is not notified"
+is "$(jq -r '.blocked | keys | length' "$S3/console-watch.json")" "2" "the working session is not an episode"
+# the episode ends when the session is unblocked; a new block starts a new one
+printf '{"result":{"agents":[]}}\n' > "$WORK/herdr.agents"
+sleep 3
+is "$(jq -r '.blocked | length' "$S3/console-watch.json")" "0" "an unblocked session leaves no episode"
+kill "$SERVER4_PID" 2> /dev/null
+wait "$SERVER4_PID" 2> /dev/null
+SERVER4_PID=""
+is "$(grep -c Traceback "$WORK/server4.log")" "0" "the watch logged no traceback"
+is "$(grep -c Traceback "$WORK/server3.log")" "0" "the second server logged no traceback"
+
+printf '\n(19) the login job\n'
+FH="$WORK/fakehome"
+HOME="$FH" run console install --dry-run
+check_exit 0 $?
+says "org.claude-computer.console"
+says "$FH/Library/LaunchAgents/org.claude-computer.console.plist"
+says "<string>serve</string>"
+says "<string>--watch</string>"
+says "RunAtLoad"
+[ ! -e "$FH/Library/LaunchAgents/org.claude-computer.console.plist" ] && ok "the dry run wrote nothing" || bad "the dry run wrote a plist"
+HOME="$FH" CC_CONSOLE_LAUNCHCTL="$WORK/none" run console install
+check_exit 3 $?
+says "launchctl"
+HOME="$FH" CC_CONSOLE_LAUNCHCTL="$WORK/stub/launchctl" run console install
+check_exit 0 $?
+PL="$FH/Library/LaunchAgents/org.claude-computer.console.plist"
+[ -f "$PL" ] && ok "the plist is under HOME" || bad "no plist at $PL"
+python3 -I - "$PL" << 'PY' > "$WORK/plist.txt" 2>&1
+import plistlib, sys
+d = plistlib.load(open(sys.argv[1], "rb"))
+assert d["Label"] == "org.claude-computer.console", d["Label"]
+assert d["RunAtLoad"] is True
+assert d["ProgramArguments"][-2:] == ["serve", "--watch"], d["ProgramArguments"]
+assert "KeepAlive" not in d
+assert d["EnvironmentVariables"]["HOME"].endswith("fakehome")
+print("ok")
+PY
+is "$(cat "$WORK/plist.txt")" "ok" "a valid plist: label, run at load, serve --watch"
+grep -q "bootstrap gui/" "$WORK/launchctl.log" && ok "launchctl bootstrap was asked for" || bad "launchctl: $(cat "$WORK/launchctl.log")"
+HOME="$FH" CC_CONSOLE_LAUNCHCTL="$WORK/stub/launchctl" run console uninstall
+check_exit 0 $?
+[ ! -e "$PL" ] && ok "uninstall removed the plist" || bad "plist left"
+grep -q "bootout gui/" "$WORK/launchctl.log" && ok "launchctl bootout was asked for" || bad "no bootout"
+HOME="$FH" CC_CONSOLE_LAUNCHCTL="$WORK/stub/launchctl" run console uninstall
+check_exit 0 $?
+says "no login job"
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
