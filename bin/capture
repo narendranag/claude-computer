@@ -53,7 +53,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import cc  # noqa: E402
 
-BIN = cc.ROOT / "bin"
+BIN = cc.product_path("bin")
 STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "claude-computer/capture.json"
 LABEL, FILED = "vault", "vault/filed"
 MAX_FILE = 20 * 1024 * 1024  # the Bot API's download limit

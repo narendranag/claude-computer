@@ -448,7 +448,7 @@ STEPS = [
     (10, 1, "h", "xcode-select", 1), (11, 1, "h", "Homebrew", 1), (12, 1, "h", "gh auth login", 1), (13, 1, "h", "Claude Code", 1),
     (14, 2, "h", "Create or clone", 1),
     (15, 3, "a", "Identify host", 1), (16, 3, "c", "SSH key", 1), (17, 3, "c", "Tailscale login", 1),
-    (18, 3, "c", "age key · admit", 1), (19, 3, "a", "Link ~/.claude", 1), (20, 3, "a", "Hooks live", 1),
+    (18, 3, "c", "age key · admit", 1), (19, 3, "a", "Add plugin", 1), (20, 3, "a", "Hooks live", 1),
     (21, 4, "a", "brew bundle", 1), (22, 4, "a", "Dotfiles", 1), (23, 4, "h", "Extensions", 0),
     (24, 4, "a", "Runtimes", 0), (25, 4, "a", "bin/ wrappers", 0), (26, 4, "a", "tg-send hello", 0),
     (27, 4, "h", "Google consent", 0.5), (28, 4, "h", "Time Machine", 0),
@@ -682,9 +682,9 @@ def _wrap_group(names: list[str], start_x: float, limit_x: float) -> list[list[t
 def draw_forms(t: dict) -> str:
     W = 1280
     forms = [
-        ("Slash command", "needs judgment or a conversation", "claude-global/commands/",
+        ("Slash command", "needs judgment or a conversation", "claude/commands/",
          ["/inbox", "/transcripts", "/today", "/new-app", "/review", "/setup"], "hand", "pills"),
-        ("Hook", "must happen every time, without asking", "claude-global/settings.json",
+        ("Hook", "must happen every time, without asking", "claude/hooks/hooks.json",
          ["SessionStart → pull · transcripts · tasks", "Stop → push docs/ · tg-send", "Notification → tg-send"],
          "human", "lines"),
         ("Scheduled job", "must happen without a session", "bin/schedule → launchd",

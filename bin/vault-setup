@@ -63,7 +63,7 @@ while [ $# -gt 0 ]; do
 done
 
 cc_need git jq curl
-tpl="$CC_ROOT/templates/vault"
+tpl="$(cc_product_path templates/vault)"
 [ -d "$tpl" ] || cc_die "$EX_CONFIG" "no vault template at $tpl"
 
 step() { cc_info "→ $*"; }
@@ -104,7 +104,7 @@ elif [ ! -e "$vault" ] || is_empty_dir "$vault"; then
     mkdir -p "$vault"
     cp -R "$tpl/." "$vault/"
     git -C "$vault" rev-parse --git-dir >/dev/null 2>&1 || git -C "$vault" init -q -b main
-    cp "$CC_ROOT/.githooks/pre-commit" "$vault/.git/hooks/pre-commit"
+    cp "$(cc_product_path .githooks/pre-commit)" "$vault/.git/hooks/pre-commit"
     chmod +x "$vault/.git/hooks/pre-commit"
   fi
 elif ! looks_like_vault "$vault"; then

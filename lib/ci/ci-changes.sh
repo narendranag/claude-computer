@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# ci-changes.sh — decide whether a CI run needs its code jobs, or only a notes check.
+#
+# Usage (first job of a workflow, after a full-history checkout):
+#   lib/ci/ci-changes.sh [--help]
+#
+# The rule: CI runs only what a commit can affect. HEAD is compared with the nearest commit that
+# already has a green `ci` run and is an ancestor of HEAD (the nearest ancestor, not the parent).
+# That makes a green run vouch for everything up to its commit: a commit after a red one is
+# compared with the last green one, so it runs whatever the red one needed. If every file that
+# changed since is notes or data, the code jobs are skipped and the run stays green, which is what
+# lets lib/ci/ci-green.sh trust "CI is green on this commit" before a deploy.
+#
+# Everything runs (code=true) when there is nothing safe to compare with: no green run on this
+# branch that is an ancestor of HEAD, HEAD itself already green, gh failing or missing, no branch
+# name, or a scheduled or by-hand run.
+#
+# Output, written to $GITHUB_OUTPUT (stdout when unset):
+#   code=true|false   true: the workflow's code jobs run. The Markdown check runs either way.
+#
+# Which files are notes. Both are space-separated shell `case` globs, matched against the path
+# from the repo root, where `*` also crosses `/`:
+#   CI_SKIP   notes or data; a commit touching only these runs no code jobs. Default: '*.md docs/*'
+#   CI_KEEP   code, even when it matches CI_SKIP. KEEP wins: Markdown that a build, a test, a
+#             command or a content collection reads is code. Default below.
+# A repo sets both in the workflow step's `env:`. A file matching neither list is code. To gate a
+# second set of jobs (a `web` lane, say), copy the loop at the bottom: one more glob pair, one more
+# output, one more `needs`/`if` on the jobs it gates.
+#
+# Other environment:
+#   EVENT                (github.event_name) schedule and workflow_dispatch run everything
+#   BRANCH               (github.head_ref || github.ref_name) the branch whose green runs count
+#   GITHUB_REPOSITORY    owner/name, passed to gh as --repo when set
+#   CI_WORKFLOW          workflow file to look up, default ci.yml
+#   CI_LIMIT             how many recent green runs to consider, default 30
+#   GH_TOKEN             a token gh can use (${{ github.token }}; needs `permissions: actions: read`)
+#
+# Exit codes: 0 always when it could write the answer (a failure to compare means "run it all");
+# 2 on a bad argument.
+#
+# bash 3.2: no arrays, no mapfile.
+set -euo pipefail
+
+case "${1:-}" in
+  -h | --help) awk 'NR==1 {next} /^#/ {sub(/^# ?/, ""); print; next} {exit}' "$0"; exit 0 ;;
+  "") ;;
+  *) echo "ci-changes: unknown argument: $1" >&2; exit 2 ;;
+esac
+
+CI_SKIP="${CI_SKIP-*.md docs/*}"
+CI_KEEP="${CI_KEEP-src/* public/* content/* test/* tests/* e2e/* lib/* bin/* scripts/*}"
+CI_WORKFLOW="${CI_WORKFLOW:-ci.yml}"
+CI_LIMIT="${CI_LIMIT:-30}"
+out="${GITHUB_OUTPUT:-/dev/stdout}"
+
+run_all() {
+  echo "ci-changes: $1; everything runs"
+  printf 'code=true\n' >>"$out"
+  exit 0
+}
+
+case "${EVENT:-push}" in schedule | workflow_dispatch) run_all "$EVENT run" ;; esac
+[ -n "${BRANCH:-}" ] || run_all "no branch name"
+command -v gh >/dev/null 2>&1 || run_all "gh is not installed"
+
+head="$(git rev-parse HEAD)"
+
+# Green runs of this branch, newest first. Of those that are ancestors of HEAD take the nearest
+# (fewest commits to HEAD): any of them vouches for its own history, the nearest leaves the
+# smallest diff. A gh failure leaves the list empty, which means run everything.
+base=""
+best=""
+greens="$(gh run list ${GITHUB_REPOSITORY:+--repo "$GITHUB_REPOSITORY"} --workflow "$CI_WORKFLOW" \
+  --branch "$BRANCH" --status success --limit "$CI_LIMIT" --json headSha --jq '.[].headSha' 2>/dev/null || true)"
+for sha in $greens; do
+  git merge-base --is-ancestor "$sha" HEAD 2>/dev/null || continue
+  n="$(git rev-list --count "$sha..HEAD" 2>/dev/null || true)"
+  [ -n "$n" ] || continue
+  if [ -z "$best" ] || [ "$n" -lt "$best" ]; then best="$n"; base="$sha"; fi
+done
+[ -n "$base" ] || run_all "no green run to compare with"
+[ "$base" != "$head" ] || run_all "HEAD already has a green run"
+
+# True when "$1" matches one of the globs in "$2". Globbing is switched off for the word split,
+# so a pattern is never expanded against the working directory.
+matches() {
+  local f="$1" pat rc=1
+  set -f
+  for pat in $2; do
+    # shellcheck disable=SC2254 # a glob on purpose
+    case "$f" in $pat) rc=0; break ;; esac
+  done
+  set +f
+  return "$rc"
+}
+
+code=false
+# --no-renames: a file moved out of code into notes shows as a delete plus an add, so the code
+# path counts.
+while IFS= read -r f; do
+  [ -n "$f" ] || continue
+  if matches "$f" "$CI_KEEP" || ! matches "$f" "$CI_SKIP"; then
+    code=true
+    break
+  fi
+done < <(git diff --name-only --no-renames "$base" HEAD)
+
+echo "ci-changes: since $(printf '%.9s' "$base"): code=$code"
+printf 'code=%s\n' "$code" >>"$out"

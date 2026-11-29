@@ -25,7 +25,8 @@ SCRIPT="$ROOT/bin/docs-build"
 for t in uv pandoc; do command -v "$t" > /dev/null || { echo "$t is required" >&2; exit 1; }; done
 
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-docs-build-test.XXXXXX")" && pwd -P)"
-trap 'rm -rf "$WORK"' EXIT
+. tests/home.sh
+trap 'rm -rf "$WORK" "$CC_HOME"' EXIT
 
 PASS=0
 FAIL=0

@@ -28,7 +28,8 @@ SCRIPT="$ROOT/bin/project-import"
 command -v uv > /dev/null || { echo "uv is required" >&2; exit 1; }
 
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-project-import-test.XXXXXX")" && pwd -P)"
-trap 'rm -rf "$WORK"' EXIT
+. tests/home.sh
+trap 'rm -rf "$WORK" "$CC_HOME"' EXIT
 export PROJECT_IMPORT_FIXTURE="$ROOT/tests/fixtures/project-import"
 unset CC_VAULT PROJECT_IMPORT_RECORD
 TODAY="$(date +%Y-%m-%d)"

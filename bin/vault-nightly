@@ -66,7 +66,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import cc  # noqa: E402
 
-BIN = cc.ROOT / "bin"
+BIN = cc.product_path("bin")
 CACHE = Path.home() / ".cache" / "claude-computer" / "vault-nightly"
 START, END = "<!-- vault-nightly:start -->", "<!-- vault-nightly:end -->"
 FM_RE = re.compile(r"\A---\n(.*?)\n---\n", re.S)

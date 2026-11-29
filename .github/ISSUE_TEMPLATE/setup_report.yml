@@ -36,7 +36,7 @@ body:
     id: phase
     attributes:
       label: Which phase failed
-      description: The numbered phases in claude-global/commands/setup.md.
+      description: The numbered phases in claude/commands/setup.md.
       options:
         - "0 — Where are we (paths, git identity, gitleaks, template → instance)"
         - "1 — Identity (host, hardware, machine file, FLEET.md)"

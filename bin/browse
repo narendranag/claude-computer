@@ -22,7 +22,7 @@ Options:
   --timeout S        navigation timeout (default 45)
 
 Profiles hold logged-in state (cookies, local storage). They live outside every repo, are never
-committed, and are listed as a sensitive location in docs/machines/<host>.md. Only you log in:
+committed, and are listed as a sensitive location in machines/<host>.md. Only you log in:
 `--login` opens a window and waits for you to close it.
 
 Browser: Playwright's bundled Chromium, not Google Chrome. Installed by setup-tools.sh; if missing:

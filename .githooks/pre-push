@@ -9,10 +9,12 @@
 #   shell scripts (by shebang, as CI sorts them)  shellcheck --exclude=SC1091, bash -n
 #   Python (*.py, uv-script shebangs)              uvx ruff@0.14.0 check (CI's pin)
 #   bin/<x>, tests/<x>.sh, tests/fixtures/<x>*     tests/<x>.sh, and tests/<x>-dry-run.sh
-#   install.sh, setup-tools.sh, .githooks/<x>, claude-global/hooks/<x>.sh
+#   install.sh, setup-tools.sh, .githooks/<x>, claude/hooks/<x>.sh
 #                                                  the same rule on the basename
+#   claude/RULES.md, claude/hooks/hooks.json, the plugin and marketplace manifests, claude/skills/*
+#                                                  tests/plugin-layout.sh
 #   lib/*                                          every tests/*.sh (sourced by every script)
-#   claude-global/settings.json                    jq parses it
+#   settings/base.json                             jq parses it
 # A push that only touches docs runs nothing. The full matrix takes minutes; one script's test
 # takes seconds. Bypass, when you mean to: git push --no-verify.
 # bash 3.2: no arrays, no mapfile.
@@ -62,8 +64,10 @@ while IFS= read -r f; do
   esac
   case "$f" in
     lib/*) all=1 ;;
-    claude-global/settings.json) settings=1 ;;
-    bin/* | tests/*.sh | install.sh | setup-tools.sh | .githooks/* | claude-global/hooks/*.sh)
+    settings/base.json) settings=1 ;;
+    claude/RULES.md | claude/hooks/hooks.json | claude/.claude-plugin/* | .claude-plugin/* | claude/skills/* | .template-version)
+      add_test plugin-layout ;;
+    bin/* | tests/*.sh | install.sh | setup-tools.sh | .githooks/* | claude/hooks/*.sh)
       n="$(basename "$f" .sh)"; add_test "${n%-dry-run}" ;;
     tests/fixtures/*)
       n="${f#tests/fixtures/}"; n="${n%%/*}"; add_test "${n%.expected}" ;;
@@ -87,7 +91,7 @@ if [ -n "$python" ]; then
   uvx --quiet ruff@0.14.0 check $python || { say "ruff failed"; fail=1; }
 fi
 if [ "$settings" -eq 1 ]; then
-  jq -e . claude-global/settings.json >/dev/null || { say "claude-global/settings.json is not valid JSON"; fail=1; }
+  jq -e . settings/base.json >/dev/null || { say "settings/base.json is not valid JSON"; fail=1; }
 fi
 if [ "$all" -eq 1 ]; then
   tests="$(ls tests/*.sh)"

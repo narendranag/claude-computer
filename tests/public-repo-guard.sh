@@ -20,9 +20,10 @@ ROOT="$PWD"
 command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
 
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-public-repo-guard.XXXXXX")" && pwd -P)"
-trap 'rm -rf "$WORK"' EXIT
+. tests/home.sh
+trap 'rm -rf "$WORK" "$CC_HOME"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-unset CC_ROOT CC_ALLOW_PUBLIC_REPO
+unset CC_ALLOW_PUBLIC_REPO
 
 PASS=0
 FAIL=0

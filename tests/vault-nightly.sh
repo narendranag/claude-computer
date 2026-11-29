@@ -27,7 +27,8 @@ SCRIPT="$ROOT/bin/vault-nightly"
 command -v uv > /dev/null || { echo "uv is required" >&2; exit 1; }
 
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-vault-nightly-test.XXXXXX")" && pwd -P)"
-trap 'rm -rf "$WORK"' EXIT
+. tests/home.sh
+trap 'rm -rf "$WORK" "$CC_HOME"' EXIT
 UV_CACHE_DIR="$(uv cache dir)"
 export UV_CACHE_DIR
 export HOME="$WORK/home" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1

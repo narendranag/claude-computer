@@ -66,34 +66,34 @@ Scripted, or if you would rather not be asked — and this is the form to use on
 ```text
   → octocat/sys-admin already exists on GitHub — cloning it instead of creating it (this is the second-machine path)
   ✓ it is private and not a template — an instance, as expected
-  same repo on every machine: this one will appear as docs/machines/mini.md
+  same repo on every machine: this one will appear as machines/mini.md
 ```
 
 `/setup` then asks only what is specific to that machine. It does not offer to initialise a fresh instance: `.template` was deleted on the first machine, so a clone does not have it.
 
 ### Where per-machine identity comes from
 
-**The hostname. The repo name plays no part.** [`CLAUDE.md`](../CLAUDE.md) has Claude run `scutil --get LocalHostName`, read or write `docs/machines/<host>.md`, and tag its commits `[<host>]`.
+**The hostname. The repo name plays no part.** [`CLAUDE.md`](../CLAUDE.md) has Claude run `scutil --get LocalHostName`, read or write `machines/<host>.md`, and tag its commits `[<host>]`.
 
-So if you want machines to show up as `mini` and `air`, set those as the hostnames — the fleet files become `docs/machines/mini.md` and `docs/machines/air.md`. The unambiguous route is one command per machine, and it is yours to run because it needs `sudo`:
+So if you want machines to show up as `mini` and `air`, set those as the hostnames — the fleet files become `machines/mini.md` and `machines/air.md`. The unambiguous route is one command per machine, and it is yours to run because it needs `sudo`:
 
 ```bash
 sudo scutil --set LocalHostName mini
 ```
 
-The same name in the GUI lives in System Settings, under Sharing, as the local hostname; the exact wording moves between macOS releases, and the command above is the same thing without the hunt. Do it before `/setup`, or you will have a `docs/machines/Someones-MacBook-Pro.md` to rename. The installer says which file this machine will be, and warns when the hostname is one macOS made up.
+The same name in the GUI lives in System Settings, under Sharing, as the local hostname; the exact wording moves between macOS releases, and the command above is the same thing without the hunt. Do it before `/setup`, or you will have a `machines/Someones-MacBook-Pro.md` to rename. The installer says which file this machine will be, and warns when the hostname is one macOS made up.
 
 A name like `fleet` or `sys-admin` for the one shared repo fits this better than a per-machine name does.
 
 ### Keep the directory the same everywhere too
 
-A different `--dir` per machine is possible and is a bad idea. The hooks in `claude-global/hooks/` default to `~/claude-computer` through `CC_HOME`, every permission rule in [`claude-global/settings.json`](../claude-global/settings.json) is written against `~/claude-computer/bin/…`, and `/setup` stops if `pwd` is anything else. A different path on one machine means rules that never match — and an _ask_ rule that does not match fails open, so the prompt you meant to get does not arrive — plus a `CC_HOME` you have to remember to export.
+A different `--dir` per machine is possible and is a bad idea. The hooks in `claude/hooks/` default to `~/claude-computer` through `CC_HOME`, every permission rule in [`settings/base.json`](../settings/base.json) is written against `~/claude-computer/bin/…`, and `/setup` stops if `pwd` is anything else. A different path on one machine means rules that never match — and an _ask_ rule that does not match fails open, so the prompt you meant to get does not arrive — plus a `CC_HOME` you have to remember to export.
 
 The repo name does not move the directory: `--name sys-admin` alone still clones to `~/claude-computer`. Only an explicit `--dir` changes it.
 
 ### If you get it wrong
 
-**Two repos, one per machine.** Pick the one to keep. Move the other's `docs/machines/<host>.md` across, add its row to `docs/FLEET.md` and its lines to `docs/DECISIONS.md`, then on that machine point the clone at the keeper and pull:
+**Two repos, one per machine.** Pick the one to keep. Move the other's `machines/<host>.md` across, add its row to `docs/FLEET.md` and its lines to `docs/DECISIONS.md`, then on that machine point the clone at the keeper and pull:
 
 ```bash
 cd ~/claude-computer
@@ -109,7 +109,7 @@ The reset discards that clone's own history, which is why the machine file moves
 mv ~/sys-admin ~/claude-computer
 ```
 
-Then relink `~/.claude` — `CLAUDE.md`, `commands` and `hooks` all point into the old path — which is phase 4 of `/setup`; ask Claude to redo it, and run `settings-build` from the new path. Check `map-check` runs afterwards.
+Then rebuild `~/.claude/settings.json` and re-add the plugin from the new path (`settings-build` writes the marketplace's path) — phase 4 of `/setup`; ask Claude to redo it. Check `map-check` runs afterwards.
 
 ## What it does, in order
 

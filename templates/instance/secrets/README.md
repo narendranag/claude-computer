@@ -1,11 +1,11 @@
 # secrets/
 
-The machine-secret store: API keys, bot tokens, R2 credentials, the crypt password, Google's OAuth client — everything a `bin/` script reads. Human logins and passkeys are not here; they belong in your password manager.
+In your instance (`$CC_HOME`), the machine-secret store: API keys, bot tokens, R2 credentials, the crypt password, Google's OAuth client — everything a `bin/` script reads. Human logins and passkeys are not here; they belong in your password manager.
 
-| File                   | What                                                                                                   | In the template | In your instance |
+| File                   | What                                                                                                   | In the skeleton | In your instance |
 | ---------------------- | ------------------------------------------------------------------------------------------------------ | --------------- | ---------------- |
 | `README.md`            | this file                                                                                              | yes             | yes              |
-| `secrets.example.yaml` | the shape of the store: every `<name>.<field>` the wrappers read, values empty                         | yes             | yes              |
+| `secrets.example.yaml` | the shape of the store: every `<name>.<field>` the wrappers read, values empty (`secrets check` reads the product's copy) | yes             | yes              |
 | `secrets.yaml`         | the store, [sops](https://github.com/getsops/sops)-encrypted to [age](https://age-encryption.org) keys | **never**       | committed        |
 | `backup.pub`           | public half of the paper backup key                                                                    | **never**       | committed        |
 | `hosts/<box>.yaml`     | a headless box's own values (designed, not built — below)                                              | **never**       | when built       |
@@ -15,7 +15,7 @@ Key names in `secrets.yaml` are plaintext; only the values are encrypted. That i
 
 ## Keys
 
-- **One age key per manager machine**, at `~/.config/sops/age/keys.txt` (directory 700, file 600), made by `secrets init`. It never leaves the machine and is never in a repo. Its public half is the `age_recipient:` line in that machine's `docs/machines/<host>.md`.
+- **One age key per manager machine**, at `~/.config/sops/age/keys.txt` (directory 700, file 600), made by `secrets init`. It never leaves the machine and is never in a repo. Its public half is the `age_recipient:` line in that machine's `machines/<host>.md`.
 - **One paper backup key**, made by `secrets backup-key` in a terminal: the private half is printed once for you to write down twice, on two sheets kept in two places; the public half goes to `backup.pub`. `secrets backup-verify` has you type it back and proves it opens the store. Losing every machine key and both sheets loses every secret, including the password that encrypts `~/resources` in R2.
 - There is no unlock step. The key file is the credential; at rest it relies on FileVault (Linux: LUKS) and mode 600, so launchd jobs and hooks keep working unattended.
 
@@ -38,11 +38,11 @@ Removing one: `secrets revoke <host>` on a manager that stays. It drops the host
 A credential a client shares with you lives in that client's repo, not in this store: `~/clients/<name>/secrets/secrets.yaml`, a sops file encrypted to the same recipients. Its repo is private (`new-client` makes it so, `security-check` fails it otherwise), and the pre-commit hook it was given refuses plaintext there too. Once, in the client folder:
 
 ```bash
-cp ~/claude-computer/.sops.yaml . && mkdir -p secrets && echo '{}' > secrets/secrets.yaml
+cp "$CC_HOME/.sops.yaml" . && mkdir -p secrets && echo '{}' > secrets/secrets.yaml
 sops --config .sops.yaml encrypt -i secrets/secrets.yaml
 ```
 
-Then a human sets values with `CC_ROOT="$PWD" CC_SECRETS_FILE="$PWD/secrets/secrets.yaml" secrets set <name>.<field>`, and after the fleet admits or revokes a machine, copies `.sops.yaml` again and runs `sops --config .sops.yaml updatekeys -y secrets/secrets.yaml` there.
+Then a human sets values with `CC_HOME="$PWD" CC_SECRETS_FILE="$PWD/secrets/secrets.yaml" secrets set <name>.<field>`, and after the fleet admits or revokes a machine, copies `.sops.yaml` again and runs `sops --config .sops.yaml updatekeys -y secrets/secrets.yaml` there.
 
 ## Headless boxes (designed, not built)
 

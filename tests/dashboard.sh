@@ -30,7 +30,8 @@ SCRIPT="$ROOT/bin/dashboard"
 command -v uv > /dev/null || { echo "uv is required (bin/dashboard is a uv script)" >&2; exit 1; }
 
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-dashboard-test.XXXXXX")" && pwd -P)"
-trap 'rm -rf "$WORK"' EXIT
+. tests/home.sh
+trap 'rm -rf "$WORK" "$CC_HOME"' EXIT
 
 PASS=0
 FAIL=0

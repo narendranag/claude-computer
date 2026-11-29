@@ -20,7 +20,7 @@ You will get a first reply within a week. There is no bounty; this is one person
 Anything in this repo that would expose a secret, run something the user did not ask for, or widen what Claude Code is allowed to do:
 
 - a path where a secret reaches a command line, a file, a log, a commit or a message
-- a way past the `ask` or `deny` rules in `claude-global/settings.json`
+- a way past the `ask` or `deny` rules in `settings/base.json`
 - a script that can be made to write, delete or upload somewhere it should not
 - a scheduled job or hook that does more than its description says
 - a scaffold or template that ships an insecure default into every new project
