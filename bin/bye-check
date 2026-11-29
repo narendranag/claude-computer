@@ -1,0 +1,175 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""bye-check — is this brain safe to close?
+
+Lists what would be lost or stranded if the session ended now: uncommitted changes, unpushed commits,
+stashes and branches with no upstream, in the repo here and in every repo nested inside it (at most
+three folders down; dot folders, node_modules and linked worktrees are skipped). It also checks that
+TASKS.md says where to resume: a `- [ ] **Resume here:** …` line under `## Now`, or nothing open there.
+It changes nothing in the repos; to compare with the remote it runs `git fetch`, which only moves the
+remote-tracking branches. /bye runs it until it is clean.
+
+Usage:
+  bye-check [--json [--save]] [DIR]
+
+  DIR     a folder inside the brain (default: the current one); the repo around it is checked
+  --json  print one JSON object instead of the text: brain, path, checked_at, landed ("pushed": nothing
+          uncommitted, unpushed or stashed · "committed": nothing uncommitted, but commits, branches or
+          stashes not pushed · "pending": uncommitted changes), uncommitted, unpushed, stashes and
+          no_upstream for the top repo, nested (the same counts per nested repo), resume (the Resume
+          line's text, or null), problems (the lines the text form prints) and ok
+  --save  with --json, also write it to $CC_STATE/bye/<brain>.json, one file per brain, overwritten
+          (a morning brief can read how each session ended)
+
+The brain's name is the registered brain whose folder holds the repo (`brains list`), else the folder's name.
+
+Exit codes: 0 clean · 1 something to do (listed) · 2 usage, or not a git repo
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import cc  # noqa: E402
+import contracts  # noqa: E402
+
+SKIP = {"node_modules"}
+MAX_DEPTH = 3
+RESUME = re.compile(r"^\*\*resume here:?\*\*:?\s*", re.IGNORECASE)
+
+
+def git(repo: Path, *args: str, timeout: int = 30) -> subprocess.CompletedProcess:
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"}
+    try:
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=False,
+                              timeout=timeout, env=env)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(args, 124, "", "timed out")
+
+
+def lines_of(repo: Path, *args: str) -> list[str]:
+    r = git(repo, *args)
+    return [ln for ln in r.stdout.splitlines() if ln] if r.returncode == 0 else []
+
+
+def check_repo(repo: Path, rel: str, problems: list[str]) -> dict:
+    """The counts for one repo; each thing to do is appended to problems."""
+    unc = len(lines_of(repo, "status", "--porcelain"))
+    stashes = len(lines_of(repo, "stash", "list"))
+    unp = noup = 0
+    if unc:
+        problems.append(f"{rel}: {unc} uncommitted change(s): git -C {repo} status -sb")
+    branches = [ln.split("\t") for ln in lines_of(repo, "for-each-ref", "--format=%(refname:short)\t%(upstream:short)\t%(upstream:track)", "refs/heads")]
+    if git(repo, "remote", "get-url", "origin").returncode != 0:
+        noup = len(branches)
+        problems.append(f"{rel}: no remote (origin): nothing here is backed up")
+    else:
+        if git(repo, "fetch", "-q", "origin", timeout=30).returncode != 0:
+            problems.append(f"{rel}: could not reach origin (offline?): push state unknown")
+        for name, up, track in (b + [""] * (3 - len(b)) for b in branches):
+            if not up or "gone" in track:
+                noup += 1
+                problems.append(f"{rel}: branch {name} has no upstream: git -C {repo} push -u origin {name}")
+                continue
+            r = git(repo, "rev-list", "--count", f"{up}..{name}")
+            n = int(r.stdout.strip() or 0) if r.returncode == 0 and r.stdout.strip().isdigit() else 0
+            unp += n
+            if n:
+                problems.append(f"{rel}: branch {name} is {n} commit(s) ahead of {up}: git -C {repo} push")
+    if stashes:
+        problems.append(f"{rel}: {stashes} stash(es): apply and commit, or say why they stay")
+    return {"path": rel, "uncommitted": unc, "unpushed": unp, "stashes": stashes, "no_upstream": noup}
+
+
+def nested_repos(folder: Path, depth: int, out: list[Path]) -> None:
+    """Folders with their own .git directory, at most MAX_DEPTH levels under the top repo."""
+    try:
+        children = sorted(p for p in folder.iterdir() if p.is_dir() and not p.is_symlink())
+    except OSError:
+        return
+    for p in children:
+        if p.name.startswith(".") or p.name in SKIP:
+            continue
+        if (p / ".git").is_dir():  # a linked worktree has a .git file and is not a repo of its own
+            out.append(p)
+        if depth < MAX_DEPTH:
+            nested_repos(p, depth + 1, out)
+
+
+def resume_state(top: Path, problems: list[str]) -> str | None:
+    """The Resume line's text, or None; adds a problem when the next session would have nowhere to start."""
+    r = contracts.read_tasks(top / "TASKS.md")
+    if r.status == contracts.MISSING:
+        problems.append("TASKS.md: missing: the next session has nothing to resume from")
+        return None
+    if not r.ok:
+        problems.append(f"TASKS.md: {r.status}: {r.reason}")
+        return None
+    now = [t for t in r.data["items"] if t["section"] == "Now" and t["known"] and not t["done"]]
+    resume = next((RESUME.sub("", t["text"]).strip() for t in now if RESUME.match(t["text"])), None)
+    if now and resume is None:
+        problems.append("TASKS.md: open items under ## Now but no `- [ ] **Resume here:** …` line")
+    return resume
+
+
+def brain_name(top: Path) -> str:
+    for b in contracts.all_brains()[0]:
+        if Path(b["dir"]).resolve() == top.resolve():
+            return b["name"]
+    return top.name
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="bye-check", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("dir", nargs="?", default=".")
+    ap.add_argument("--json", action="store_true")
+    ap.add_argument("--save", action="store_true")
+    a = ap.parse_args()
+    if a.save and not a.json:
+        raise cc.CCError(cc.EX_USAGE, "--save goes with --json")
+    folder = Path(a.dir).expanduser()
+    if not folder.is_dir():
+        raise cc.CCError(cc.EX_USAGE, f"{a.dir}: not a folder")
+    r = git(folder, "rev-parse", "--show-toplevel")
+    if r.returncode != 0:
+        raise cc.CCError(cc.EX_USAGE, f"not a git repo: {a.dir}")
+    top = Path(r.stdout.strip()).resolve()
+
+    problems: list[str] = []
+    repos = [check_repo(top, ".", problems)]
+    found: list[Path] = []
+    nested_repos(top, 1, found)
+    for p in found:
+        repos.append(check_repo(p, p.relative_to(top).as_posix(), problems))
+    resume = resume_state(top, problems)
+
+    if a.json:
+        landed = ("pending" if any(x["uncommitted"] for x in repos)
+                  else "committed" if any(x["unpushed"] or x["stashes"] or x["no_upstream"] for x in repos)
+                  else "pushed")
+        doc = {"brain": brain_name(top), "path": str(top), "checked_at": dt.datetime.now().astimezone().isoformat(timespec="seconds"),
+               "landed": landed, **{k: repos[0][k] for k in ("uncommitted", "unpushed", "stashes", "no_upstream")},
+               "nested": repos[1:], "resume": resume, "problems": problems, "ok": not problems}
+        print(json.dumps(doc, indent=2, ensure_ascii=False))
+        if a.save:
+            contracts.atomic_write(cc.state_path("bye", f"{doc['brain']}.json"), json.dumps(doc, indent=2, ensure_ascii=False) + "\n")
+    elif problems:
+        print("\n".join(problems))
+    else:
+        print("clean: everything committed and pushed; TASKS.md says where to resume")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    cc.run_main(main)

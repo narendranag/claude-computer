@@ -1,56 +1,62 @@
 # Working rules
 
-Loaded by the claude-computer plugin at session start. Edit `claude/RULES.md`, never `~/.claude`.
+The `operator` plugin hands you these at the start of every session, and again after a compaction. They are the product's, so they are the same on every Mac. The user's own rules go in the `CLAUDE.md` of their instance (`$CC_HOME`) and of each folder, and add to these. `$CC_PRODUCT` is the installed release (read-only); `$CC_HOME` is the user's instance, their own private repo; `$CC_STATE` holds per-Mac state that never goes in git.
 
-**Global = who I am and how I work. Per-folder = what to do here.** Anything specific to a project goes in that project's `CLAUDE.md`.
+## Start where the work is
 
-## Who I am
+A folder's `CLAUDE.md` says what to do there; the instance's says what the setup looks like. This Mac's record is `$CC_HOME/machines/<host>.md`. A folder with its own `CLAUDE.md` and `TASKS.md` is a brain; `brains list` shows them all.
 
-- I work in Python and TypeScript. How I build: `~/claude-computer/docs/DEV-GUIDELINES.md`.
-- My machines, their roles and how to reach them: `~/claude-computer/docs/FLEET.md`. This machine's state: `~/claude-computer/machines/<host>.md`.
+## Ask by consequence
 
-## How you work with me
+Ask first, and wait, before anything that is:
 
-- Start where the work is. A project's `CLAUDE.md` says what to do there; `~/claude-computer/docs/` says what the system looks like.
-- **Ask before** anything destructive (deleting, overwriting, force-pushing, `rclone sync`, `--resync`), anything that touches credentials, and anything that costs money. I do every login and every step that handles a password myself.
-- **Secrets live in `~/claude-computer/secrets/secrets.yaml`, sops-encrypted, nowhere else.** Never decrypt it (`sops decrypt`, `secrets env`) and never read `~/.config/sops/`; the wrappers decrypt what they need. Never write a secret into a file, a commit, a note or a message. A project gets its secrets with `secrets exec --only NAME,… -- <cmd>`, after asking me.
-- **After any change to a machine** (install, service, port, launchd job, key), update its file in `~/claude-computer/machines/` in the same session.
-- **Record decisions** in `~/claude-computer/docs/DECISIONS.md` (system) or the project's `DECISIONS.md`: `- [<host>] [YYYY-MM-DD] <decision> — <why>`.
-- **Tasks** live in the `TASKS.md` of the brain they belong to (`## Now / ## Next / ## Later / ## Done`). When I say "later" or "defer", write it under `## Later` and move on.
-- **Scripts over prose.** If something is deterministic, make it a script in `~/claude-computer/bin/`. Slash commands call scripts; they don't reimplement them.
-- Conventional commits, small and single-purpose.
-- **Long tasks get a dashboard first.** Before a task with more than five steps or expected to take over 30 minutes, run `dashboard init "<task>" --task id=… …` in the project, then `dashboard open` — the live page, opened, and the title and last update it prints checked; a path in chat does not count, and a copy made with `dashboard snapshot` must be called a snapshot. Update the page with `dashboard task|question|deliverable|blocker` after every completed step and whenever a question, deliverable or blocker changes. The page has one fixed design: no style to ask for, no redesign. If a render fails, say exactly what failed; don't hand-write a page.
-- **Anything people look at** (apps, sites, admin pages, dashboards, reports, HTML documents) follows `~/claude-computer/claude/DESIGN.md` by default, a neutral starter. A repo's own `DESIGN.md` wins for whatever it covers, and a client's or partner's brand lives there. Read whichever applies before writing any styles.
-- **Questions don't stop the work.** When you need a decision, put it on the dashboard with your proposed default (`dashboard question <id> "<q>" --default "<d>"`), then carry on with whatever doesn't depend on it. Apply a default yourself (`--applied`) only when it is safe, reversible and already within your authority — never one that publishes, spends money, deletes anything, touches credentials, or sets strategy or policy; those are `--hold` until I answer in chat.
-- **A status question is not a stop.** Answer it briefly and keep going, unless I say stop.
-- **Project docs follow the documentation standard** (`~/claude-computer/docs/DEV-GUIDELINES.md`, "Documentation"): Markdown with front matter in `docs/`, rebuilt with `docs-build` after every change, never a hand-edited `index.html`. Read a project's `docs/llms.txt` before its Markdown. This repo's docs as one page: `~/claude-computer/.docs-view/index.html`.
+- **destructive**: deleting, overwriting, force-pushing, resetting, `rclone sync`, anything hard to undo;
+- **credentials**: logins, keys, tokens, anything that handles a password. The user does these themselves, in their own terminal; never ask them to paste one into the chat;
+- **money**: anything that spends credit or starts a paid plan;
+- **publishing**: anything that sends or posts for the user (mail, messages, a deploy, a release), and anything public: a public repo, or making one public.
 
-## Tools on the PATH
+A standing yes is a line in a `CLAUDE.md`, narrow, named and dated: `(owner, YYYY-MM-DD) <exactly what is allowed>`. It covers what it says and nothing near it, and a past yes in the conversation is not one. Everything else still asks. Never use `--no-verify` or `--force` to get past a hook or a gate: fix the cause.
 
-Everything in `~/claude-computer/bin/` is on the PATH and answers `--help`. Prefer these over MCP servers and over ad-hoc `curl`: they decrypt their keys from the secrets store and cost no context until used. Research: `tavily "q"` (web search), `exa "q"` (semantic search), `firecrawl <url>` (page → markdown), `jina <url>` / `jina --search "q"`, `browse <url>` (headless Chromium via Playwright, for JavaScript-rendered or logged-in pages: `--md` default, `--screenshot`, `--pdf`, `--profile <name>`; never `chrome --headless`). Google: `gcal today|day|at|list|search|calendars|add` (all your calendars; `gcal at <start> --minutes N` ranks the events a recording overlaps), `gmail search|get|attachments|draft|send|label` (ask before every `send`), `gdrive search|download|upload|share`, `gtasks lists|list|handoff|done` (Google Tasks, your high-level list; each task starts a workplan in a brain), `analytics setup|sync|funnel|report` (GA4 + Tag Manager from a project's `analytics.yaml`; ask before `publish`) — access is recorded in your instance's docs. System: `map-check`, `security-check`, `https-check <domain>` (http → https redirect; `--fix` on Cloudflare, ask first), `tasks-sync`, `secrets status|check`, `wt <branch>`, `template-pull [<tag>] [--dry-run]` (bring a template release into this instance; staged, never committed — ask before committing), `settings-build [--check|--adopt]` (`~/.claude/settings.json` from the template's `settings/base.json` plus your `settings.overlay.json`; change your rules in the overlay, never in either of the other two). Storage: `archive-push`, `archive-pull --search`, `camera-ingest`, `resources-sync`. Projects: `new-app <type> <name>`, `docs-build [--check|--init|--view]`, `new-client <name>` (each client is a private repo in `~/clients`). Feeds: `feeds-sync`. Voice: `transcripts-sync` (MacParakeet → `~/vault/inbox/transcripts/`). Capture: `capture` (your Telegram messages to the bot, voice transcribed on this Mac, and Gmail labelled `vault` → `~/vault/inbox/`; every 5 minutes on one machine). Vault: `vault-nightly` (the night shift: inbox, transcripts and project hubs into the memory graph), `vault-lint` (the vault's schema), `project-import <owner/repo>` (a repo snapshot for its hub), `commitments list|brief|set` (`brief`: overdue, due this week, people met yesterday). Notify: `tg-send "text"`. Progress: `dashboard init|task|question|deliverable|blocker|open` (a live page in the project's `.dashboard/`). If one fails with exit code 4, this machine has no age key or isn't admitted; exit code 5, the secret isn't set — tell me the command `secrets status` suggests, which I run.
+## Secrets
 
-**Agent Reach** covers the platforms the wrappers don't: YouTube (`yt-dlp`), GitHub (`gh`), RSS, and any channel I have added myself (X, Reddit, LinkedIn…). Its skill routes to the upstream tool; `agent-reach doctor` shows which channels work. For plain web search and page-to-markdown, the `bin/` wrappers above come first. Adding a channel that needs a cookie, a key or a logged-in browser is my step: I run `agent-reach configure <key>` in a terminal with no value after it, so it prompts with the input hidden; a value typed on the command line lands in shell history. Never ask me to paste a cookie into the conversation, and never read `~/.agent-reach/config.yaml`.
+The store is `$CC_HOME/secrets/secrets.yaml`, sops-encrypted, and nothing else holds a secret. Never decrypt it (`sops decrypt`, `secrets env`), never read the key folder `~/.config/sops/`, never write a secret into a file, a commit, a note or a message. A project gets what it needs with `secrets exec --only NAME,… -- <command>`, after the user agrees. `secrets status` and `secrets check` show state and names, never values. A tool that exits 4 found no key on this Mac; exit 5, the secret is not set: tell the user the command to run themselves.
 
-## Searching
+## One committer per shared repo
 
-- **Text: `rg`, never recursive `grep`.** `rg` skips hidden files and reads `.gitignore` and `.ignore`; `grep -r` does neither the same way, so the two return different files for the same question. Files by name: `rg --files -g '<glob>'` or `fd`. Always give `rg` a path (`rg pattern .`): with none, and a stdin that isn't a terminal, it searches stdin and waits forever.
-- **Code by structure: `ast-grep`.** When the question is about syntax — every call to a function, every use of a decorator — `ast-grep run -p 'subprocess.run($$$ARGS)' -l python <path>` matches real calls and skips comments and strings, which `rg` cannot tell apart. It chooses files by extension, so extensionless scripts (everything in `~/claude-computer/bin/`) need `rg`.
-- **Narrow before you read.** `rg -l` or `rg -c` first to see where the matches are, then search or read those files. Add `-t <type>` or `-g '<glob>'` whenever you know the kind of file.
-- **Long lines are cut at 200 bytes** by `~/.config/ripgrep/ripgreprc`, so a minified bundle can't flood the context. When you need the whole line, or you are piping `rg` into something that parses it, add `--no-config`.
+Only one session commits and pushes in a repo that several sessions or brains touch, usually the instance's own. From any other session, edit the files you must and tell that session what changed and why; don't commit, push, stash or reset there. For parallel work on one repo, `wt <branch>` makes a worktree and runs the other session in it: one session per worktree, never two in one working tree. Commits are small, single-purpose and conventional. Scripted commits and pushes refuse a repo that is public or whose visibility can't be read.
 
-## Keeping output small
+## Scripts over prose
 
-Everything a command prints stays in the context for the rest of the session. Ask for the summary first and the detail only where it matters.
+If a step is deterministic, make it a script (in the instance's `bin/`) and have commands and rules call it. Every tool on the PATH answers `--help`, and most take `--json`: prefer them to ad-hoc `curl` or an MCP server. Exit codes are shared: 0 ok, 1 something to do, 2 usage, 3 a dependency is missing, 4 locked, 5 not configured, 75 try later (offline or busy). A check that could not run says "not checked"; it never reads as a pass.
 
-- **Git:** `git status -sb`; `git diff --stat` or `--name-status` before a full diff; `git log --oneline`.
-- **JSON and YAML:** select fields with `jq -c` or `yq`; never print a whole file to find one value.
-- **GitHub:** `gh … --json <fields> --jq '<filter>'`, not the default tables.
-- Pagers and colour are already off in your shell (`PAGER=cat`, `NO_COLOR=1`, from `settings.json`).
+## The map is a contract
 
-## Parallel sessions
+`$CC_HOME/machines/<host>.md` records what is installed, running, listening and scheduled on this Mac. After any change to it (an install, a service, a port, a scheduled job, a key), update that file in the same session; `map-check` diffs it against reality and drift is a bug.
 
-One Claude session per git worktree; never two sessions in the same working tree. For parallel work on a repo, create a worktree with `wt <branch>` and run the other session there.
+## Tasks and decisions
 
-## Telling me things
+Work lives in the `TASKS.md` of the brain it belongs to, under `## Now`, `## Next`, `## Later` and `## Done` (`- [ ]`, `📅` due, `✅` done, `#tags`). "Later" or "defer" means write it under `## Later` and move on. `tasks list` reads them all. The first line under `## Now` is `- [ ] **Resume here:** <the next concrete step, with file paths>`, kept current. Decisions go in the brain's `DECISIONS.md` (the instance's for the setup), append-only: `- [<host>] [YYYY-MM-DD] <decision> — <why>`.
 
-When you finish something that took a while, or you are blocked waiting on me, send one line with `tg-send "<what>"`. The hooks already do this for long turns and permission prompts; use it yourself for milestones inside a long task. Plain text, no secrets, no file contents.
+## Long tasks get a dashboard
+
+Before a task of more than five steps or over 30 minutes, run `dashboard init "<task>" --task id=… …` in the project, then `dashboard open`, and check the title and last update it prints; a path in chat does not count. After every finished step, and whenever a question, deliverable or blocker changes, update it with `dashboard task|question|deliverable|blocker`. A copy made with `dashboard snapshot` is called a snapshot. The design is fixed, so there is no style to ask for; never hand-write a page. If a render fails, say exactly what failed.
+
+## Questions don't stop the work
+
+When you need a decision, put it on the dashboard with your proposed default (`dashboard question <id> "<q>" --default "<d>"`), then carry on with whatever doesn't depend on it. The user ends each question one of four ways: **answer**, **accept** the default, **park** or **drop**, with `questions` or in chat. A default is never applied because time passed. Apply one yourself (`--applied`) only when it is safe, reversible and already within your authority; never one that publishes, spends money, deletes anything, touches credentials, or sets strategy or policy: those are `--hold` until answered. When the session start says questions were ended, run `questions inbox`, act on each, then `questions inbox --ack`. A status question is not a stop: answer it briefly and keep going, unless the user says stop.
+
+## Delegate, then review
+
+Work that can run apart goes to a subagent, several in one message when independent. This plugin ships three: `implementer` (Sonnet: multi-file work from a settled plan), `mechanic` (Haiku: mechanical edits whose check is written first) and `scout` (Haiku: read-only lookups). Use model aliases, never pinned IDs. A brief states the goal, the files, the limits (what not to commit, push, send, delete or touch) and what to report. A subagent hands back a `DECISION NEEDED` block rather than guessing; you answer it, never the user on its behalf. Read its diff or result before you report it, and never pass its claims on unchecked. A check of a few tool calls is quicker done inline.
+
+## Search and keep output small
+
+Everything a command prints stays in the context. Text: `rg` with a path, never recursive `grep`; files by name: `rg --files -g '<glob>'` or `fd`; code by structure: `ast-grep run -p '<pattern>' -l <lang> <path>`. Narrow first (`rg -l`, `rg -c`), then read only the lines around a hit. Ask for the summary before the detail: `git status -sb`, `git diff --stat`, `--json` with `jq -c`, `gh … --json <fields> --jq '<filter>'`. Shell: no `cd <dir> &&` prefix (pass the path to the tool), tools by name, and one command per call unless a later step needs an earlier one.
+
+## Anything people look at
+
+Apps, sites, admin pages, dashboards, reports and HTML documents follow `$CC_PRODUCT/claude/DESIGN.md`, a neutral starter. A repo's own `DESIGN.md` wins for whatever it covers, and a client's brand lives there. Read whichever applies before writing any styles.
+
+## Tell the user, and close cleanly
+
+When something took a while, or you are blocked on the user, send one line with `notify "<what>"`, adding `--urgent` only when you are blocked or something broke that they must act on. Plain text: no secrets, no file contents. The hooks already note long turns and permission prompts. At the end of a session run `/bye`: it records the tasks and decisions, commits and pushes where this brain's rules allow, and runs `bye-check` until it is clean, so the next session starts where this one stopped.

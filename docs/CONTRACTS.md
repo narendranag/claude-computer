@@ -2,14 +2,14 @@
 
 Everything you look at in claude-computer is a view over files that tools write. There is no database. Six of those files are contracts: each has one writer, a version, a reader in `lib/contracts.py` that never crashes on bad input, and a test with fixtures (`tests/contracts.sh`). The console and the method read these files and the commands that write them, and nothing else. A pack that adds a channel or a check reads and writes them the same way.
 
-| File                    | Where                     | Written by                                       | Read by                                  |
-| ----------------------- | ------------------------- | ------------------------------------------------ | ---------------------------------------- |
-| `brains.toml`           | your instance (`CC_HOME`) | `brains add` and `brains remove`, or you by hand | `brains list`, `tasks list`, the console |
-| `TASKS.md`              | each brain's folder       | that brain's session                             | `tasks list`, `tasks check`, the console |
-| `.dashboard/state.json` | each brain's folder       | `dashboard`, and only it                         | `dashboard check`, the console           |
-| `summary/<name>.json`   | `$CC_STATE`               | the job that owns it, through `write_summary`    | the console                              |
-| `machines/<host>.md`    | your instance (`CC_HOME`) | this Mac's session                               | `map-check`, `doctor`                    |
-| `notify.jsonl`          | `$CC_STATE`               | `notify`, and only it                            | `notify tail`, the console's Feed        |
+| File                    | Where                     | Written by                                           | Read by                                     |
+| ----------------------- | ------------------------- | ---------------------------------------------------- | ------------------------------------------- |
+| `brains.toml`           | your instance (`CC_HOME`) | `brains add` and `brains remove`, or you by hand     | `brains list`, `tasks list`, the console    |
+| `TASKS.md`              | each brain's folder       | that brain's session                                 | `tasks list`, `tasks check`, the console    |
+| `.dashboard/state.json` | each brain's folder       | `dashboard`, and `questions` for the question fields | `dashboard check`, `questions`, the console |
+| `summary/<name>.json`   | `$CC_STATE`               | the job that owns it, through `write_summary`        | the console                                 |
+| `machines/<host>.md`    | your instance (`CC_HOME`) | this Mac's session                                   | `map-check`, `doctor`                       |
+| `notify.jsonl`          | `$CC_STATE`               | `notify`, and only it                                | `notify tail`, the console's Feed           |
 
 `$CC_STATE` is per-Mac state that never goes in git: `$CC_STATE` if set, else `$XDG_STATE_HOME/claude-computer`, else `~/.local/state/claude-computer`.
 
@@ -85,7 +85,7 @@ The reader keeps every line it does not understand, in place. `tasks_render(task
 
 ## `.dashboard/state.json`, version 1
 
-Written only by `dashboard`. Version 1 is frozen: any change is version 2.
+Written by `dashboard`. Version 1 is frozen: any change is version 2.
 
 ```text
 {
@@ -104,6 +104,8 @@ Written only by `dashboard`. Version 1 is frozen: any change is version 2.
 - A question's `default_state` is `proposed`, `applied` or `hold`.
 - A question may also carry `resolution` (`answered`, `accepted`, `parked` or `dropped`), `answered_at` (ISO time), `answered_via` (free text such as `chat` or `console`) and `acked_at` (ISO time). A question is open when it has no `answer` and its `resolution` is absent or `parked`.
 - Every time is ISO 8601.
+
+`questions` is the second writer, and it writes only the question fields `resolution`, `answer`, `answered_at`, `answered_via` and `acked_at`, through `write_dashboard_state`: it reads the whole file, changes those fields on the questions it means and writes the document back atomically, so no other key is lost. A question whose `default_state` is `applied` belongs to the session that asked it, and `questions` never lists or changes it.
 
 `dashboard check` validates a file against this shape: exit 0 if valid, exit 1 with the reasons if it is invalid or `newer`.
 

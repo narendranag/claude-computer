@@ -1,0 +1,420 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""questions — the questions waiting for you across your brains, and how you end each one.
+
+A session puts a question on its dashboard (`dashboard question`, in the brain's .dashboard/state.json).
+You end it one of four ways: answer, accept the proposed default, park, or drop. Time passing never
+applies a default. `questions` writes your ending into the question's fields (resolution, answer,
+answered_at, answered_via; docs/CONTRACTS.md), re-renders that brain's page, and leaves the rest of the
+file as it was, unknown keys included. The asking session reads what you did with `inbox`.
+
+A question whose default was applied (`dashboard question --applied`) belongs to the session that asked
+it. It is never listed, and none of these commands touches it.
+
+Usage:
+  questions list [BRAIN] [--parked] [--json]
+  questions answer BRAIN ID "TEXT" [--via NAME]
+  questions accept BRAIN [ID...] [--except ID,...] [--via NAME]
+  questions park BRAIN [ID...] [--except ID,...] [--via NAME]
+  questions unpark BRAIN [ID...] [--except ID,...] [--via NAME]
+  questions drop BRAIN [ID...] [--except ID,...] [--via NAME]
+  questions reopen BRAIN ID
+  questions inbox [BRAIN] [--json] [--hook] [--ack [ID...]]
+
+  list      the open questions of every brain (or one), parked ones left out; --parked lists only those
+  answer    end a question with your answer
+  accept    end it with its proposed default as the answer. With no ID, every open question of that brain
+            that has a default
+  park      set it aside until you unpark it; it stays open and is hidden from `list`
+  unpark    bring a parked question back (with no ID, every parked one)
+  drop      end it with no answer: the session is told not to do it
+  reopen    undo your ending, only until the brain's session has acknowledged it
+  inbox     what you ended (answered, accepted, dropped) that the session has not acknowledged yet. --ack
+            marks them acknowledged (all of those listed, or the IDs after it; with IDs, BRAIN comes first).
+            --hook prints one short line, or nothing, for the SessionStart hook; it never fails
+
+  BRAIN     a registered brain's name (`brains list`), or a folder inside one, such as `.`
+  --via     who ended it, recorded as answered_via (default: chat)
+  --except  with no IDs, skip these
+
+Exit codes: 0 ok · 1 the question is not in a state that allows it (already ended, or the session has
+acknowledged it), or a dashboard cannot be read or written · 2 usage · 5 no such brain, question or dashboard
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import cc  # noqa: E402
+import contracts  # noqa: E402
+
+ENDED = ("answered", "accepted", "dropped")  # what the asking session has to act on
+PAST = {"accept": "accepted", "park": "parked", "unpark": "unparked", "drop": "dropped"}
+LABEL = {"hold": "needs your answer", "proposed": "not applied"}
+
+
+def die(code: int, msg: str):
+    raise cc.CCError(code, msg)
+
+
+def warn(msg: str) -> None:
+    print(f"questions: {msg}", file=sys.stderr)
+
+
+def stamp_now() -> str:
+    return dt.datetime.now().astimezone().replace(microsecond=0).isoformat()
+
+
+# ---------------------------------------------------------------- brains and their dashboards
+
+
+def registered() -> list[dict]:
+    brains, reg = contracts.all_brains()
+    if reg.status == contracts.NEWER:
+        die(cc.EX_FAIL, f"brains.toml is {reg.status}: {reg.reason}")
+    if reg.status == contracts.BROKEN:
+        warn(f"brains.toml is broken ({reg.reason}); using the brains before the fault")
+    return brains
+
+
+def find_brain(arg: str, brains: list[dict]) -> dict:
+    """A registered name, else the registered brain whose folder holds the folder given (the deepest one)."""
+    for b in brains:
+        if b["name"] == arg:
+            return b
+    where = Path(arg).expanduser()
+    if where.is_dir():
+        here = where.resolve()
+        best = None
+        for b in brains:
+            d = Path(b["dir"]).resolve()
+            if (here == d or d in here.parents) and (best is None or len(d.parts) > len(best[0].parts)):
+                best = (d, b)
+        if best:
+            return best[1]
+    die(cc.EX_CONFIG, f"no brain {arg!r}: use a name from `brains list`, or a folder inside a registered brain")
+
+
+def state_file(b: dict) -> Path:
+    return Path(b["dir"]) / ".dashboard" / "state.json"
+
+
+def load(b: dict) -> dict:
+    """A brain's dashboard state exactly as the file holds it (unknown keys kept), or exit 5 or 1."""
+    r = contracts.read_dashboard_state(state_file(b))
+    if r.status == contracts.MISSING:
+        die(cc.EX_CONFIG, f"{b['name']} has no dashboard yet ({state_file(b)})")
+    if not r.ok:
+        die(cc.EX_FAIL, f"{b['name']}: state.json is {r.status}: {r.reason}")
+    return r.data
+
+
+def render_page(b: dict) -> None:
+    """Redraw the brain's page with the product's own dashboard. A failure is a warning, not a failed write."""
+    exe = cc.product_path("bin", "dashboard")
+    try:
+        r = subprocess.run([str(exe), "--dir", b["dir"], "render"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        warn(f"warning: the change is saved but {b['name']}'s page was not redrawn ({e}); run `dashboard render`")
+        return
+    if r.returncode != 0:
+        warn(f"warning: the change is saved but {b['name']}'s page was not redrawn "
+             f"(dashboard render exited {r.returncode}); run `dashboard render` there")
+
+
+def save(b: dict, doc: dict, stamp: str) -> None:
+    doc["updated"] = stamp
+    try:
+        contracts.write_dashboard_state(state_file(b), doc)
+    except (OSError, ValueError) as e:
+        die(cc.EX_FAIL, f"{b['name']}: cannot write state.json: {e}")
+    render_page(b)
+
+
+def is_applied(q: dict) -> bool:
+    return q.get("default_state") == "applied"
+
+
+def is_waiting(q: dict) -> bool:
+    return contracts.question_is_open(q) and not is_applied(q)
+
+
+def state_of(q: dict) -> str:
+    return q.get("resolution") or ("answered" if q.get("answer") else "open")
+
+
+# ---------------------------------------------------------------- list
+
+
+def row(b: dict, q: dict) -> dict:
+    return {"brain": b["name"], "id": q["id"], "text": q.get("text", ""), "default": q.get("default"),
+            "default_state": q.get("default_state", "proposed"), "since": q.get("since"),
+            "parked": q.get("resolution") == "parked"}
+
+
+def cmd_list(a) -> int:
+    brains = registered()
+    chosen = [find_brain(a.brain, brains)] if a.brain else brains
+    rows = []
+    for b in chosen:
+        if not a.brain and not state_file(b).is_file():
+            continue
+        try:
+            doc = load(b)
+        except cc.CCError as e:
+            if a.brain:
+                raise
+            warn(f"{e}")
+            continue
+        qs = [q for q in doc["questions"] if is_waiting(q) and (q.get("resolution") == "parked") == a.parked]
+        qs.sort(key=lambda q: q.get("default_state") != "hold")
+        rows += [row(b, q) for q in qs]
+    if a.json:
+        print(json.dumps(rows, indent=2, ensure_ascii=False))
+    elif not rows:
+        print("nothing parked" if a.parked else "nothing waiting for you")
+    else:
+        for r in rows:
+            label = "parked" if r["parked"] else LABEL.get(r["default_state"], r["default_state"])
+            print(f"{r['brain']}  {r['id']}  ({label})\n  {r['text']}")
+            if r["default"]:
+                print(f"  default: {r['default']}")
+    return 0
+
+
+# ---------------------------------------------------------------- endings
+
+
+def mark(q: dict, resolution: str, answer: str | None, stamp: str, via: str) -> None:
+    for k in ("resolution", "answer", "answered_at", "answered_via", "acked_at"):
+        q.pop(k, None)
+    q["resolution"] = resolution
+    if answer is not None:
+        q["answer"] = answer
+    q["answered_at"], q["answered_via"] = stamp, via
+
+
+def clear(q: dict) -> None:
+    for k in ("resolution", "answer", "answered_at", "answered_via", "acked_at"):
+        q.pop(k, None)
+
+
+def find_question(b: dict, doc: dict, qid: str) -> dict:
+    for q in doc["questions"]:
+        if q["id"] == qid and not is_applied(q):
+            return q
+    die(cc.EX_CONFIG, f"{b['name']} has no question {qid!r} for you; `questions list {b['name']}` shows them")
+
+
+def via_name(a) -> str:
+    if not a.via.strip():
+        die(cc.EX_USAGE, "--via needs a name")
+    return a.via.strip()
+
+
+def cmd_answer(a) -> int:
+    text = a.text.strip()
+    if not text:
+        die(cc.EX_USAGE, "an answer needs text")
+    b = find_brain(a.brain, registered())
+    doc = load(b)
+    q = find_question(b, doc, a.id)
+    if not contracts.question_is_open(q):
+        die(cc.EX_FAIL, f"{b['name']}/{a.id} is already {state_of(q)}; `questions reopen` first")
+    stamp = stamp_now()
+    mark(q, "answered", text, stamp, via_name(a))
+    save(b, doc, stamp)
+    print(f"answered {b['name']}/{a.id}")
+    return 0
+
+
+def pick(a, b: dict, doc: dict, eligible, why_not) -> list[dict]:
+    """The questions a multi-question command acts on: the IDs given (each must be eligible), else every eligible one."""
+    skip = {x.strip() for x in (a.except_ or "").split(",") if x.strip()}
+    if a.ids:
+        out = []
+        for qid in dict.fromkeys(a.ids):
+            q = find_question(b, doc, qid)
+            if not eligible(q):
+                die(cc.EX_FAIL, f"{b['name']}/{qid} {why_not(q)}")
+            out.append(q)
+    else:
+        out = [q for q in doc["questions"] if not is_applied(q) and eligible(q)]
+    return [q for q in out if q["id"] not in skip]
+
+
+def cmd_end(a, verb: str) -> int:
+    b = find_brain(a.brain, registered())
+    doc = load(b)
+    stamp, via = stamp_now(), via_name(a)
+
+    def has_default(q):
+        return bool((q.get("default") or "").strip())
+
+    if verb == "accept":
+        eligible = lambda q: contracts.question_is_open(q) and has_default(q)  # noqa: E731
+        why = lambda q: "has no default to accept" if contracts.question_is_open(q) else f"is already {state_of(q)}"  # noqa: E731
+    elif verb == "park":
+        eligible = lambda q: contracts.question_is_open(q) and q.get("resolution") != "parked"  # noqa: E731
+        why = lambda q: f"is already {state_of(q)}"  # noqa: E731
+    elif verb == "unpark":
+        eligible = lambda q: q.get("resolution") == "parked"  # noqa: E731
+        why = lambda q: "is not parked"  # noqa: E731
+    else:  # drop
+        eligible = contracts.question_is_open
+        why = lambda q: f"is already {state_of(q)}"  # noqa: E731
+    skip = {x.strip() for x in (a.except_ or "").split(",")}
+    if verb == "accept" and not a.ids:
+        for q in doc["questions"]:
+            if contracts.question_is_open(q) and not is_applied(q) and not has_default(q) and q["id"] not in skip:
+                warn(f"{b['name']}/{q['id']} has no default; left for you to answer")
+    chosen = pick(a, b, doc, eligible, why)
+    if not chosen:
+        print(f"nothing to {verb} in {b['name']}")
+        return 0
+    for q in chosen:
+        if verb == "accept":
+            mark(q, "accepted", q["default"], stamp, via)
+        elif verb == "park":
+            mark(q, "parked", None, stamp, via)
+        elif verb == "unpark":
+            clear(q)
+        else:
+            mark(q, "dropped", None, stamp, via)
+    save(b, doc, stamp)
+    for q in chosen:
+        print(f"{PAST[verb]} {b['name']}/{q['id']}")
+    return 0
+
+
+def cmd_reopen(a) -> int:
+    b = find_brain(a.brain, registered())
+    doc = load(b)
+    q = find_question(b, doc, a.id)
+    if q.get("acked_at"):
+        die(cc.EX_FAIL, f"{b['name']}'s session has already acted on {a.id} (acknowledged {q['acked_at']}); "
+                        "tell that session what changed")
+    if q.get("resolution") is None:
+        die(cc.EX_FAIL, f"{b['name']}/{a.id} is " + ("answered on the dashboard, not by `questions`; "
+                                                     "tell the session" if q.get("answer") else "still open"))
+    clear(q)
+    save(b, doc, stamp_now())
+    print(f"reopened {b['name']}/{a.id}")
+    return 0
+
+
+# ---------------------------------------------------------------- inbox
+
+
+def unacked(q: dict) -> bool:
+    return q.get("resolution") in ENDED and not q.get("acked_at")
+
+
+def cmd_inbox(a) -> int:
+    brains = registered()
+    if a.ack and not a.brain:
+        die(cc.EX_USAGE, "give BRAIN before the IDs to acknowledge: questions inbox BRAIN --ack ID...")
+    chosen = [find_brain(a.brain, brains)] if a.brain else brains
+    found: list[tuple[dict, dict, dict]] = []  # (brain, its doc, the question)
+    for b in chosen:
+        if not a.brain and not state_file(b).is_file():
+            continue
+        try:
+            doc = load(b)
+        except cc.CCError as e:
+            if a.brain:
+                raise
+            warn(f"{e}")
+            continue
+        found += [(b, doc, q) for q in doc["questions"] if unacked(q)]
+    if a.ack is not None:
+        wanted = set(a.ack)
+        for qid in wanted - {q["id"] for _, _, q in found}:
+            die(cc.EX_CONFIG, f"{chosen[0]['name']} has no unacknowledged question {qid!r}; `questions inbox {a.brain}` shows them")
+        mine = [(b, d, q) for b, d, q in found if not wanted or q["id"] in wanted]
+        stamp = stamp_now()
+        for q in (q for _, _, q in mine):
+            q["acked_at"] = stamp
+        for b, doc in {id(b): (b, d) for b, d, _ in mine}.values():
+            save(b, doc, stamp)
+        for b, _, q in mine:
+            print(f"acknowledged {b['name']}/{q['id']}")
+        if not mine:
+            print("nothing to acknowledge")
+        return 0
+    if a.json:
+        print(json.dumps([{"brain": b["name"], "id": q["id"], "text": q.get("text", ""), "resolution": q["resolution"],
+                           "answer": q.get("answer"), "answered_at": q.get("answered_at"),
+                           "answered_via": q.get("answered_via")} for b, _, q in found], indent=2, ensure_ascii=False))
+    elif not found:
+        print("nothing you resolved is waiting for a session")
+    else:
+        for b, _, q in found:
+            print(f"{b['name']}  {q['id']}  {q['resolution']}  {q.get('text', '')}")
+            if q["resolution"] == "dropped":
+                print("  dropped: do not do it, and do not ask again unless things change")
+            else:
+                print(f"  answer: {q.get('answer', '')}")
+        print("act on each, then `questions inbox BRAIN --ack`")
+    return 0
+
+
+def hook(a) -> int:
+    """One short line for the SessionStart hook, or nothing. It never fails and never writes to stderr."""
+    try:
+        b = find_brain(a.brain or ".", registered())
+        r = contracts.read_dashboard_state(state_file(b))
+        n = sum(1 for q in r.data["questions"] if unacked(q)) if r.ok else 0
+        if n:
+            print(f"questions: you resolved {n} of this brain's questions: run `questions inbox .`, "
+                  "act on each, then `questions inbox . --ack`")
+    except Exception:  # noqa: BLE001 — a hook must stay quiet
+        pass
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="questions", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("list")
+    p.add_argument("brain", nargs="?")
+    p.add_argument("--parked", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("answer")
+    p.add_argument("brain")
+    p.add_argument("id")
+    p.add_argument("text")
+    p.add_argument("--via", default="chat")
+    for name in ("accept", "park", "unpark", "drop"):
+        p = sub.add_parser(name)
+        p.add_argument("brain")
+        p.add_argument("ids", nargs="*")
+        p.add_argument("--except", dest="except_")
+        p.add_argument("--via", default="chat")
+    p = sub.add_parser("reopen")
+    p.add_argument("brain")
+    p.add_argument("id")
+    p = sub.add_parser("inbox")
+    p.add_argument("brain", nargs="?")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--hook", action="store_true")
+    p.add_argument("--ack", nargs="*", default=None)
+    a = ap.parse_args()
+    if a.cmd == "inbox" and a.hook:
+        return hook(a)
+    if a.cmd in ("accept", "park", "unpark", "drop"):
+        return cmd_end(a, a.cmd)
+    return {"list": cmd_list, "answer": cmd_answer, "reopen": cmd_reopen, "inbox": cmd_inbox}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    cc.run_main(main)
