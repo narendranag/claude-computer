@@ -11,7 +11,7 @@
 # Secret: tavily.api_key in the secrets store (docs/SECRETS.md).
 # Exit codes: 0 ok · 1 API error · 2 usage · 3 curl/jq/sops missing · 4 no key / not admitted · 5 secret not set
 set -euo pipefail
-. "$(dirname "$0")/../lib/common.sh"
+. "$(dirname "$0")/../../../lib/common.sh"
 cc_wants_help "$@"
 cc_need curl jq
 

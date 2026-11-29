@@ -61,6 +61,7 @@ A deterministic job is a script, not a paragraph in a prompt. `claude-computer t
 - **Exit codes** are shared: 0 ok, 1 it ran and found a problem, 2 usage, 3 a dependency is missing, 4 locked, 5 not configured, 75 try later. A check that could not run says "not checked" and never exits as a pass.
 - **No prompts.** A change has `--dry-run`; one that needs the user's yes takes `--yes`.
 - **Secrets** only through `cc.secret` or `cc_secret`, read where used and never printed (see "Secrets").
+- **A tool of a pack** (`packs/<name>/bin/`, `docs/PACKS.md`) follows the same contract, finds the product's `lib/` three folders up, and has its test in `packs/<name>/tests/`, which CI runs with the core's.
 - **A test per tool**, `tests/<name>.sh`, plain bash 3.2, offline, in a throwaway `CC_HOME`. In the product, `tests/tools-list.sh` checks that every tool answers `--help` and that `docs/TOOLS.md` is current; in an instance, CI runs the tests a change affects against the newest product release.
 
 ## Commits

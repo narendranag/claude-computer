@@ -116,11 +116,22 @@ for f in bin/*; do
 $f: $hits"
 done
 if [ -z "$bad_lines" ]; then ok "bin/ finds the lib with the one bootstrap line and nothing else"; else bad "a script in bin/ locates a root itself:$bad_lines"; fi
+# A pack's tools sit two folders deeper (packs/<name>/bin), so their one bootstrap line climbs three.
+pboot_sh='^[0-9]+:\. "\$\(dirname "\$0"\)/\.\./\.\./\.\./lib/common\.sh"$'
+pboot_py='^[0-9]+:sys\.path\.insert\(0, str\(Path\(__file__\)\.resolve\(\)\.parent\.parent\.parent\.parent / "lib"\)\)$'
+bad_lines=""
+for f in packs/*/bin/*; do
+  [ -f "$f" ] || continue
+  hits="$(grep -nE 'dirname "\$0"|dirname \$0|BASH_SOURCE|__file__|\.\./\.\.' "$f" | grep -vE "$pboot_sh" | grep -vE "$pboot_py" || true)"
+  [ -z "$hits" ] || bad_lines="$bad_lines
+$f: $hits"
+done
+if [ -z "$bad_lines" ]; then ok "a pack's bin/ finds the lib with its one bootstrap line and nothing else"; else bad "a pack's tool locates a root itself:$bad_lines"; fi
 hits="$(grep -nE 'Path\(__file__\)|BASH_SOURCE' lib/*.py lib/*.sh | grep -vE 'lib/(cc\.py|common\.sh):' || true)"
 if [ -z "$hits" ]; then ok "only the two libs look at their own location"; else bad "lib file locates a root: $hits"; fi
 # The instance's default folder is written once, in the libs; security-check repeats it because it
 # is piped to a box over SSH and sources nothing.
-hits="$(grep -rInE '(\$HOME|~)/claude-computer' bin --exclude-dir=__pycache__ | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' | grep -vE '^bin/(security-check|schedule|docs-build):' || true)"
+hits="$(grep -rInE '(\$HOME|~)/claude-computer' bin packs --exclude-dir=__pycache__ | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' | grep -vE '^bin/(security-check|schedule|docs-build):' || true)"
 if [ -z "$hits" ]; then ok "no script in bin/ hard-codes the instance's folder"; else bad "hard-coded instance folder: $hits"; fi
 hits="$(grep -rInE 'docs/machines' bin lib claude/hooks --exclude-dir=__pycache__ | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)"
 if [ -z "$hits" ]; then ok "nothing reads docs/machines"; else bad "docs/machines is still read: $hits"; fi

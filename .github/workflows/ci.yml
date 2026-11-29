@@ -34,13 +34,13 @@ jobs:
           EVENT: ${{ github.event_name }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
           CI_SKIP: "TASKS.md README.md CONTRIBUTING.md SECURITY.md docs/*"
-          CI_KEEP: ".claude/* .claude-plugin/* claude/* settings/* templates/* migrations/* tests/* lib/* bin/* docs/FIRST-PROMPT.md docs/diagrams/*"
+          CI_KEEP: ".claude/* .claude-plugin/* claude/* packs/* settings/* templates/* migrations/* tests/* lib/* bin/* docs/FIRST-PROMPT.md docs/diagrams/*"
         run: lib/ci/ci-changes.sh
 
   # The one check that always runs, including when only notes changed. The scope is the notes
   # themselves; CHANGELOG.md is left out because Prettier 3.6 rewrites one code span in an old entry
   # (it is not a formatting error), and CLAUDE.md, the commands and the scaffolds are product,
-  # not notes, so their formatting is not gated here.
+  # not notes, so their formatting is not gated here. A pack (packs/<name>/) is code, its Markdown too.
   docs:
     name: docs
     runs-on: ubuntu-latest
@@ -90,7 +90,8 @@ jobs:
           set -euo pipefail
           : > shell-scripts.txt
           : > python-scripts.txt
-          for f in bin/* lib/*.sh lib/ci/*.sh ./*.sh tests/*.sh .githooks/* templates/_shared/githooks/* claude/hooks/*.sh; do
+          for f in bin/* lib/*.sh lib/ci/*.sh ./*.sh tests/*.sh .githooks/* templates/_shared/githooks/* claude/hooks/*.sh \
+                   packs/*/bin/* packs/*/lib/*.sh packs/*/tests/*.sh; do
             [ -f "$f" ] || continue
             case "$(head -1 -- "$f")" in
               *bash*|*' sh'|*/sh)     echo "$f" >> shell-scripts.txt ;;
@@ -284,18 +285,35 @@ jobs:
       - name: new-tool matrix
         run: ./tests/new-tool.sh
 
+      # claude-computer pack list, add, remove and doctor against a throwaway data folder and instance, a toy release and
+      # stand-ins for claude, brew, launchctl, plutil, uname and sops: wrappers, the plugin, packs.toml with its comments,
+      # a pack that needs another, a circle, the job through schedule, doctor, update and rollback. Nothing is installed.
+      - name: packs matrix
+        run: ./tests/packs.sh
+
       # claude-computer tools: docs/TOOLS.md is current, every tool has a purpose line, and every tool in
       # bin/ answers --help in a throwaway HOME with no secrets, and no network for one without packages.
       - name: tools list
         run: ./tests/tools-list.sh
 
+      # The packs (docs/PACKS.md): each one's own tests, offline. They run when the code lane does, which is whenever
+      # anything under packs/ or the core changed: a pack's tests run when that pack changed or the core did.
+      - name: pack tests
+        run: |
+          set -euo pipefail
+          for t in packs/*/tests/*.sh; do
+            [ -f "$t" ] || continue
+            echo "--- $t"
+            "./$t"
+          done
+
       - name: --help works
         run: |
           set -euo pipefail
-          # Every bash script in bin/ answers --help without touching the machine.
+          # Every bash script in bin/ and in a pack's bin/ answers --help without touching the machine.
           rc=0
           while read -r f; do
-            case "$f" in bin/*) ;; *) continue ;; esac
+            case "$f" in bin/* | packs/*/bin/*) ;; *) continue ;; esac
             "$f" --help > /dev/null || { echo "no --help: $f"; rc=1; }
           done < shell-scripts.txt
           exit "$rc"
@@ -315,6 +333,7 @@ jobs:
           jq -e . claude/.claude-plugin/plugin.json > /dev/null
           jq -e . claude/hooks/hooks.json > /dev/null
           jq -e . .claude-plugin/marketplace.json > /dev/null
+          for f in packs/*/plugin/.claude-plugin/plugin.json; do [ -f "$f" ] && jq -e . "$f" > /dev/null; done
           # The overlay is the owner's: the template itself ships only the example, so template-pull never
           # touches an instance's. An instance commits its own (UPSTREAM names the template, not itself).
           if [ -e settings.overlay.json ]; then
@@ -360,7 +379,7 @@ jobs:
           set -euo pipefail
           # Same shebang split as the shell job: *.py plus the extensionless uv scripts.
           files=$(git ls-files '*.py')
-          for f in bin/*; do
+          for f in bin/* packs/*/bin/*; do
             [ -f "$f" ] || continue
             case "$(head -1 -- "$f")" in *python*|*'uv run'*) files="$files $f" ;; esac
           done

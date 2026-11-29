@@ -1,0 +1,11 @@
+{
+  "name": "operator-research",
+  "version": "1.0.0",
+  "description": "Claude's side of the research pack: which search or reading tool to use for which job.",
+  "license": "MIT",
+  "keywords": [
+    "research",
+    "search",
+    "web"
+  ]
+}

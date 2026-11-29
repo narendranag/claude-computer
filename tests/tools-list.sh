@@ -4,15 +4,16 @@
 # Usage: ./tests/tools-list.sh
 #
 # Cases: (1) docs/TOOLS.md is exactly what `claude-computer tools --markdown --product-only` prints
-# (regenerate it with that command after adding or changing a tool) · (2) every executable in bin/ is in
-# the list, and each has a purpose line: the docstring's first line, or a bash script's header comment ·
+# (regenerate it with that command after adding or changing a tool) · (2) every executable in bin/ and in
+# each pack's bin/ is in the list, a pack's under its pack, and each has a purpose line: the docstring's
+# first line, or a bash script's header comment ·
 # (3) the harness itself catches a tool that fails, one that is too slow and one with no purpose, so a
 # pass means something · (4) every tool answers --help with exit 0 and some output, in a throwaway HOME with
 # no secrets and no inherited credentials; a tool with no packages of its own runs behind a proxy that
 # refuses every connection, so one that reached for the network in --help would fail. A tool with packages
 # needs the package index to start under uv, so it has no proxy and a longer limit.
 #
-# A tool that truly cannot answer --help goes in NO_HELP below, with the reason; the test fails if an
+# A tool, a pack's too, that truly cannot answer --help goes in NO_HELP below, with the reason; the test fails if an
 # entry no longer names a tool, so the list cannot rot.
 #
 # Exit codes: 0 every case passed · 1 a case failed
@@ -86,9 +87,16 @@ fi
 
 banner "(2) every tool is listed, with a purpose"
 bin/claude-computer tools --json --product-only > "$WORK/tools.json"
-on_disk="$(find bin -maxdepth 1 -type f -perm -u+x ! -name '.*' | sed 's|^bin/||' | sort | tr '\n' ' ')"
+on_disk="$(find bin packs/*/bin -maxdepth 1 -type f -perm -u+x ! -name '.*' | sed 's|^.*/bin/||; s|^bin/||' | sort | tr '\n' ' ')"
 listed="$(jq -r '[.tools[].name] | sort | join(" ")' "$WORK/tools.json")"
-is "$(printf '%s' "$on_disk" | sed 's/ $//')" "$listed" "the list is every executable in bin/"
+is "$(printf '%s' "$on_disk" | sed 's/ $//')" "$listed" "the list is every executable in bin/ and in each pack's bin/"
+for d in packs/*/; do
+  pack="$(basename "$d")"
+  want="$(find "$d/bin" -maxdepth 1 -type f -perm -u+x ! -name '.*' -exec basename {} \; 2> /dev/null | sort | tr '\n' ' ' | sed 's/ $//')"
+  is "$(jq -r --arg p "$pack" '[.tools[] | select(.pack == $p) | .name] | sort | join(" ")' "$WORK/tools.json")" "$want" "the $pack pack's tools are listed under it"
+  grep -q "^## Pack: $pack\$" docs/TOOLS.md && ok "docs/TOOLS.md has a section for the $pack pack" || bad "docs/TOOLS.md has no section for $pack"
+done
+is "$(jq -r '[.tools[] | select(.pack == null)] | map(.name) | join(" ")' "$WORK/tools.json")" "$(find bin -maxdepth 1 -type f -perm -u+x ! -name '.*' | sed 's|^bin/||' | sort | tr '\n' ' ' | sed 's/ $//')" "a core tool has no pack"
 none="$(jq -r '[.tools[] | select(.purpose == null) | .name] | join(" ")' "$WORK/tools.json")"
 is "$none" "" "no tool lacks a purpose line (first line of its docstring or header comment)"
 # claude-computer tools sees an instance's tools too, and marks them
@@ -125,7 +133,7 @@ has_packages "$WORK/pk" && ok "a header with dependencies is told from" || bad "
 has_packages "$WORK/nopk" && bad "has_packages took an empty list for packages" || ok "an empty dependency list"
 
 banner "(4) every tool answers --help"
-for f in bin/*; do
+for f in bin/* packs/*/bin/*; do
   [ -f "$f" ] && [ -x "$f" ] || continue
   n="$(basename "$f")"
   reason="$(printf '%s\n' "$NO_HELP" | sed -n "s/^$n: //p")"
@@ -140,7 +148,7 @@ for f in bin/*; do
   esac
 done
 printf '%s\n' "$NO_HELP" | sed -n 's/^\([^:]*\): .*/\1/p' | while IFS= read -r n; do
-  [ -x "bin/$n" ] || { echo "    FAIL NO_HELP names $n, which is not a tool in bin/" >&2; exit 1; }
+  [ -x "bin/$n" ] || ls packs/*/bin/"$n" > /dev/null 2>&1 || { echo "    FAIL NO_HELP names $n, which is not a tool in bin/ or a pack's bin/" >&2; exit 1; }
 done || FAIL=$((FAIL + 1))
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"

@@ -12,6 +12,12 @@
       "source": "./claude",
       "description": "Claude's side of claude-computer: the working rules, slash commands and the session hooks.",
       "category": "productivity"
+    },
+    {
+      "name": "operator-research",
+      "source": "./packs/research/plugin",
+      "description": "Claude's side of the research pack: which search or reading tool to use for which job.",
+      "category": "productivity"
     }
   ]
 }

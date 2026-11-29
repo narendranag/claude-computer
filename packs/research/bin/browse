@@ -6,7 +6,7 @@
 """browse — load a page in headless Chromium (Playwright) and return it as markdown, a screenshot or a PDF.
 
 For pages that need a real browser: JavaScript-rendered content, teaser-only feeds, logged-in sites.
-Static pages are cheaper through `firecrawl` or `jina`.
+Static pages are cheaper through `firecrawl`.
 
 Usage:
   browse <url>                          main content as markdown (default, same as --md)
