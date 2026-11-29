@@ -11,7 +11,7 @@
 # pass means something · (4) every tool answers --help with exit 0 and some output, in a throwaway HOME with
 # no secrets and no inherited credentials; a tool with no packages of its own runs behind a proxy that
 # refuses every connection, so one that reached for the network in --help would fail. A tool with packages
-# needs the package index to start under uv, so it has no proxy and a longer limit.
+# is not run (uv would download them first): its docstring, which is its --help, must have a Usage line.
 #
 # A tool, a pack's too, that truly cannot answer --help goes in NO_HELP below, with the reason; the test fails if an
 # entry no longer names a tool, so the list cannot rot.
@@ -43,7 +43,6 @@ banner() { printf '\n%s\n' "== $1"; }
 NO_HELP=""
 
 LIMIT_PLAIN=10   # seconds for a tool with no packages
-LIMIT_PACKAGES=180 # seconds for one that starts by resolving packages
 
 # uv keeps its cache and its Pythons under HOME; the throwaway HOME below would make it fetch them again.
 UV_CACHE="$(uv cache dir 2> /dev/null || true)"
@@ -138,12 +137,22 @@ for f in bin/* packs/*/bin/*; do
   n="$(basename "$f")"
   reason="$(printf '%s\n' "$NO_HELP" | sed -n "s/^$n: //p")"
   if [ -n "$reason" ]; then ok "$n: not run: $reason"; continue; fi
-  if has_packages "$f"; then limit=$LIMIT_PACKAGES proxy=no; else limit=$LIMIT_PLAIN proxy=yes; fi
-  help_status "$REPO/$f" "$limit" "$proxy"
+  if has_packages "$f"; then
+    # A tool with packages would make uv download and build them just to print --help (Playwright is 46 MB, and
+    # that download made main red once). Its docstring is its --help, so check that it has a Usage line without
+    # running it; the pack's own tests run the tool.
+    if python3 -c 'import ast,sys; d=ast.get_docstring(ast.parse(open(sys.argv[1]).read())) or ""; sys.exit(0 if "Usage" in d else 1)' "$f"; then
+      ok "$n --help (docstring has Usage; not run: it has packages)"
+    else
+      bad "$n: a tool with packages needs a module docstring with a Usage line (it is its --help)"
+    fi
+    continue
+  fi
+  help_status "$REPO/$f" "$LIMIT_PLAIN" yes
   rc=$?
   case "$rc" in
     0) ok "$n --help" ;;
-    124) bad "$n --help took more than ${limit}s" ;;
+    124) bad "$n --help took more than ${LIMIT_PLAIN}s" ;;
     *) bad "$n --help exited $rc: $(head -n 3 "$WORK/help.out" | tr '\n' '|')" ;;
   esac
 done
