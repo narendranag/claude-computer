@@ -17,7 +17,7 @@
 - [ ] 1.0, step 2 — carry in the two ready branches: `upstream/guard-tempfail` (public-repo guard, exit code 75) and `upstream/fixed-design` (one dashboard design, a neutral `DESIGN.md` with a contrast test). #1.0 #method
 - [ ] 1.0, step 3 — building: `new-tool` and the tool contract (one-file `uv run --script` + argparse, replacing Typer + Rich), the CLAUDE.md tool list tested against the tools, CI runs only what a commit affects, `notify` with a macOS default; "not checked" is never a pass. #1.0 #build
 - [ ] 1.0, step 4 — packs: `packs/<name>/` with `PACK.toml` (what it needs: accounts, secrets, packages, jobs), `pack list|add|remove|doctor`; first google, vault, research, storage, fleet; then sessions and app-native. #1.0 #packs
-- [ ] 1.0, step 4 — `app-cloudflare` pack, not before the soak ends 📅 2026-12-18: web/ssr/site on Workers + D1, deploy only on green CI for that commit, a health route that names what is missing, errors to any Sentry-compatible DSN; replaces the Next.js + OpenNext scaffold. #1.0 #packs
+- [ ] 1.0, step 4 — `app-cloudflare` pack (no soak wait; owner, 2026-11-29): web/ssr/site on Workers + D1, deploy only on green CI for that commit, a health route that names what is missing, errors to any Sentry-compatible DSN; replaces the Next.js + OpenNext scaffold. #1.0 #packs
 - [ ] 1.0, step 5 — words: README and site around the first hour and the daily loop; one short page per principle; 1.0 released, site synced. #1.0 #docs
 - [ ] Drop from the product: `jina`, `library-push`, `feeds-sync`, `project-import`, `new-client` (later, a people pack), the dashboard designer. #1.0
 
