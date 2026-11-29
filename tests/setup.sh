@@ -27,7 +27,7 @@
 # shellcheck disable=SC2015
 set -uo pipefail
 
-cd "$(dirname "$0")/.." || exit 1
+cd -P "$(dirname "$0")/.." || exit 1
 ROOT="$PWD"
 for t in uv jq git tar age-keygen sops; do command -v "$t" > /dev/null || { echo "tests/setup.sh: needs $t" >&2; exit 3; }; done
 
