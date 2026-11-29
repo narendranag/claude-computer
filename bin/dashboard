@@ -23,7 +23,8 @@ Usage:
   style        show the saved style, or save one (first run: ask the user; --brand points at a
                brand's guidance — CSS, tokens or prose — read when a layout is designed)
   init         start a dashboard for a new task: save its facts, design its layout, render it.
-               An existing dashboard is refused; --replace moves it to .dashboard/archive/<time>/
+               An existing dashboard is refused; --replace moves it to .dashboard/archive/<time>/ and
+               carries its unanswered questions to the new page
   task         add or change a task. STATUS: pending | in_progress | done | blocked | cancelled
   question     a question waiting for the user, with the proposed default. --applied: the default
                was applied (safe, reversible, within authority); --hold: it waits for an answer;
@@ -623,11 +624,14 @@ def change(board: Board, fn) -> int:
 
 def cmd_init(a, board: Board) -> int:
     style = need_style()
+    carried: list = []
     if board.exists():
+        old = board.load()
         if not a.replace:
-            old = board.load()
             die(cc.EX_USAGE, f"a dashboard for {old['title']!r} is already here; `--replace` starts a new task "
                              "and moves the old one to .dashboard/archive/")
+        # `questions` and anything else that reads only the live page would lose an unanswered question to the archive
+        carried = [q for q in old.get("questions") or [] if not q.get("answer")]
         (board.dir / "archive").mkdir(exist_ok=True)
         dest = Path(tempfile.mkdtemp(prefix=now().strftime("%Y%m%d-%H%M%S-"), dir=board.dir / "archive"))
         for f in (board.state_file, board.layout_file, board.page):
@@ -636,6 +640,9 @@ def cmd_init(a, board: Board) -> int:
         print(f"moved the previous dashboard to {dest}")
     stamp = now().isoformat()
     state = new_state(a.title, a.goal, stamp)
+    if carried:
+        state["questions"] = carried
+        print(f"carried {len(carried)} open question(s) over: {', '.join(q['id'] for q in carried)}")
     for spec in a.task or []:
         tid, _, title = spec.partition("=")
         if not title:

@@ -16,7 +16,7 @@
 # page · (8) the validator's rules one by one · (9) the real designer runs with no tools, no settings,
 # no MCP, from an empty folder outside the project · (10) writes stay in .dashboard/ and the style
 # file · (11) a snapshot is labelled and does not reload · (12) init refuses to overwrite; --replace
-# archives · (13) links are http(s) or files only
+# archives, carrying unanswered questions over · (13) links are http(s) or files only
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -320,6 +320,18 @@ dash init "Second task" --replace
 check_exit 0 $?
 if ls "$PROJ/.dashboard/archive/"*/state.json > /dev/null 2>&1; then ok "old state archived"; else bad "no archived state"; fi
 contains "$PROJ/.dashboard/index.html" "Second task"
+
+case_new "--replace carries unanswered questions over, not answered ones"
+style
+dash init "First task"
+dash question qopen "Still open?" --default "Yes"
+dash question qdone "Handled?" --default "Yes"
+dash question qdone --answer "yes"
+dash init "Second task" --replace
+check_exit 0 $?
+contains "$OUT" "carried 1 open question"
+ids="$(jq -r '[.questions[].id] | join(",")' "$PROJ/.dashboard/state.json")"
+if [ "$ids" = "qopen" ]; then ok "open question on the new page, answered one archived"; else bad "carried: $ids"; fi
 
 case_new "links: http(s) or files only"
 style
