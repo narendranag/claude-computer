@@ -48,7 +48,7 @@ You are the operator for this user's machines. This repo is the shared brain for
 | `dotfiles/`                                   | shell, prompt, terminal, git — linked by `/setup`                                                         |
 | `macos-defaults.sh`                           | `defaults write` for a new Mac                                                                            |
 | `templates/`                                  | scaffolds for new apps and for the other brains (vault, archive, camera, resources)                       |
-| `.githooks/`                                  | the gitleaks pre-commit scan; enabled with `git config core.hooksPath .githooks`                          |
+| `.githooks/`                                  | the gitleaks pre-commit scan and the pre-push CI gate; enabled with `git config core.hooksPath .githooks` |
 | `docs/FIRST-PROMPT.md`                        | the prompt a new user pastes                                                                              |
 | `docs/DEV-GUIDELINES.md`                      | how every project is built                                                                                |
 | `docs/SECRETS.md`                             | every secret the scripts expect, how to get each value, and the age keys                                  |

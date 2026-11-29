@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Added
+
+- **`.githooks/pre-push` runs CI's checks on what you push.** For the commits not yet on the remote it checks out the pushed tip into a temporary worktree and runs shellcheck and `bash -n` on changed shell scripts, ruff on changed Python, `jq` on `claude-global/settings.json`, and the `tests/<name>.sh` (and `tests/<name>-dry-run.sh`) of each changed `bin/<name>`, `install.sh`, `setup-tools.sh`, hook or test; a change under `lib/` runs every test. A failure refuses the push; docs-only pushes run nothing; `git push --no-verify` bypasses it. It is on wherever `core.hooksPath` is `.githooks`, which the installer and `/setup` already set. `tests/pre-push.sh` covers it, with its own CI step.
+
 ### Fixed
 
 - **`secrets exec -- cmd --help` runs `cmd --help`**: `cc_wants_help` stops at `--`, so a wrapped command's own `--help` no longer prints the wrapper's help.
