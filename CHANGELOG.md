@@ -67,6 +67,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 - **The scaffolds' notes no longer name a particular setup.** `CLAUDE.md`, `.envrc`, `analytics.yaml` and `wrangler.jsonc` in `templates/` point at `$CC_HOME` and the product's `docs/DEV-GUIDELINES.md` instead of one machine's folders, and drop the PostHog and error-tracker lines for a short "none yet; keep any key in the secrets store".
 - 1.0 is a clean break: there is no migration from the `claude-global/` layout beyond running `/setup` again.
 
+### Removed
+
+- **Five tools, two commands and a scaffold leave the product:** `jina` (use `firecrawl` or `tavily`), `library-push`, `feeds-sync`, `project-import` and `new-client`; the `/new-client` and `/upstream` commands; and `templates/client/`, the scaffold only `new-client` used, with `templates/vault/sources/feeds/feeds.txt`, which only `feeds-sync` read. Their tests, fixtures, CI steps, `schedule` jobs (`feeds-sync`, `library-push`), allow rules in `settings/base.json` and the `jina` secret example go with them. `vault-nightly` no longer takes snapshots of repos: it writes a project hub only when `sources/repos/<repo>.md` already exists. If you use any of them, copy it into your instance's `bin/` first; an instance's own tools come first on the PATH.
+
 ## [0.9.0] — 2026-11-29
 
 ### Migrating from 0.8

@@ -102,7 +102,7 @@ The home directory gets a handful of top-level folders that sit beside the macOS
 
 **Top-level folders are containers, not repos** (except `claude-computer` and `vault`). Repos live one level down; a folder there with no `CLAUDE.md` may group the repos of one thing — a product with a site and an API.
 
-**A client folder is a repo of its own**, so the client's documents in `brief/` are versioned and backed up like code, and never live on one machine only. Code built for that client is a separate repo inside the client's folder, which the client repo ignores. `new-client <name>` makes one; `new-app <type> <name> --dir ~/clients/<client>` adds the code.
+**A client folder is a repo of its own**, so the client's documents in `brief/` are versioned and backed up like code, and never live on one machine only. Code built for that client is a separate repo inside the client's folder, which the client repo ignores. `new-app <type> <name> --dir ~/clients/<client>` adds the code.
 
 **The brain-per-folder rule.** Any folder that needs automation gets its own `CLAUDE.md` — a _brain_ — and a `TASKS.md`. You start Claude in the folder where the work is; that brain says what to do _here_, and points to `~/claude-computer/docs/` for what the system looks like. `archive/` has a brain whose two jobs are archive and retrieve. `library/camera` has one that ingests cards and finds photos by metadata. `resources/` has one that OCRs scans and tracks passport expiry dates. Folders that just hold files have no brain.
 
@@ -270,7 +270,6 @@ vault/
 
 `transcripts-sync` reads the database read-only past a per-machine cursor, and stamps every note with the recording's id, so a lost cursor can't duplicate anything and a transcript you've already processed is never overwritten. `/transcripts` then does the thinking: a meeting note in `memory/meetings/`, matched to its calendar event, with its people and orgs linked, its decisions and commitments as notes of their own, **every action item routed to the brain that owns it** under `## Next` with a link back, and the raw transcript filed in `sources/transcripts/`. Action items nobody owns go to `## Unassigned` — which sits at the top of the task map, must be emptied by every weekly review, and while it holds more than ten pings Telegram once a day.
 
-**The reading pipeline.** `bin/feeds-sync` runs every morning: RSS through `feedparser`, full text through Firecrawl for sites that only publish teasers, falling back to `browse` for pages that need a real browser, and newsletters pulled from Gmail — which is also the clean route for paywalled outlets, whose RSS carries only headlines. It writes one digest per day into `sources/feeds/`, and the daily note links to it. Clipping from the browser uses **Obsidian Web Clipper** pointed at `inbox/`. `/inbox` then files everything.
 
 ## Workflows
 
@@ -290,16 +289,13 @@ vault/
 | Meeting transcripts      | on recording        | `transcripts-sync` (watches the MacParakeet database) → `/transcripts` |
 | Process inbox            | daily               | `/inbox` (transcripts first, then `quick.md`, then the rest)           |
 | Daily note               | 06:30 + on demand   | scheduled draft + `/today`, with commitments due and people met        |
-| Reading digest           | 06:00               | `feeds-sync`                                                           |
 | Fleet drift              | daily               | `map-check` → `tg-send` on drift                                       |
 | Weekly review            | weekly              | `/review` — empties `## Unassigned` first, then overdue commitments    |
 | Site goes live           | per domain          | `https-check <domain>` (`--fix` on Cloudflare); `/graduate`, `/review` |
 | Archive / retrieve       | ad hoc              | `/archive`, `/retrieve` → `archive-push`, `archive-pull`               |
 | Camera card              | when a card goes in | `camera-ingest`                                                        |
-| Books / comics cold copy | weekly              | `library-push`                                                         |
 | Family documents         | hourly              | `resources-sync`                                                       |
 | Graduate a project       | ad hoc              | `/graduate`                                                            |
-| Upstream a lesson        | occasional          | `/upstream` → PR against this template                                 |
 | Rotate a secret          | ad hoc              | `/rotate`                                                              |
 
 **Build them in this order.** Plumbing first — secrets, notifications, the hooks, `tasks-sync`, `map-check` — because everything else assumes keys, sync and a trustworthy map. Then the daily loop, because you touch it every day. Then the per-trigger jobs, when their trigger first happens. `/setup` gets validated properly only when you build machine two.

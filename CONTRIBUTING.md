@@ -63,10 +63,6 @@ CI (`.github/workflows/ci.yml`) does exactly this on every push. The `pre-push` 
 4. `./tests/first-hour.sh`, on a Mac: the whole first hour in a throwaway `$HOME`, with the real `claude`, `age` and `sops`, a new `zsh -ic` for every command after the install, an update to a second release and a rollback. It is the `first-hour` job in CI, on a macOS runner; it stops unless `$HOME` is the throwaway one and `gh` is signed out in it. `CC_FIRST_HOUR_STUB_CLAUDE=1` swaps a stub for Claude Code if you have none.
 5. A spare Mac or a fresh user account if you have one. Say in the PR which of these you actually did — "ran the test and read a sample run" is a fine and honest answer.
 
-## How `/upstream` works
-
-Instances of this template are private and full of one person's machines, so nothing is ever pushed from an instance to here. `/upstream` clones the template fresh into a temp directory, re-implements the lesson generically in that clone, runs `gitleaks` and a grep for anything personal, and opens a PR from there. If you are working from your own instance, use it — it exists so a good idea can travel without a machine map following it.
-
 ## What's wanted
 
 - **Other cameras.** `bin/camera-ingest` now reads `CC_CAMERA_EXTS`, but the date and frame-number parsing has only met a handful of bodies. Sidecars, dual-card setups and cameras that name files differently are all open.

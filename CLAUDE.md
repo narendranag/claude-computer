@@ -61,5 +61,5 @@ You are the operator for this user's machines. This repo is the shared brain for
 | `docs/TEMPLATE-DECISIONS.md`                  | why the template is built this way; supersede it in `docs/DECISIONS.md`                                   |
 | `machines/` (in `CC_HOME`)                    | one file per machine, in your instance, not the product                                                   |
 | `CHANGELOG.md`                                | what changed between template versions                                                                    |
-| `UPSTREAM`                                    | the template's URL, used by `/setup` and `/upstream` to set the fetch-only remote                         |
+| `UPSTREAM`                                    | the template's URL, used by `/setup` to set the fetch-only remote                         |
 | `.template-version`                           | the template release this instance is on; `bin/template-pull` reads and updates it                        |

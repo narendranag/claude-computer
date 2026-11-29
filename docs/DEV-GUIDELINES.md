@@ -127,7 +127,7 @@ Every project documents itself the same way, so a person and an agent can both f
 - **`docs-build` generates the rest**, and the generated files are committed so a reader needs no tools: `llms.txt` and `data/manifest.json` and `data/glossary.json` for agents, and `index.html` for people — every document in one offline page with search, contents, dark mode and print styles. It validates as it builds: front matter, `depends_on`/`related`, every link and `#anchor`, stale includes. `docs-build --check` is part of `just lint`.
 - **Project-specific checks and data** go in `docs/docs_ext.py` (`SITE`, `validate(ctx)`, `data(ctx)`; see `docs-build --help`) — for example, validating example config files against each other, or extracting a catalogue table into JSON.
 - **Client repos** carry a vendored copy (`docs-build --vendor docs` writes `docs/build.py`), because the people who build them don't have `~/claude-computer`.
-- **Start one** with `docs-build --init docs --title "<project>"`; `new-app` and `new-client` do it for you.
+- **Start one** with `docs-build --init docs --title "<project>"`; `new-app` does it for you.
 
 A file another tool reads by path keeps its name and format — no number, no front matter — and is linked from the index as it is.
 

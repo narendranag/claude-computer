@@ -15,8 +15,8 @@ it passes the gate. Order:
   2. vault-lint on the vault as it is; failing already → stop (the gate could never pass).
   3. A git worktree of the vault on branch nightly/<stamp> under ~/.cache/claude-computer/vault-nightly/.
      Claude works there, never in ~/vault, so Obsidian Git can't commit half a run and a failed run leaves
-     ~/vault and its inbox exactly as they were. .nightly/run.md tells it the files and the brains; each
-     hub's repo gets a fresh snapshot (project-import, committed in the worktree) before Claude starts.
+     ~/vault and its inbox exactly as they were. .nightly/run.md tells it the files and the brains; a hub
+     is listed only when its repo's snapshot is already in sources/repos/.
   4. claude -p '/inbox nightly' in the worktree: --permission-mode dontAsk with a short --allowedTools list
      (read/edit, git mv/add/commit, vault-lint, gcal at/day/search), so anything else is refused, not asked.
      Tasks for other brains go to .nightly/tasks.jsonl, never straight into their TASKS.md.
@@ -561,17 +561,9 @@ def main() -> int:
         log(f"worktree add failed: {r.stderr.strip()}")
         return 1
     (wt / ".nightly").mkdir()
-    snapped = []
-    for h in hubs:
-        r = run([str(BIN / "project-import"), h["repo"], "--vault", str(wt)])
-        if r.returncode == 0:
-            snapped.append(h)
-        else:
-            log(f"project-import {h['repo']} failed: {(r.stderr or r.stdout).strip()[:200]}")
-    hubs = snapped
-    if hubs and git(wt, "status", "--porcelain", "--", "sources/repos").stdout.strip():
-        git(wt, "add", "--", "sources/repos")
-        git(wt, "commit", "-q", "-m", f"projects: snapshots of {len(hubs)} repo(s) for tonight's hubs")
+    # A hub is written only from a snapshot of its repo already in sources/repos/ (the product no longer
+    # makes them), so a hub without one waits.
+    hubs = [h for h in hubs if (wt / "sources" / "repos" / f"{h['repo'].split('/')[1]}.md").is_file()]
     (wt / ".nightly" / "run.md").write_text(run_md(today, ts, cs, left, bs, hubs), encoding="utf-8")
     (wt / ".nightly" / "tasks.jsonl").write_text("", encoding="utf-8")
     exclude = Path(git(vault, "rev-parse", "--git-common-dir").stdout.strip())

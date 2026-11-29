@@ -187,8 +187,8 @@ fi
 
 
 # --- Client repos must be private --------------------------------------------
-# A client folder is a repo holding the client's own documents (brief/). `new-client` creates it
-# private; a hand-made remote or a flipped setting is what this catches.
+# A client folder is a repo holding the client's own documents (brief/). It should be private; a
+# hand-made remote or a flipped setting is what this catches.
 clients="${CC_CLIENTS:-$HOME/clients}"
 found=0; public=""; unknown=""
 for d in "$clients"/*/; do

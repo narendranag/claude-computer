@@ -125,7 +125,7 @@ FOLDERS = {
     "project": re.compile(r"^memory/projects/[^/]+$"),
     "source": re.compile(r"^sources/"),
     "transcript": re.compile(r"^(inbox|sources)/transcripts/[^/]+$"),
-    # maps/, plus a generated `_name.md` inside memory/ (project-import's memory/projects/_catalogue.md)
+    # maps/, plus a generated `_name.md` inside memory/ (a catalogue such as memory/projects/_catalogue.md)
     "map": re.compile(r"^(maps/|memory/[^/]+/_[^/]+$)"),
 }
 FOLDER_HINT = {

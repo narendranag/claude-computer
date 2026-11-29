@@ -130,16 +130,6 @@ jobs:
       - name: vault-setup matrix
         run: ./tests/vault-setup.sh
 
-      # library-push pushes ~/library/books and ~/library/comics one-way to R2; rclone and
-      # bw are stubs, so this never reaches Bitwarden or the network.
-      - name: library-push matrix
-        run: ./tests/library-push.sh
-
-      # new-client turns a client folder into a private repo; git is real, gh and gitleaks are
-      # stubs, so nothing reaches GitHub.
-      - name: new-client matrix
-        run: ./tests/new-client.sh
-
       # bin/secrets end to end: two machines, admit, revoke, import-env, exec, the paper key
       # through a pty — real sops and age, throwaway keys, a hermetic HOME.
       - name: secrets matrix
@@ -214,13 +204,11 @@ jobs:
       - name: capture matrix
         run: ./tests/capture.sh
 
-      # The vault's tools, offline: vault-lint's schema checks against fixtures; project-import from
-      # recorded GitHub responses; tasks-sync's hubs; vault-nightly end to end with a stand-in claude;
+      # The vault's tools, offline: vault-lint's schema checks against fixtures; tasks-sync's hubs;
+      # vault-nightly end to end with a stand-in claude;
       # commitments' owner and confirmations.
       - name: vault-lint matrix
         run: ./tests/vault-lint.sh
-      - name: project-import matrix
-        run: ./tests/project-import.sh
       - name: tasks-sync matrix
         run: ./tests/tasks-sync.sh
       - name: vault-nightly matrix
