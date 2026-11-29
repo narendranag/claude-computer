@@ -40,8 +40,9 @@ You are the operator for this user's machines. This repo is the shared brain for
 | `lib/contracts.py`, `docs/CONTRACTS.md`       | readers and writers for the six files the console reads, and what each one is                             |
 | `bin/brains`, `bin/tasks`, `bin/notify`       | the registry, the task list across brains, and the notify log: each reads or writes one of the six        |
 | `bin/questions`                               | the questions your sessions ask: you answer, accept, park or drop them, and the session reads its inbox   |
+| `bin/bye-check`                               | is this brain safe to close: nothing unsaved or unpushed, and a Resume line; `/bye` runs it               |
 | `lib/cc.py`, `lib/google_auth.py`             | the same for the `uv run --script` scripts; Google OAuth                                                  |
-| `claude/`                                     | the plugin Claude Code installs — `RULES.md`, hooks, slash commands, skills                               |
+| `claude/`                                     | the plugin Claude Code installs — `RULES.md`, hooks, slash commands, skills, three agents                 |
 | `settings/base.json`                          | the product's settings; `settings-build` adds your overlay and writes `~/.claude/settings.json`           |
 | `.claude-plugin/marketplace.json`             | the marketplace that lists the plugin in `claude/`                                                        |
 | `Brewfile`, `Brewfile.dev`, `Brewfile.server` | packages, layered by role                                                                                 |

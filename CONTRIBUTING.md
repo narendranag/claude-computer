@@ -22,7 +22,8 @@ bash -n <each of those>
 ./tests/vault-setup.sh              # vault-setup through eight, on stubbed curl and gh
 ./tests/secrets.sh                  # bin/secrets on real sops and age, throwaway keys (brew install sops age)
 ./tests/settings-build.sh           # bin/settings-build: base + overlay into ~/.claude/settings.json, in a temp HOME
-./tests/plugin-layout.sh            # claude/ as a plugin: one version, hooks.json, RULES.md under its size cap
+./tests/plugin-layout.sh            # claude/ as a plugin: one version, hooks.json, RULES.md under its size cap, the agents, compact-restore
+./tests/bye-check.sh                # bin/bye-check on throwaway repos: clean, dirty, unpushed, stash, no upstream, nested, the Resume line
 ./tests/pre-push.sh                 # the pre-push hook, on a throwaway repo with stubbed shellcheck and uvx
 ./tests/ci-changes.sh               # lib/ci: which commits need the code jobs, and the deploy gate, on stubbed gh
 ./tests/google-account.sh           # lib/google_auth.py's --account and ACCOUNT_SCOPES, on fake Google libraries

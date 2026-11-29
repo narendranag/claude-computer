@@ -9,7 +9,9 @@
 # settings base · (4) RULES.md stays under 9,500 characters (Claude Code cuts a hook's context at
 # 10,000), has no placeholders, and the SessionStart hook returns exactly it as additionalContext ·
 # (5) the working-rules skill points at RULES.md instead of copying it · (6) nothing tracked still names
-# claude-global, outside the changelog
+# claude-global, outside the changelog · (7) the agents: front matter, a model alias, a DECISION NEEDED
+# block, the scout read-only, and RULES.md names each · (8) the compact-restore hook: wired on
+# SessionStart with the matcher `compact`, silent without a TASKS.md, capped at 60 lines and 4,000 bytes
 #
 # Exit codes: 0 every check passed · 1 a check failed
 #
@@ -48,7 +50,7 @@ plugin_n="$(jq -r .name claude/.claude-plugin/plugin.json)"
 is "marketplace lists one plugin" "$(jq -r '.plugins | length' .claude-plugin/marketplace.json)" "1"
 is "marketplace plugin name = plugin.json name" "$(jq -r '.plugins[0].name' .claude-plugin/marketplace.json)" "$plugin_n"
 is "marketplace plugin source" "$(jq -r '.plugins[0].source' .claude-plugin/marketplace.json)" "./claude"
-for d in commands hooks skills; do
+for d in agents commands hooks skills; do
   if [ -d "claude/$d" ]; then ok "claude/$d exists"; else bad "claude/$d is missing"; fi
 done
 
@@ -97,6 +99,71 @@ if [ -f claude/skills/voice-transcripts/SKILL.md ]; then ok "the voice-transcrip
 banner "(6) no claude-global left"
 left="$(git grep -l 'claude-global' -- . ':(exclude)CHANGELOG.md' ':(exclude)tests/plugin-layout.sh' 2> /dev/null || true)"
 if [ -z "$left" ]; then ok "no tracked file names claude-global"; else bad "claude-global still named in: $(printf '%s' "$left" | paste -sd ' ' -)"; fi
+
+banner "(7) the agents"
+# Claude Code finds claude/agents/ by itself, so plugin.json lists none.
+is "plugin.json lists no agents" "$(jq 'has("agents")' claude/.claude-plugin/plugin.json)" "false"
+for a in implementer mechanic scout; do
+  f="claude/agents/$a.md"
+  if [ ! -f "$f" ]; then bad "$f is missing"; continue; fi
+  fm="$(awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit } NR > 1 { print }' "$f")"
+  if [ -n "$fm" ]; then ok "$a has front matter"; else bad "$a has no front matter"; continue; fi
+  is "$a: name" "$(printf '%s\n' "$fm" | sed -n 's/^name: //p')" "$a"
+  if printf '%s\n' "$fm" | grep -q '^description: .'; then ok "$a has a description"; else bad "$a has no description"; fi
+  model="$(printf '%s\n' "$fm" | sed -n 's/^model: //p')"
+  case "$model" in
+    sonnet | haiku | opus | inherit) ok "$a: model $model is an alias" ;;
+    *) bad "$a: model '$model' is not an alias (sonnet, haiku, opus or inherit)" ;;
+  esac
+  for field in 'DECISION NEEDED' 'Question:' 'Context:' 'Options:' 'Recommendation:' 'Done so far:'; do
+    if grep -qF "$field" "$f"; then ok "$a has $field"; else bad "$a lacks $field"; fi
+  done
+  if grep -qi 'undo' "$f"; then ok "$a's report says how to undo"; else bad "$a's report does not say how to undo"; fi
+  if grep -qF "\`$a\`" claude/RULES.md; then ok "RULES.md names $a"; else bad "RULES.md does not name $a"; fi
+done
+is "implementer's model" "$(sed -n 's/^model: //p' claude/agents/implementer.md)" "sonnet"
+is "mechanic's model" "$(sed -n 's/^model: //p' claude/agents/mechanic.md)" "haiku"
+is "scout's model" "$(sed -n 's/^model: //p' claude/agents/scout.md)" "haiku"
+tools="$(sed -n 's/^tools: //p' claude/agents/scout.md)"
+if [ -n "$tools" ]; then ok "scout lists its tools: $tools"; else bad "scout lists no tools, so it has them all"; fi
+case ",$(printf '%s' "$tools" | tr -d ' ')," in
+  *,Edit,* | *,Write,* | *,NotebookEdit,*) bad "scout has a tool that edits: $tools" ;;
+  *) ok "scout has no tool that edits" ;;
+esac
+
+banner "(8) the compact-restore hook"
+is "wired on SessionStart with the matcher compact" \
+  "$(jq -r '.hooks.SessionStart[] | select(any(.hooks[]; .command | endswith("/hooks/compact-restore.sh"))) | .matcher' claude/hooks/hooks.json)" \
+  "compact"
+cr="$PWD/claude/hooks/compact-restore.sh"
+crwork="$(mktemp -d "${TMPDIR:-/tmp}/cc-compact-test.XXXXXX")"
+trap 'rm -rf "$crwork" "$CC_HOME"' EXIT
+mkdir -p "$crwork/empty" "$crwork/brain"
+git -C "$crwork/brain" init -q
+out="$(printf '{"cwd":"%s"}' "$crwork/empty" | "$cr"; echo "rc=$?")"
+is "no TASKS.md: silent, exit 0" "$out" "rc=0"
+printf '## Now\n\n- [ ] **Resume here:** edit lib/x.py, then run the tests\n- [ ] write the notes\n\n## Next\n\n- [ ] not shown\n' > "$crwork/brain/TASKS.md"
+out="$(printf '{"cwd":"%s"}' "$crwork/brain" | "$cr")"
+case "$out" in *"Resume here: edit lib/x.py, then run the tests"*) ok "prints the Resume line" ;; *) bad "no Resume line in: $out" ;; esac
+case "$out" in *"- [ ] write the notes"*) ok "prints ## Now" ;; *) bad "no Now in: $out" ;; esac
+case "$out" in *"not shown"*) bad "prints something outside ## Now" ;; *) ok "leaves the other sections out" ;; esac
+out="$(printf 'not json' | (cd "$crwork/brain" && "$cr"); echo "rc=$?")"
+case "$out" in *"rc=0") ok "bad input: exit 0, falls back to the current folder" ;; *) bad "bad input: $out" ;; esac
+{
+  printf '## Now\n\n- [ ] **Resume here:** %s\n' "$(printf 'r%.0s' $(seq 1 900))"
+  for i in $(seq 1 200); do printf -- '- [ ] task %s %s\n' "$i" "$(printf 'x%.0s' $(seq 1 250))"; done
+} > "$crwork/brain/TASKS.md"
+printf '{"cwd":"%s"}' "$crwork/brain" | "$cr" > "$crwork/big.txt"
+lines="$(wc -l < "$crwork/big.txt" | tr -d ' ')"
+bytes="$(wc -c < "$crwork/big.txt" | tr -d ' ')"
+if [ "$lines" -le 60 ] && [ "$lines" -gt 5 ]; then ok "a long TASKS.md: $lines lines (cap 60)"; else bad "a long TASKS.md: $lines lines (cap 60)"; fi
+if [ "$bytes" -le 4000 ] && [ "$bytes" -gt 500 ]; then ok "a long TASKS.md: $bytes bytes (cap 4,000)"; else bad "a long TASKS.md: $bytes bytes (cap 4,000)"; fi
+{
+  printf '## Now\n\n'
+  for i in $(seq 1 200); do printf -- '- [ ] t%s\n' "$i"; done
+} > "$crwork/brain/TASKS.md"
+lines="$(printf '{"cwd":"%s"}' "$crwork/brain" | "$cr" | wc -l | tr -d ' ')"
+if [ "$lines" -eq 60 ]; then ok "200 short tasks: cut at 60 lines"; else bad "200 short tasks: $lines lines, want 60"; fi
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
