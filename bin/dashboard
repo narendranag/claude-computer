@@ -366,6 +366,12 @@ def validate_css(css: str) -> list[str]:
     for a, b in re.findall(r"\.dash-(badge|text|note|time|default)\s*\+\s*[a-z]*\.dash-(badge|text|note|time|default)\b", low):
         if (a, b) not in ITEM_NEIGHBOURS:
             errors.append(f".dash-{a} + .dash-{b} never matches: in an item, .dash-{b} never directly follows .dash-{a}")
+    # An item part taken out of the flow lands on top of the item's text.
+    for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", bare):
+        part = re.search(r"\.dash-(badge|text|note|time|default|label)\b", sel.lower())
+        if part and re.search(r"(?<![a-z-])position\s*:\s*(absolute|fixed)", body.lower()):
+            errors.append(f"{sel.strip()}: position absolute or fixed takes .dash-{part.group(1)} out of the flow, "
+                          "so it overlaps the item's text; lay it out in its own grid cell or row")
     return errors
 
 

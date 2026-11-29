@@ -72,6 +72,7 @@ EOF
   sed 's#<h2>Tasks</h2>#<h2 onclick="x()">Tasks</h2>#' "$R/good" > "$R/onclick"
   sed 's#--fg: \#111; }#--fg: \#111; } .dash-badge + .dash-time { grid-row: 2; }#' "$R/good" > "$R/neighbour"
   sed 's#<h2>Tasks</h2>#<h2 style="color:red">Tasks</h2>#' "$R/good" > "$R/style-attr"
+  sed 's#--fg: \#111; }#--fg: \#111; } .dash-question .dash-badge { position: absolute; top: 0; }#' "$R/good" > "$R/overlap"
   sed 's#<div data-slot="blockers"></div>##' "$R/good" > "$R/missing-slot"
   sed 's#<div data-slot="tasks"></div>#<div data-slot="tasks">fake rows</div>#' "$R/good" > "$R/filled-slot"
   sed 's#<div data-slot="summary"></div>#<div data-slot="tasks"></div>#' "$R/good" > "$R/twice"
@@ -219,6 +220,8 @@ STUB_REPLY=url dash init "Rejected" --replace
 contains "$OUT" "CSS contains 'url('"
 STUB_REPLY=neighbour dash init "Rejected" --replace
 contains "$OUT" ".dash-badge + .dash-time never matches"
+STUB_REPLY=overlap dash init "Rejected" --replace
+contains "$OUT" "takes .dash-badge out of the flow"
 
 case_new "a failed redesign keeps the last good page"
 style
