@@ -1,5 +1,5 @@
 {
-  "description": "claude-computer: sync the fleet brain at session start, hand Claude the working rules, time long turns, tell the owner when Claude waits.",
+  "description": "claude-computer: sync the instance at session start, hand Claude the working rules, restore the brain's state after a compaction, time long turns, tell you when Claude waits.",
   "hooks": {
     "SessionStart": [
       {
@@ -17,6 +17,15 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/rules.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/compact-restore.sh"
           }
         ]
       }
