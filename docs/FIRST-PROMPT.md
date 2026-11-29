@@ -23,7 +23,7 @@ Start with this computer. This is a new machine, so run /setup:
 4. Install age and sops and run bin/secrets init (--first on the fleet's
    first machine, then walk me through the paper backup key). Confirm
    bin/secrets status.
-5. Link claude-global/ into ~/.claude so the hooks and commands are live.
+5. Build ~/.claude/settings.json and install the claude-computer plugin, so the rules, hooks and commands are live.
 6. Install the Brewfile layers for this role, link dotfiles, run
    macos-defaults.sh. Tell me before each step that needs a password or a
    macOS permission prompt.

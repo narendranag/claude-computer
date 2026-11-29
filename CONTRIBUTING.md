@@ -15,15 +15,16 @@ brew install gitleaks shellcheck jq sops age   # what the checks need
 Before opening a pull request, run what CI runs:
 
 ```bash
-shellcheck bin/* lib/*.sh *.sh tests/*.sh .githooks/* claude-global/hooks/*.sh
+shellcheck bin/* lib/*.sh *.sh tests/*.sh .githooks/* claude/hooks/*.sh
 bash -n <each of those>
 ./tests/install-dry-run.sh          # install.sh through thirty-seven simulated machines, on stubs
 ./tests/vault-setup.sh              # vault-setup through eight, on stubbed curl and gh
 ./tests/secrets.sh                  # bin/secrets on real sops and age, throwaway keys (brew install sops age)
 ./tests/settings-build.sh           # bin/settings-build: base + overlay into ~/.claude/settings.json, in a temp HOME
+./tests/plugin-layout.sh            # claude/ as a plugin: one version, hooks.json, RULES.md under its size cap
 ./tests/pre-push.sh                 # the pre-push hook, on a throwaway repo with stubbed shellcheck and uvx
 ./tests/google-account.sh           # lib/google_auth.py's --account and ACCOUNT_SCOPES, on fake Google libraries
-jq -e . claude-global/settings.json claude-global/settings.overlay.example.json
+jq -e . settings/base.json settings/overlay.example.json .claude-plugin/marketplace.json claude/.claude-plugin/plugin.json claude/hooks/hooks.json
 ruff check lib docs/diagrams
 ```
 
@@ -79,5 +80,5 @@ Security problems do not go in a pull request: see [`SECURITY.md`](SECURITY.md).
 For the maintainer. A release is one PR, then a tag:
 
 1. `CHANGELOG.md`: `## [Unreleased]` becomes `## [X.Y.Z] — YYYY-MM-DD` above a fresh empty `## [Unreleased]`, with a `### Migrating from <previous>` section for anything an instance must do by hand; update the compare links at the bottom.
-2. `.template-version` → `vX.Y.Z`, and `VERSION` in `install.sh` → `X.Y.Z`. `tests/template-pull.sh` fails until the three agree.
+2. `.template-version` → `vX.Y.Z`, `VERSION` in `install.sh` → `X.Y.Z`, and `version` in `claude/.claude-plugin/plugin.json` → `X.Y.Z` (Claude Code caches the plugin per version, so an update is only seen when it changes). `tests/template-pull.sh` and `tests/plugin-layout.sh` fail until they agree.
 3. After the merge: `git tag vX.Y.Z <merge commit> && git push origin vX.Y.Z`. Instances see it in `template-pull`.

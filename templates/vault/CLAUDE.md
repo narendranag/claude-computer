@@ -133,7 +133,7 @@ Work on the vault itself (its schema, jobs and tools) happens in a session start
 | --- | --- |
 | scripts | `~/claude-computer/bin/`: `vault-nightly`, `vault-lint`, `tasks-sync`, `project-import`, `commitments`, `capture`, `transcripts-sync`, `feeds-sync`, `gcal` (each answers `--help`) |
 | tests | `~/claude-computer/tests/<script>.sh`; CI runs them on every push |
-| slash commands | `~/claude-computer/claude-global/commands/` (`inbox`, `transcripts`, `today`, `review`, `archive`, `graduate`) |
+| slash commands | `~/claude-computer/claude/commands/` (`inbox`, `transcripts`, `today`, `review`, `archive`, `graduate`) |
 | this file's template | `~/claude-computer/templates/vault/CLAUDE.md`: keep the two identical |
 | scheduled jobs | on the vault's home machine (`~/claude-computer/docs/machines/<host>.md`, launchd jobs); logs in `~/Library/Logs/claude-computer/<job>.log` |
 | night-shift runs | `~/.cache/claude-computer/vault-nightly/<stamp>/` (Claude's JSON output; a failed run's worktree) |
