@@ -146,6 +146,10 @@ jobs:
       - name: rm-guard hook
         run: ./tests/rm-guard.sh
 
+      # .githooks/pre-push against a throwaway repo and bare remote; shellcheck and uvx are stubs.
+      - name: pre-push hook
+        run: ./tests/pre-push.sh
+
       # docs-build renders with pandoc (uv is set up above).
       - name: docs-build matrix
         run: sudo apt-get install -y -qq pandoc && ./tests/docs-build.sh

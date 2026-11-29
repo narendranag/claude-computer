@@ -9,7 +9,7 @@
 # Cases: (1) a new hub in memory/projects/ with type, status, repo and local, and the Tasks block ·
 # (2) an existing hub keeps its properties and text, and gets the block above ## Log; a second run
 # replaces it, not adds one · (2b) a hub whose start line an edit cut, with a second block, heals to one · (3) a brain with no remote gets no hub, and its tasks are still in the
-# map · (4) the map: Now everywhere, one line per brain linking its hub, no old projects/ folder ·
+# map, and a linked worktree under projects/alpha.wt/ is not a brain · (4) the map: Now everywhere, one line per brain linking its hub, no old projects/ folder ·
 # (4b) a hub whose checkout is gone has its block frozen and is listed under Hubs to close until its
 # status is set; a hub with no `local` is left alone · (5) the hubs pass vault-lint · (6) --json
 #
@@ -45,6 +45,11 @@ mkdir -p "$V/memory/projects" "$V/maps"
 brain "$H/projects/alpha" git@github.com:acme/alpha.git '## Now\n\n- [ ] Ship alpha\n\n## Next\n\n- [ ] Write docs\n'
 brain "$H/clients/beta" https://github.com/acme/client-beta.git '## Now\n\n## Next\n\n- [ ] Invoice beta\n'
 brain "$H/archive" - '## Now\n\n- [ ] Push the 2025 photos\n'
+# A linked worktree in a plain <repo>.wt/ folder is a branch of alpha, not a brain (its .git is a file).
+mkdir -p "$H/projects/alpha.wt/feature"
+printf '# feature\n' > "$H/projects/alpha.wt/feature/CLAUDE.md"
+printf '## Now\n\n- [ ] Worktree copy of alpha\n' > "$H/projects/alpha.wt/feature/TASKS.md"
+printf 'gitdir: %s/projects/alpha/.git/worktrees/feature\n' "$H" > "$H/projects/alpha.wt/feature/.git"
 cat > "$V/memory/projects/beta.md" << 'EOF'
 ---
 type: project
@@ -133,6 +138,7 @@ contains "$G" "## Log"
 echo "3. no remote, no hub"
 if [ -e "$V/memory/projects/archive.md" ]; then bad "archive got a hub"; else ok "archive has no hub"; fi
 contains "$V/maps/tasks.md" "Push the 2025 photos"
+lacks "$V/maps/tasks.md" "Worktree copy of alpha"
 
 echo "4. the map"
 M="$V/maps/tasks.md"

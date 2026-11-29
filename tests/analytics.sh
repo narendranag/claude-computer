@@ -6,7 +6,8 @@
 # Cases: (1) init writes a starter analytics.yaml and refuses to overwrite it · (2) setup and sync plan
 # the right GA and GTM objects, write nothing, and never publish · (3) the spec is validated: event
 # names, funnel steps, custom dimensions (parameter and GA-safe name), report metrics, missing project/domain · (4) snippet prints the
-# GTM tags and one dataLayer.push per event · (5) a missing analytics.yaml is a clear error
+# GTM tags and one dataLayer.push per event · (5) the GTM workspace in use is the stored one while it exists, else a listed or fresh one ·
+# (6) a missing analytics.yaml is a clear error
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -119,6 +120,12 @@ contains "$OUT" "googletagmanager.com/gtm.js"
 contains "$OUT" "GoogleTagManager gtmId="
 contains "$OUT" "window.dataLayer.push({ event: 'sign_up', method: … })"
 contains "$OUT" "window.dataLayer.push({ event: 'generate_lead' })"
+
+case_new "workspace choice: a stale or consumed workspace is replaced (stand-in GTM, no network)"
+uv run --quiet --with ruamel.yaml python3 -I "$PWD/tests/analytics_workspace.py" "$PWD" > "$OUT" 2>&1
+check_exit 0 $?
+contains "$OUT" "a fresh workspace is created"
+sed 's/^/  /' "$OUT"
 
 case_new "no analytics.yaml"
 run setup "$D"

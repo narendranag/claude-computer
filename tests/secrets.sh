@@ -266,6 +266,10 @@ on alpha "$S" exec --only TAVILY_API_KEY,STRIPE_SECRET_KEY,MY_CHAT=telegram.chat
 check_exit 0 "$rc"
 on alpha "$S" exec --all-env -- sh -c '[ "$RESEND_API_KEY" = fake-resend ] && [ "$SPACED_NAME" = fake-spaced ] && [ -z "${TAVILY_API_KEY:-}" ]'
 check_exit 0 "$rc"
+# --help after `--` is the command's, not secrets' own (cc_wants_help stops at --).
+on alpha "$S" exec --only TAVILY_API_KEY -- sh -c 'echo "inner $1"' _ --help
+check_exit 0 "$rc"
+contains "$OUT" "inner --help"
 on alpha "$S" exec --only EXA_API_KEY -- true
 check_exit 5 "$rc"
 contains "$OUT" "EXA_API_KEY (exa.api_key)"

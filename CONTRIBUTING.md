@@ -6,7 +6,7 @@ This repo is a template, not a library. Most people should fork it, change it an
 
 ```bash
 git clone <your fork> && cd <the clone>
-git config core.hooksPath .githooks   # gitleaks scans every commit; commits fail without it
+git config core.hooksPath .githooks   # gitleaks scans every commit; commits fail without it. Pushes run the CI checks for what changed
 brew install gitleaks shellcheck jq sops age   # what the checks need
 ```
 
@@ -21,12 +21,13 @@ bash -n <each of those>
 ./tests/vault-setup.sh              # vault-setup through eight, on stubbed curl and gh
 ./tests/secrets.sh                  # bin/secrets on real sops and age, throwaway keys (brew install sops age)
 ./tests/settings-build.sh           # bin/settings-build: base + overlay into ~/.claude/settings.json, in a temp HOME
+./tests/pre-push.sh                 # the pre-push hook, on a throwaway repo with stubbed shellcheck and uvx
 ./tests/google-account.sh           # lib/google_auth.py's --account and ACCOUNT_SCOPES, on fake Google libraries
 jq -e . claude-global/settings.json claude-global/settings.overlay.example.json
 ruff check lib docs/diagrams
 ```
 
-CI (`.github/workflows/ci.yml`) does exactly this on every push. Some `bin/` scripts are Python behind a `uv run --script` shebang rather than bash; the workflow sorts them out by shebang, so a new script needs no wiring.
+CI (`.github/workflows/ci.yml`) does exactly this on every push. The `pre-push` hook runs the slice of it that covers what you are pushing, so you find out before CI does: shellcheck and `bash -n` on the shell scripts you changed, ruff on the Python, and the `tests/<name>.sh` (or `tests/<name>-dry-run.sh`) of every `bin/<name>`, `install.sh`, `setup-tools.sh`, hook or test you touched; a change under `lib/` runs every test. It checks the commits being pushed in a temporary worktree, not your working tree, and a push that only changes docs runs nothing. `git push --no-verify` skips it when you mean to. Some `bin/` scripts are Python behind a `uv run --script` shebang rather than bash; the workflow sorts them out by shebang, so a new script needs no wiring.
 
 ## The rules the code follows
 
