@@ -455,7 +455,7 @@ git -C "$INST" checkout -q -- secrets/secrets.example.yaml 2>/dev/null || cp "$R
 unstage; rm "$INST/.template"
 
 case_new "stop hook commits secrets/ with docs/ only when every value is encrypted"
-SH="$REPO/claude-global/hooks/stop.sh"
+SH="$REPO/claude/hooks/stop.sh"
 stop() { on alpha env CC_HOME="$INST" "$SH" < /dev/null; }
 git -C "$INST" add -A >/dev/null 2>&1; on alpha git -C "$INST" commit -q -m "test: settle"
 printf '"fake-stop"' | SOPS_AGE_KEY_FILE="$KA" sops set --value-stdin "$STORE" '["jina"]["api_key"]'
@@ -474,10 +474,10 @@ lacks "$OUT" "plaintext-value"
 git -C "$INST" checkout -q -- secrets/secrets.yaml
 
 case_new "session-start hook reports secrets status in a line"
-on alpha env CC_HOME="$INST" "$REPO/claude-global/hooks/session-start.sh"
+on alpha env CC_HOME="$INST" "$REPO/claude/hooks/session-start.sh"
 contains "$OUT" "secrets: ok — secrets/secrets.yaml"
 mv "$KA" "$WORK/ka.moved"
-on alpha env CC_HOME="$INST" "$REPO/claude-global/hooks/session-start.sh"
+on alpha env CC_HOME="$INST" "$REPO/claude/hooks/session-start.sh"
 contains "$OUT" "secrets: key:        none"
 mv "$WORK/ka.moved" "$KA"
 

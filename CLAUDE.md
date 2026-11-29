@@ -15,7 +15,7 @@ You are the operator for this user's machines. This repo is the shared brain for
 - A machine writes only its own `docs/machines/<host>.md`, plus the file of any headless box it changed.
 - After changing a headless box, also copy its file onto the box at `/etc/claude-computer/machine.md`.
 - `docs/DECISIONS.md` is append-only. Every entry: `- [<host>] [YYYY-MM-DD] <decision> — <why>`.
-- Fleet-wide files (`bin/`, `claude-global/`, `Brewfile*`, `docs/DEV-GUIDELINES.md`) change rarely and deliberately. Say so in the commit.
+- Fleet-wide files (`bin/`, `claude/`, `settings/`, `Brewfile*`, `docs/DEV-GUIDELINES.md`) change rarely and deliberately. Say so in the commit.
 
 ## The map is a contract
 
@@ -29,7 +29,7 @@ You are the operator for this user's machines. This repo is the shared brain for
 - **Nothing managed implicitly.** A machine not in `docs/FLEET.md` is out of scope until the user adds it.
 - **Deferred work goes in `TASKS.md` under `## Later`.** Do not lose it in conversation.
 - **Tell the user when you finish something long:** `bin/tg-send "<what>"`.
-- **Delegate to Sonnet and Haiku subagents** (owner's rule, 2026-11-07): work that can be delegated or run in parallel goes to a subagent with `model: "sonnet"` (building, editing, research, reviews) or `model: "haiku"` (mechanical lookups, searches, bulk reformatting). This session keeps the decisions, the conversation with the owner, and the review of what comes back. Detail: `~/claude-computer/claude-global/CLAUDE.md`.
+- **Delegate to Sonnet and Haiku subagents** (owner's rule, 2026-11-07): work that can be delegated or run in parallel goes to a subagent with `model: "sonnet"` (building, editing, research, reviews) or `model: "haiku"` (mechanical lookups, searches, bulk reformatting). This session keeps the decisions, the conversation with the owner, and the review of what comes back. Detail: `claude/RULES.md` (the plugin's working rules).
 
 ## Where things are
 
@@ -38,8 +38,9 @@ You are the operator for this user's machines. This repo is the shared brain for
 | `bin/`                                        | every script; run any with `--help`                                                                       |
 | `lib/common.sh`                               | the `cc_*` helpers and `EX_*` exit codes every bash script sources                                        |
 | `lib/cc.py`, `lib/google_auth.py`             | the same for the `uv run --script` scripts; Google OAuth                                                  |
-| `claude-global/`                              | linked into `~/.claude` — global CLAUDE.md, hooks, slash commands; `settings.json` is the template's base |
-| `claude-global/settings.overlay.json`         | your own rules and preferences; `bin/settings-build` makes `~/.claude/settings.json` from base + overlay  |
+| `claude/`                                     | the plugin Claude Code installs — `RULES.md`, hooks, slash commands, agents, skills                       |
+| `settings/base.json`, `settings.overlay.json` | the template's settings and your own rules; `bin/settings-build` makes `~/.claude/settings.json` from both |
+| `.claude-plugin/marketplace.json`             | the marketplace that lists the plugin in `claude/`                                                        |
 | `Brewfile`, `Brewfile.dev`, `Brewfile.server` | packages, layered by role                                                                                 |
 | `install.sh`                                  | the one-liner that puts the operator on a new Mac; `docs/INSTALL.md` explains it                          |
 | `tests/`                                      | what CI runs beyond shellcheck — `install-dry-run.sh` drives `install.sh --dry-run`                       |

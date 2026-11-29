@@ -5,13 +5,18 @@
 # ///
 """settings-build — build ~/.claude/settings.json from the template's base and this instance's overlay.
 
-  base     claude-global/settings.json          the template's. An instance never edits it, so
+  base     settings/base.json                   the template's. An instance never edits it, so
                                                 `template-pull` applies to it cleanly
-  overlay  claude-global/settings.overlay.json  the owner's: what this instance adds, changes and
+  overlay  settings.overlay.json                the owner's: what this instance adds, changes and
                                                 removes. The template never ships or touches it
-                                                (it ships settings.overlay.example.json)
+                                                (it ships settings/overlay.example.json)
   out      ~/.claude/settings.json              what Claude Code reads: a file this script writes,
                                                 not a link into the repo
+
+The build also declares Claude's side: `extraKnownMarketplaces.<marketplace>` (the repo root, whose
+.claude-plugin/marketplace.json lists the plugin in claude/) and `enabledPlugins` for `<plugin>@<marketplace>`,
+both names read from that manifest. Both are in the base before the overlay applies, so the overlay can
+still change or unset them.
 
 Claude Code merges allow, ask and deny across its settings scopes and can't take a rule away, so a
 personal setup that asks less than the template could only edit the shared file, and every release
@@ -48,6 +53,7 @@ Usage:
   --replace-link                     replace a ~/.claude/settings.json that is still a link (the layout
                                      before this script) with the built file
   --base F / --overlay F / --out F   other paths (tests)
+  --marketplace DIR                  the folder to declare as the marketplace (default: the repo root)
 
 Exit codes: 0 ok, or in step · 1 differences (--check), or refused: edits in the output, a link in
 its place, an overlay rule that may not be removed · 2 usage, or an overlay that isn't valid ·
@@ -71,12 +77,31 @@ LISTS = ("allow", "ask", "deny")
 PROTECTED = re.compile(r"\b(secrets|sops)\b")
 PLACEHOLDER = "adopted {date}: say why"
 HOME = str(Path.home())
+MANIFEST = ROOT / ".claude-plugin" / "marketplace.json"  # the one place the marketplace and plugin names live
 
 
 class Refused(Exception):
     def __init__(self, code: int, msg: str):
         super().__init__(msg)
         self.code = code
+
+
+def plugin_names() -> tuple[str, str]:
+    """(marketplace, plugin id) from the repo's .claude-plugin/marketplace.json."""
+    try:
+        m = json.loads(MANIFEST.read_text())
+        return m["name"], f'{m["plugins"][0]["name"]}@{m["name"]}'
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
+        raise Refused(EX_CONFIG, f"no usable marketplace at {tilde(MANIFEST)}: {e}") from e
+
+
+def wire_plugin(base: dict, root: Path = ROOT) -> dict:
+    """The base plus the product's marketplace and plugin, as Claude Code writes them in user settings."""
+    marketplace, plugin = plugin_names()
+    out = copy.deepcopy(base)
+    out.setdefault("extraKnownMarketplaces", {})[marketplace] = {"source": {"source": "directory", "path": str(root)}}
+    out.setdefault("enabledPlugins", {})[plugin] = True
+    return out
 
 
 def tilde(p: Path) -> str:
@@ -356,8 +381,9 @@ def main() -> int:
     ap.add_argument("--from", dest="src")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--replace-link", action="store_true")
-    ap.add_argument("--base", default=str(ROOT / "claude-global" / "settings.json"))
-    ap.add_argument("--overlay", default=str(ROOT / "claude-global" / "settings.overlay.json"))
+    ap.add_argument("--base", default=str(ROOT / "settings" / "base.json"))
+    ap.add_argument("--overlay", default=str(ROOT / "settings.overlay.json"))
+    ap.add_argument("--marketplace", default=str(ROOT))
     ap.add_argument("--out", default=str(Path.home() / ".claude" / "settings.json"))
     try:
         args = ap.parse_args()
@@ -372,7 +398,7 @@ def main() -> int:
     base_p, ov_p, out_p = Path(args.base), Path(args.overlay), Path(args.out)
     if not base_p.is_file():
         raise Refused(EX_CONFIG, f"no base at {tilde(base_p)}")
-    base = load(base_p, "base")
+    base = wire_plugin(load(base_p, "base"), Path(args.marketplace))
     ov = load(ov_p, "overlay") if ov_p.exists() else {}
     built, notes = build(base, ov)
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/rm-guard.sh — feed claude-global/hooks/rm-guard.py the JSON Claude Code sends, check its decision.
+# tests/rm-guard.sh — feed claude/hooks/rm-guard.py the JSON Claude Code sends, check its decision.
 #
 # Usage: ./tests/rm-guard.sh
 #
@@ -14,7 +14,7 @@
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
-HOOK="$PWD/claude-global/hooks/rm-guard.py"
+HOOK="$PWD/claude/hooks/rm-guard.py"
 [ -x "$HOOK" ] || { echo "rm-guard.py is not executable" >&2; exit 1; }
 
 WORK="$(mktemp -d /tmp/cc-rm-guard-test.XXXXXX)"

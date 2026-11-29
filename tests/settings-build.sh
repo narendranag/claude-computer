@@ -10,7 +10,8 @@
 # edits; --force discards them · (6) --adopt folds the output's edits into the overlay, without undoing a
 # pending base change · (7) --adopt --from turns a whole file into an overlay that rebuilds it · (8) a
 # link in the output's place is refused until --replace-link · (9) the shipped base builds with the example
-# overlay, and with this repo's own overlay when it has one (an instance)
+# overlay, and with this repo's own overlay when it has one (an instance) · (10) the build declares the
+# claude-computer marketplace and plugin, which an overlay can still change, and the base carries no hooks
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -64,7 +65,7 @@ EOF
 }
 fresh() { rm -f "$O" "$OUT" "$HOME/.claude/settings.built.json"; base; }
 
-banner "(1) no overlay: the build is the base"
+banner "(1) no overlay: the build is the base, plus the plugin"
 fresh
 run; check_exit 0 $?
 contains "$LOG" "wrote ~/.claude/settings.json"
@@ -152,7 +153,8 @@ is '.ask' "$O" 'null'
 
 banner "(7) --adopt --from: a whole file into an overlay that rebuilds it"
 fresh
-jq '.permissions.allow += ["Bash(git checkout:*)"] | .permissions.ask -= ["Bash(git push:*)"] | .model = "opus" | .env.NO_COLOR = "0"' "$B" > "$WORK/mine.json"
+"$SCRIPT" --print --base "$B" --overlay "$O" 2> /dev/null \
+  | jq '.permissions.allow += ["Bash(git checkout:*)"] | .permissions.ask -= ["Bash(git push:*)"] | .model = "opus" | .env.NO_COLOR = "0"' > "$WORK/mine.json"
 run --adopt --from "$WORK/mine.json"; check_exit 0 $?
 if [ ! -e "$OUT" ]; then ok "--from writes only the overlay"; else bad "--from wrote the output"; fi
 run; check_exit 0 $?
@@ -170,14 +172,30 @@ if [ -f "$OUT" ] && [ ! -L "$OUT" ]; then ok "a built file in its place"; else b
 if cmp -s "$OUT" "$B"; then bad "the base was overwritten through the link"; else ok "the base untouched"; fi
 
 banner "(9) the shipped base and example overlay"
-"$SCRIPT" --print --base "$ROOT/claude-global/settings.json" --overlay "$ROOT/claude-global/settings.overlay.example.json" > "$WORK/shipped.json" 2> "$LOG"
+"$SCRIPT" --print --base "$ROOT/settings/base.json" --overlay "$ROOT/settings/overlay.example.json" > "$WORK/shipped.json" 2> "$LOG"
 check_exit 0 $?
 is '.permissions.ask | index("Bash(brew uninstall:*)")' "$WORK/shipped.json" 'null'
 # An instance's own overlay (the template ships none; CI refuses one there) must build on the base.
-if [ -e "$ROOT/claude-global/settings.overlay.json" ]; then
-  "$SCRIPT" --print --base "$ROOT/claude-global/settings.json" --overlay "$ROOT/claude-global/settings.overlay.json" > /dev/null 2> "$LOG"
+if [ -e "$ROOT/settings.overlay.json" ]; then
+  "$SCRIPT" --print --base "$ROOT/settings/base.json" --overlay "$ROOT/settings.overlay.json" > /dev/null 2> "$LOG"
   check_exit 0 $?
 fi
+
+banner "(10) the marketplace and the plugin; no hooks in the base"
+MKT="$(jq -r .name "$ROOT/.claude-plugin/marketplace.json")"
+PID="$(jq -r '.plugins[0].name' "$ROOT/.claude-plugin/marketplace.json")@$MKT"
+is 'has("hooks")' "$ROOT/settings/base.json" 'false'
+is ".enabledPlugins[\"$PID\"]" "$WORK/shipped.json" 'true'
+is ".extraKnownMarketplaces[\"$MKT\"].source" "$WORK/shipped.json" "{\"source\":\"directory\",\"path\":\"$ROOT\"}"
+is '.enabledPlugins["pyright-lsp@claude-plugins-official"]' "$WORK/shipped.json" 'true'
+fresh
+run --marketplace /srv/product; check_exit 0 $?
+is ".extraKnownMarketplaces[\"$MKT\"].source.path" "$OUT" '"/srv/product"'
+is ".enabledPlugins[\"$PID\"]" "$OUT" 'true'
+printf '{ "set": { "enabledPlugins": { "%s": false } } }\n' "$PID" > "$O"
+run --force; check_exit 0 $?
+is ".enabledPlugins[\"$PID\"]" "$OUT" 'false'
+run --check; check_exit 0 $?
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

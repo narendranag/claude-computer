@@ -1,5 +1,5 @@
 {
-  "$comment": "Copy to settings.overlay.json and make it yours; `settings-build` combines it with settings.json (the template's) into ~/.claude/settings.json. The template never ships or changes settings.overlay.json. Run `settings-build --help` for the format.",
+  "$comment": "Copy to settings.overlay.json at the repo root and make it yours; `settings-build` combines it with settings/base.json (the template's) into ~/.claude/settings.json. The template never ships or changes settings.overlay.json. Run `settings-build --help` for the format.",
   "set": {
     "theme": "dark",
     "env": {
