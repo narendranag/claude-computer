@@ -8,7 +8,7 @@ version = "1.0.0"
 packs = []
 # jq reads the search APIs' answers. browse also wants Playwright's Chromium: ./setup-tools.sh --only playwright
 brew = ["jq"]
-# Names in the secrets store, as name.field. Set each yourself: secrets set <name> <field>
+# Names in the secrets store, as name.field. Set each yourself: secrets set <name>.<field>
 secrets = ["tavily.api_key", "exa.api_key", "firecrawl.api_key"]
 accounts = ["A Tavily, an Exa and a Firecrawl account, for the API keys (each has a free tier)"]
 
