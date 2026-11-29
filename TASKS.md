@@ -19,7 +19,7 @@
 - [ ] v0.10 — `template-pull` applies the core and the enabled packs and reports the rest as skipped. #v0.10 #packs
 - [ ] v0.10 — move into packs: `vault` (memory graph, transcripts, commitments), `fleet` (Tailscale, a second machine, headless boxes), `storage` (archive, camera, resources), `google` (gmail, gcal, gtasks, gdrive), analytics, research. #v0.10 #packs
 - [ ] v0.10 — `/setup` for one Mac first, asking only for GitHub and Claude and for any other account when a pack needs it; the README rewritten around the first hour. #v0.10 #setup
-- [ ] v0.10 — a neutral starter `DESIGN.md` and the one fixed dashboard design, replacing the designer model; the tokens wait for the owner's OK. #v0.10 #design
+- [ ] v0.10 — a neutral starter `DESIGN.md` and the one fixed dashboard design, replacing the designer model. Tokens accepted 2026-11-29: the fixed design's token names with plain-grey neutrals (light `--bg #f4f4f5`, `--card #ffffff`, `--ink #18181b`, `--muted #62626a`, `--line #d9d9de`; dark `--bg #111113`, `--card #1c1c1f`, `--ink #ececef`, `--muted #93939b`, `--line #2c2c31`), the usual state colours, neutral shadows, no accent; every text pair ≥ 4.5:1. #v0.10 #design
 - [ ] v0.10 — fresh-instance test in CI: make an instance, run `/setup`'s non-interactive steps, `pack add` each pack, run the tests. #v0.10 #ci
 - [ ] Commit trailer `Upstream: candidate|no|soak-until YYYY-MM-DD` for the instance; a small port monthly, a release every 4–6 weeks. #hygiene
 
