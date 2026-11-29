@@ -1,0 +1,154 @@
+#!/bin/sh
+# fleet-probe — print a read-only snapshot of a machine: OS, hardware, uptime, disk, listening ports, services and scheduled jobs.
+#
+# Usage:
+#   fleet-probe              probe this machine
+#   fleet-probe <host>       probe <host> over ssh: this very script is fed to `sh -s` there, and nothing is installed
+#   ssh <host> sh -s < fleet-probe     the same thing by hand
+#
+# <host> is a name `ssh` resolves through ~/.ssh/config, which is where the user for that host is set. The user is
+# never guessed, never put in front of the name here, and never tried in a loop. A name that starts with '-' is refused.
+#
+# The probe only reads: it runs uname, sysctl, df, uptime, lsof or ss, launchctl or systemctl, and lists plist files.
+# It writes nothing on the machine and takes no argument from outside. The output is sections headed `###NAME` and ends
+# with `###END`; a section that could not be taken says `# not checked: <why>` and is never empty by accident:
+#   HOST       name, probed (UTC time)
+#   OS         kernel, name
+#   HARDWARE   model, cpu, cores, memory
+#   UPTIME     the uptime line
+#   DISK       df -h / (header and one line)
+#   PORTS      one line per non-loopback TCP listener: <port><TAB><process>
+#   SERVICES   running services, one per line (not Apple's)
+#   JOBS       launchd agents and daemons (not Apple's), or enabled systemd timers, one per line
+# The sections' names and shapes are read by `map-check --probe` and `fleet`. A fact copied into a machine record is
+# dated with the HOST section's `probed` time.
+#
+# POSIX sh on purpose: it runs on macOS, Debian and Ubuntu with nothing else installed.
+# Exit codes: 0 ok · 1 the far side's probe failed or was cut short · 2 usage · 3 ssh is not installed · 75 ssh could not connect (try later)
+
+probe() {
+  LC_ALL=C
+  export LC_ALL
+  kernel="$(uname -s)"
+  have() { command -v "$1" > /dev/null 2>&1; }
+
+  echo "###HOST"
+  echo "name: $(hostname -s 2> /dev/null || uname -n)"
+  echo "probed: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+  echo "###OS"
+  echo "kernel: $(uname -srm)"
+  if [ "$kernel" = "Darwin" ] && have sw_vers; then
+    echo "name: $(sw_vers -productName) $(sw_vers -productVersion)"
+  elif [ -r /etc/os-release ]; then
+    echo "name: $(sed -n 's/^PRETTY_NAME=//p' /etc/os-release | head -1 | tr -d '"')"
+  else
+    echo "# not checked: no sw_vers and no /etc/os-release"
+  fi
+
+  echo "###HARDWARE"
+  if [ "$kernel" = "Darwin" ] && have sysctl; then
+    echo "model: $(sysctl -n hw.model 2> /dev/null)"
+    echo "cpu: $(sysctl -n machdep.cpu.brand_string 2> /dev/null)"
+    echo "cores: $(sysctl -n hw.ncpu 2> /dev/null)"
+    echo "memory: $(sysctl -n hw.memsize 2> /dev/null | awk '{ printf "%d GB", $1 / 1073741824 + 0.5 }')"
+  elif [ -r /proc/cpuinfo ]; then
+    model="$(tr -d '\000' < /proc/device-tree/model 2> /dev/null)"
+    [ -n "$model" ] || model="$(cat /sys/devices/virtual/dmi/id/product_name 2> /dev/null)"
+    [ -n "$model" ] && echo "model: $model"
+    echo "cpu: $(sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1)"
+    echo "cores: $(getconf _NPROCESSORS_ONLN 2> /dev/null)"
+    echo "memory: $(awk '/^MemTotal:/ { printf "%d GB", $2 / 1048576 + 0.5 }' /proc/meminfo 2> /dev/null)"
+  else
+    echo "# not checked: neither sysctl nor /proc"
+  fi
+
+  echo "###UPTIME"
+  uptime 2> /dev/null | sed 's/^ *//' || echo "# not checked: no uptime"
+
+  echo "###DISK"
+  df -h / 2> /dev/null || echo "# not checked: df failed"
+
+  echo "###PORTS"
+  if have lsof; then
+    lsof -nP -iTCP -sTCP:LISTEN 2> /dev/null | awk 'NR > 1 && NF >= 9 {
+      a = $9
+      if (a ~ /^(127\.|\[::1\]|localhost)/) next
+      n = split(a, p, ":")
+      print p[n] "\t" $1 }' | sort -u -n -k1,1
+  elif have ss; then
+    ss -Htlnp 2> /dev/null | awk '{
+      a = $4
+      if (a ~ /^(127\.|\[::1\])/) next
+      n = split(a, p, ":")
+      proc = "?"
+      if (match($0, /"[^"]+"/)) proc = substr($0, RSTART + 1, RLENGTH - 2)
+      print p[n] "\t" proc }' | sort -u -n -k1,1
+  else
+    echo "# not checked: neither lsof nor ss is installed"
+  fi
+
+  echo "###SERVICES"
+  if [ "$kernel" = "Darwin" ] && have launchctl; then
+    launchctl list 2> /dev/null | awk 'NR > 1 && $1 != "-" && $3 !~ /^(com\.apple\.|application\.|0x)/ { print $3 }' | sort -u
+  elif have systemctl; then
+    systemctl list-units --type=service --state=running --no-legend --plain 2> /dev/null | awk '{ print $1 }' | sort -u
+  else
+    echo "# not checked: neither launchctl nor systemctl"
+  fi
+
+  echo "###JOBS"
+  if [ "$kernel" = "Darwin" ]; then
+    for dir in "$HOME/Library/LaunchAgents" /Library/LaunchAgents /Library/LaunchDaemons; do
+      [ -d "$dir" ] || continue
+      for f in "$dir"/*.plist; do
+        [ -e "$f" ] || continue
+        b="$(basename "$f" .plist)"
+        case "$b" in com.apple.*) ;; *) echo "$b" ;; esac
+      done
+    done | sort -u
+  elif have systemctl; then
+    systemctl list-unit-files --type=timer --state=enabled --no-legend --plain 2> /dev/null | awk '{ print $1 }' | sort -u
+  else
+    echo "# not checked: neither launchd nor systemd"
+  fi
+
+  echo "###END"
+}
+
+# Run on the far side (`sh -s` has no arguments): just probe. The probe's commands get /dev/null on stdin, so none can
+# swallow the rest of a script that `sh -s` is still reading.
+if [ $# -eq 0 ]; then
+  probe < /dev/null
+  exit 0
+fi
+
+case "$1" in
+  -h | --help)
+    sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  -*)
+    echo "fleet-probe: unknown option $1 (see --help)" >&2
+    exit 2
+    ;;
+esac
+[ $# -eq 1 ] || { echo "usage: fleet-probe [<host>]" >&2; exit 2; }
+
+host="$1"
+case "$host" in
+  *[!A-Za-z0-9._-]*) echo "fleet-probe: '$host' is not a host name ssh resolves from ~/.ssh/config (letters, digits, '.', '_', '-')" >&2; exit 2 ;;
+esac
+command -v ssh > /dev/null 2>&1 || { echo "fleet-probe: ssh is not installed" >&2; exit 3; }
+
+out="$(ssh -o BatchMode=yes -o ConnectTimeout=10 "$host" sh -s < "$0" 2> /dev/null)"
+rc=$?
+if [ "$rc" -eq 255 ]; then
+  echo "fleet-probe: could not reach $host over ssh (offline, or it needs a login: try 'ssh $host' yourself)" >&2
+  exit 75
+fi
+case "$out" in
+  *"###END"*) ;;
+  *) echo "fleet-probe: $host sent no complete probe (ssh exit $rc)" >&2; exit 1 ;;
+esac
+printf '%s\n' "$out"

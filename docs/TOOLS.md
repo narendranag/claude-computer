@@ -29,6 +29,13 @@ Web apps and sites on Cloudflare Workers and D1: new-app web, ssr and site, depl
 
 - `https-check` — does a public site send http:// to https://? Every public domain must.
 
+## Pack: fleet
+
+More than one machine: fleet add|list|check, a read-only probe over ssh, and the Machines list in the console. Turn it on with `claude-computer pack add fleet`.
+
+- `fleet` — your other machines: add one to docs/FLEET.md with a record made from a read-only probe, list them, check them against their records.
+- `fleet-probe` — print a read-only snapshot of a machine: OS, hardware, uptime, disk, listening ports, services and scheduled jobs.
+
 ## Pack: google
 
 Google from the command line: gcal, gmail, gdrive, gtasks, and analytics for GA4 and Tag Manager. Turn it on with `claude-computer pack add google`.

@@ -1,0 +1,12 @@
+{
+  "name": "operator-fleet",
+  "version": "1.0.0",
+  "description": "Claude's side of the fleet pack: adding, probing and checking other machines.",
+  "license": "MIT",
+  "keywords": [
+    "fleet",
+    "machines",
+    "ssh",
+    "probe"
+  ]
+}
