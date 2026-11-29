@@ -28,6 +28,10 @@ Map bullets may be globs (`com.google.*`) to accept a vendor's helpers in one li
 entries deliberately not installed on this host, so they are not "missing".
 Either is drift: fix the machine or fix the map, in the same session.
 
+At the end of a run on this machine it writes summary/map-check.json in $CC_STATE (docs/CONTRACTS.md): the
+drift count per section, the security FAIL count, how many sections ran, and any section that could not be
+checked, fresh for a day. The console reads it. A section that cannot be checked is an error and exit 1.
+
 Usage:
   map-check [--host NAME] [--only brew,vscode,launchd,ports,macparakeet,ripgrep,agent-reach,secrets,settings,security]
 
@@ -326,6 +330,8 @@ def main() -> int:
     fm = frontmatter(text)
 
     drift = 0
+    errors: list[str] = []  # a section that could not be checked: never read as a pass
+    counts: dict[str, int] = {}
     results = {
         "brew": lambda: check_brew(fm, text),
         "vscode": lambda: check_vscode(text),
@@ -341,19 +347,47 @@ def main() -> int:
     for name in only:
         if name == "security":
             continue
-        lines = results[name]()
+        try:
+            lines = results[name]()
+        except Exception as e:  # noqa: BLE001 - whatever went wrong, the section was not checked
+            print(f"\n## {name}: could not be checked ({type(e).__name__}: {e})")
+            errors.append(f"{name}: {type(e).__name__}: {e}")
+            continue
         print(f"\n## {name}: {'ok' if not lines else f'{len(lines)} drift'}")
         for l in lines:
             print(f"  - {l}")
+        counts[f"drift_{name}"] = len(lines)
         drift += len(lines)
 
     sec_rc = 0
     if "security" in only:
         print("\n## security")
-        sec_rc = subprocess.run([str(cc.product_path("bin", "security-check"))], check=False).returncode
+        sys.stdout.flush()
+        try:
+            r = subprocess.run([str(cc.product_path("bin", "security-check"))], stdout=subprocess.PIPE, text=True, check=False)
+        except OSError as e:
+            sec_rc = 1
+            errors.append(f"security: {e}")
+        else:
+            sys.stdout.write(r.stdout)
+            sec_rc = r.returncode
+            fails = len(re.findall(r"(?m)^(?:\[[^\]]*\]\s*)?FAIL\b", r.stdout))
+            counts["security_fail"] = fails or (1 if sec_rc else 0)
+            if sec_rc not in (0, 1):
+                errors.append(f"security: security-check exited {sec_rc}")
 
     print(f"\n[{host}] {'no drift' if drift == 0 else f'{drift} drift items'}; security {'ok' if sec_rc == 0 else 'FAIL'}")
-    return 0 if drift == 0 and sec_rc == 0 else 1
+    if args.host in (None, host_name()):  # a run against another machine's record says nothing about this Mac
+        write_summary(counts | {"drift": drift, "sections": len(only), "sections_total": len(CHECKS)}, errors)
+    return 0 if drift == 0 and sec_rc == 0 and not errors else 1
+
+
+def write_summary(counts: dict[str, int], errors: list[str]) -> None:
+    """summary/map-check.json for the console (docs/CONTRACTS.md): counts only. A failure to write is a warning, never an exit code."""
+    try:
+        contracts.write_summary("map-check", counts, errors, 86400)
+    except (OSError, ValueError) as e:
+        print(f"map-check: could not write the summary for the console: {e}", file=sys.stderr)
 
 
 if __name__ == "__main__":

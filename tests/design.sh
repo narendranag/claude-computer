@@ -8,7 +8,7 @@
 # and dark value, and the stylesheet defines no token the table lacks · (2) every text and background
 # pair DESIGN.md names (ink, ink-2, muted, green-ink, red and blue on bg and on card; amber-ink on
 # amber-bg), in both themes, is at least 4.5:1 · (3) the stylesheet's components use the variables,
-# never a hex value · (4) the stylesheet keeps dark under prefers-color-scheme and stops motion
+# never a hex value, and the console's stylesheet too · (4) the stylesheet keeps dark under prefers-color-scheme and stops motion
 # under prefers-reduced-motion · (5) no accent token.
 #
 # Exit codes: 0 every check passed · 1 a check failed
@@ -19,11 +19,11 @@ set -uo pipefail
 cd -P "$(dirname "$0")/.." || exit 1
 command -v python3 > /dev/null || { echo "python3 is required" >&2; exit 1; }
 
-python3 -I - claude/DESIGN.md lib/dashboard/style.css <<'PY'
+python3 -I - claude/DESIGN.md lib/dashboard/style.css lib/console/style.css <<'PY'
 import re
 import sys
 
-design_path, css_path = sys.argv[1:3]
+design_path, css_path, console_css_path = sys.argv[1:4]
 design = open(design_path, encoding="utf-8").read()
 css = open(css_path, encoding="utf-8").read()
 fails = 0
@@ -126,6 +126,15 @@ components = re.sub(r"^:root\s*\{.*?\}", "", bare, count=1, flags=re.S | re.M)
 components = re.sub(r"@media\s*\(prefers-color-scheme:\s*dark\)\s*\{\s*:root\s*\{.*?\}\s*\}", "", components, flags=re.S)
 hexes = sorted(set(re.findall(r"#[0-9a-fA-F]{3,8}\b", components)))
 check(not hexes, "no hex value outside the token blocks", f"hex values in components: {', '.join(hexes)}")
+
+# the console's own components (lib/console/style.css) sit on the same tokens: variables only, none of its own
+console_css = re.sub(r"/\*.*?\*/", "", open(console_css_path, encoding="utf-8").read(), flags=re.S)
+console_hexes = sorted(set(re.findall(r"#[0-9a-fA-F]{3,8}\b", console_css)))
+check(not console_hexes, "the console's stylesheet has no hex value", f"hex values in the console's stylesheet: {', '.join(console_hexes)}")
+own = sorted(set(re.findall(r"(?:^|[;{\s])(--[a-z0-9-]+)\s*:", console_css)))
+check(not own, "the console's stylesheet defines no token of its own", f"tokens defined in the console's stylesheet: {', '.join(own)}")
+used = sorted(set(re.findall(r"var\((--[a-z0-9-]+)\)", console_css)) - set(light))
+check(not used, "every variable it uses is a DESIGN.md token", f"variables not in DESIGN.md: {', '.join(used)}")
 
 # ---- dark and motion
 print("\n(4) dark follows the system; reduced motion stops the animation")
