@@ -29,6 +29,12 @@ Web apps and sites on Cloudflare Workers and D1: new-app web, ssr and site, depl
 
 - `https-check` — does a public site send http:// to https://? Every public domain must.
 
+## Pack: app-native
+
+Phone apps on Expo (React Native) and desktop apps on Tauri v2: new-app mobile and desktop, built and tested with no account. Turn it on with `claude-computer pack add app-native`.
+
+No tools of its own.
+
 ## Pack: fleet
 
 More than one machine: fleet add|list|check, a read-only probe over ssh, and the Machines list in the console. Turn it on with `claude-computer pack add fleet`.

@@ -18,7 +18,7 @@ Every scaffold's CI uses the two scripts in [`lib/ci/`](../../../lib/ci/): they 
 `new-app` builds each scaffold's `.github/workflows/ci.yml` from the parts here, so the rule is written once:
 
 - `head.yml` is the workflow's top: the triggers (every push, pull requests, a nightly run, by hand), `permissions: { contents: read, actions: read }`, the `changes` job and the `docs` job. `new-app` fills `__CI_SKIP__` and `__CI_KEEP__` for the stack.
-- `jobs-<target>.yml` (`cli`, `mobile`, `desktop` here; `web`, `ssr` and `site` in `packs/app-cloudflare/templates/ci/`, which `new-app` reads for those three) is that stack's code jobs. Each has `needs: changes` and `if: needs.changes.outputs.code == 'true'`; the `docs` job has neither, so the Markdown check runs on every push.
+- `jobs-<target>.yml` (`cli` here; `web`, `ssr` and `site` in `packs/app-cloudflare/templates/ci/`; `mobile` and `desktop` in `packs/app-native/templates/ci/`, which `new-app` reads for those five) is that stack's code jobs. Each has `needs: changes` and `if: needs.changes.outputs.code == 'true'`; the `docs` job has neither, so the Markdown check runs on every push.
 - `githooks/pre-commit` is the gitleaks scan, copied to `.githooks/pre-commit` with `core.hooksPath` set.
 
 The scripts are copied from [`lib/ci/`](../../../lib/ci/) to `.github/ci/` in the new repo (`chmod +x`), never kept in `templates/`, so a scaffold stands alone and always gets the current version. `ci-green.sh` is copied only where there is a deploy: the `web`, `ssr` and `site` targets' `just deploy` starts with `.github/ci/ci-green.sh --clean`.

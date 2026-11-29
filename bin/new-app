@@ -2,8 +2,9 @@
 # new-app — scaffold a new project from templates/<type>, init git, create a private GitHub repo.
 #
 # Usage:
-#   new-app <cli|mobile|desktop> <name> [--dir PARENT] [--no-remote] [--dry-run]
+#   new-app cli <name> [--dir PARENT] [--no-remote] [--dry-run]
 #   new-app <web|ssr|site> <name> ...        the app-cloudflare pack's targets (claude-computer pack add app-cloudflare)
+#   new-app <mobile|desktop> <name> ...      the app-native pack's targets (claude-computer pack add app-native)
 #
 #   --dir PARENT   where to create it (default ~/projects; code for a client: ~/clients/<client>)
 #   --no-remote    skip `gh repo create --private`
@@ -11,15 +12,16 @@
 #
 # Steps: run the stack's own scaffolder (create-expo-app / uv init / create-tauri-app; web, ssr and
 # site have none: their files are the template, written with no network) → overlay templates/<type>
-# (packs/app-cloudflare/templates/<type> for those three: README.md, CLAUDE.md, TASKS.md, justfile, …) →
-# substitute __NAME__ → docs/ → fast CI (.github/workflows/ci.yml and its own copy of
+# (packs/<pack>/templates/<type> for the five pack targets: README.md, CLAUDE.md, TASKS.md, justfile, …) →
+# substitute __NAME__ → (mobile, desktop) app id placeholder, Biome formats what the scaffolder wrote once →
+# docs/ → fast CI (.github/workflows/ci.yml and its own copy of
 # lib/ci/ci-changes.sh; ci-green.sh too where `just deploy` exists) → the secret-scan pre-commit
 # hook (.githooks/, core.hooksPath) → first commit → gh repo create --private --push. The result
 # meets the brain standard (docs/DEV-GUIDELINES.md, "Every brain has"): `brains-audit` finds nothing.
 # /new-app wraps this and writes the real CLAUDE.md.
 #
-# Exit codes: 0 ok · 1 a step failed · 2 usage / target exists · 3 missing tool · 5 the pack for web, ssr or
-# site is off
+# Exit codes: 0 ok · 1 a step failed · 2 usage / target exists · 3 missing tool · 5 the pack for web, ssr, site,
+# mobile or desktop is off
 set -euo pipefail
 . "$(dirname "$0")/../lib/common.sh"
 cc_wants_help "$@"
@@ -37,12 +39,16 @@ done
 case "$type" in web|ssr|site|mobile|cli|desktop) ;; *) cc_usage >&2; exit "$EX_USAGE" ;; esac
 [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || cc_die "$EX_USAGE" "name must be lowercase letters, digits, dashes"
 
-# web, ssr and site belong to the app-cloudflare pack: its templates, its CI jobs.
+# web, ssr and site belong to the app-cloudflare pack, mobile and desktop to the app-native pack: each has its
+# templates and its CI jobs. Only cli is the core's.
 tpl_root="templates"; ci_jobs="templates/_shared/ci"; is_app=0
 case "$type" in
   web | ssr | site)
     cc_pack_on app-cloudflare || cc_die "$EX_CONFIG" "turn on the app-cloudflare pack: claude-computer pack add app-cloudflare"
     tpl_root="packs/app-cloudflare/templates"; ci_jobs="packs/app-cloudflare/templates/ci"; is_app=1 ;;
+  mobile | desktop)
+    cc_pack_on app-native || cc_die "$EX_CONFIG" "turn on the app-native pack: claude-computer pack add app-native"
+    tpl_root="packs/app-native/templates"; ci_jobs="packs/app-native/templates/ci" ;;
 esac
 
 dir="$parent/$name"
@@ -52,6 +58,25 @@ tpl="$(cc_product_path "$tpl_root/$type")"
 
 step() { cc_info "→ $*"; }
 do_() { if [ "$dry" -eq 1 ]; then printf '  %s\n' "$*" >&2; else "$@"; fi; }
+
+# mobile and desktop: the scaffolders bring neither a linter nor a test runner. Biome and vitest are installed as
+# dev dependencies and the scripts the justfile and CI call are set (`lint`, `typecheck`, `test`; mobile also
+# `bundle`, a JavaScript bundle per phone platform, since the starter has no build script that runs without a signing
+# account). The rest of the setup is overlaid from the pack's templates.
+js_tools() {
+  if [ "$dry" -eq 1 ]; then
+    do_ pnpm add -D vitest @biomejs/biome
+    do_ pnpm pkg set "scripts.lint=biome check ." "scripts.test=vitest run --passWithNoTests"
+    return 0
+  fi
+  local typecheck="tsc --noEmit"
+  [ "$type" = mobile ] && typecheck="tsc -p tsconfig.check.json --noEmit"
+  ( cd "$dir" \
+    && pnpm add -D vitest @biomejs/biome \
+    && pnpm pkg set "scripts.lint=biome check ." "scripts.typecheck=$typecheck" "scripts.test=vitest run --passWithNoTests" \
+    && if [ "$type" = mobile ]; then pnpm pkg set "scripts.bundle=expo export --platform ios --platform android --output-dir dist"; fi
+  ) || cc_die "$EX_FAIL" "could not add Biome and vitest to $dir"
+}
 
 step "scaffold $type app at $dir"
 [ "$dry" -eq 1 ] || mkdir -p "$parent"
@@ -63,21 +88,22 @@ case "$type" in
            pw="$(sed -n 's/^PLAYWRIGHT_VERSION="\([^"]*\)".*/\1/p' "$(cc_product_path setup-tools.sh)")"
            [ -n "$pw" ] || cc_die "$EX_CONFIG" "no PLAYWRIGHT_VERSION in setup-tools.sh"
            do_ mkdir -p "$dir" ;;
-  mobile)  cc_need pnpm; do_ pnpm create expo-app@latest "$dir" --template default
-           # The justfile and CI run vitest; the Expo template does not bring it.
-           if [ "$dry" -eq 1 ]; then do_ pnpm add -D vitest; else (cd "$dir" && pnpm add -D vitest); fi ;;
+  mobile)  cc_need pnpm; cc_need node
+           # --no-agents-md: the template's AGENTS.md and .claude/settings.json are left out; CLAUDE.md is the contract.
+           do_ pnpm create expo-app@latest "$dir" --template default --no-agents-md
+           js_tools ;;
   cli)     cc_need uv;   do_ uv init --package --name "$name" "$dir"
                          # argparse is in the standard library: no runtime dependencies, dev tools only.
                          [ "$dry" -eq 1 ] || (cd "$dir" && uv add --dev pytest ruff pyright) ;;
   desktop) cc_need pnpm
            # create-tauri-app scaffolds into ./<name>, so it has to run in $parent — not in
-           # whatever directory the caller happened to be in.
-           if [ "$dry" -eq 1 ]; then do_ pnpm create tauri-app@latest "$name" --manager pnpm --template react-ts --yes
+           # whatever directory the caller happened to be in. The identifier is a placeholder to replace.
+           if [ "$dry" -eq 1 ]; then do_ pnpm create tauri-app@latest "$name" --manager pnpm --template react-ts --identifier "com.example.$name" --yes
            else
-             (cd "$parent" && pnpm create tauri-app@latest "$name" --manager pnpm --template react-ts --yes)
+             (cd "$parent" && pnpm create tauri-app@latest "$name" --manager pnpm --template react-ts --identifier "com.example.$name" --yes)
              [ -d "$dir" ] || cc_die "$EX_FAIL" "tauri scaffold did not create $dir"
-             (cd "$dir" && pnpm add -D vitest)
-           fi ;;
+           fi
+           js_tools ;;
 esac
 
 step "overlay $tpl_root/$type (existing files kept; .gitignore merged)"
@@ -113,6 +139,33 @@ if [ "$dry" -eq 0 ]; then
   done < <(grep -rlI -e '__NAME__' -e '__PKG__' -e '__PLAYWRIGHT_VERSION__' "$dir" --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=.git 2>/dev/null)
   [ "$fail" -eq 0 ] || cc_die "$EX_FAIL" "could not substitute the project name in $dir"
 fi
+
+# mobile and desktop: the app id is a placeholder, com.example.<name>, for the person to replace before shipping
+# (desktop's went into tauri.conf.json through create-tauri-app's --identifier). The scaffolders' own code is not in
+# Biome's style, so Biome rewrites it once here, and every later `just lint` starts clean.
+case "$type" in
+  mobile | desktop)
+    step "app id placeholder and Biome's first pass"
+    if [ "$dry" -eq 0 ]; then
+      if [ "$type" = mobile ]; then
+        # An Android package name is Java's: dots between words, no dash, no word starting with a digit.
+        app_id="com.example.$(printf '%s' "$name" | tr -d '-')"
+        case "$name" in [0-9]*) app_id="com.example.app$(printf '%s' "$name" | tr -d '-')" ;; esac
+        # shellcheck disable=SC2016  # the JavaScript is single-quoted on purpose
+        ( cd "$dir" && node -e '
+          const fs = require("node:fs");
+          const app = JSON.parse(fs.readFileSync("app.json", "utf8"));
+          app.expo.ios = { ...app.expo.ios, bundleIdentifier: process.argv[1] };
+          app.expo.android = { ...app.expo.android, package: process.argv[1] };
+          fs.writeFileSync("app.json", `${JSON.stringify(app, null, 2)}\n`);
+        ' "$app_id" ) || cc_die "$EX_FAIL" "could not set the app id in $dir/app.json"
+      fi
+      ( cd "$dir" && pnpm exec biome check --write . > /dev/null ) \
+        || cc_info "  Biome still reports problems in the generated code; run: just lint"
+    else
+      do_ pnpm exec biome check --write .
+    fi ;;
+esac
 
 # Every project documents itself the same way (docs/DEV-GUIDELINES.md, "Documentation").
 step "docs/ from templates/docs (docs-build --init)"

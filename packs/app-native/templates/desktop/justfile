@@ -1,0 +1,27 @@
+# justfile — setup / test / lint / run are the contract every repo keeps.
+
+setup:
+    pnpm install
+
+dev:
+    pnpm tauri dev
+
+test:
+    pnpm test
+
+lint:
+    pnpm lint
+    docs-build --check docs
+
+typecheck:
+    pnpm typecheck
+
+run: dev
+
+# A debug .app, unsigned: the quickest proof the Rust side and the front end still build together.
+build-debug:
+    pnpm tauri build --debug --bundles app
+
+# A release build: the .app and the .dmg, in src-tauri/target/release/bundle/. Signing is yours (see CLAUDE.md).
+build:
+    pnpm tauri build

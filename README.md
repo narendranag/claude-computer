@@ -224,12 +224,12 @@ Auto mode is only sane with guard rails. These are mine.
 
 **Two languages, four targets.** Python and TypeScript, nothing else unless a platform forces it. [`docs/DEV-GUIDELINES.md`](docs/DEV-GUIDELINES.md) fixes the rest: `uv` and `pnpm`, `ruff` and `biome`, `pytest`, `vitest` and Playwright, SQLite everywhere (a plain file, Cloudflare D1, or Turso, whose free plan covers 100 databases and 5 GB), `better-auth`, PostHog for analytics, session replay, flags and errors (its free tier includes 1M events, 5K recordings and 100K exceptions a month) with self-hosted Bugsink — one Docker container, Sentry SDKs unmodified — as the private fallback.
 
-| Target    | Stack                                                                             | Ships via                                    |
-| --------- | --------------------------------------------------------------------------------- | -------------------------------------------- |
-| Web       | Vite + React + Hono on one Worker with D1; TanStack Start; Astro (app-cloudflare) | Cloudflare Workers, `just deploy`            |
-| Mobile    | Expo + Expo Router + NativeWind                                                   | EAS Build + Submit                           |
-| CLI / TUI | Typer + Rich, Textual                                                             | `uv tool install`, PyPI or a brew tap        |
-| Desktop   | Tauri v2 with a TypeScript front end                                              | signed, notarized `.dmg` from GitHub Actions |
+| Target    | Stack                                                                             | Ships via                                |
+| --------- | --------------------------------------------------------------------------------- | ---------------------------------------- |
+| Web       | Vite + React + Hono on one Worker with D1; TanStack Start; Astro (app-cloudflare) | Cloudflare Workers, `just deploy`        |
+| Mobile    | Expo + Expo Router (app-native)                                                   | EAS Build + Submit                       |
+| CLI / TUI | Typer + Rich, Textual                                                             | `uv tool install`, PyPI or a brew tap    |
+| Desktop   | Tauri v2 with a TypeScript front end (app-native)                                 | `.dmg`; signing and notarizing are yours |
 
 `new-app <type> <name>` scaffolds any of them with a brain, a task list, a `justfile`, the secret scan and a private GitHub repo.
 
