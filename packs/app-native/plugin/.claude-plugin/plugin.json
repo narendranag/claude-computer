@@ -1,0 +1,12 @@
+{
+  "name": "operator-app-native",
+  "version": "1.0.0",
+  "description": "Claude's side of the app-native pack: building, testing and shipping a phone app on Expo or a desktop app on Tauri.",
+  "license": "MIT",
+  "keywords": [
+    "expo",
+    "react-native",
+    "tauri",
+    "desktop"
+  ]
+}

@@ -1,0 +1,27 @@
+# justfile — setup / test / lint / run are the contract every repo keeps.
+
+setup:
+    pnpm install
+
+dev:
+    pnpm expo start
+
+test:
+    pnpm test
+
+lint:
+    pnpm lint
+    docs-build --check docs
+
+typecheck:
+    pnpm typecheck
+
+# What CI runs to prove the app still bundles: a JavaScript bundle for each phone platform, no signing.
+bundle:
+    pnpm bundle
+
+run: dev
+
+# An EAS cloud build. Needs an Expo account (`pnpm dlx eas-cli login`, then `eas init` once).
+build platform='all':
+    pnpm dlx eas-cli build --platform {{platform}}

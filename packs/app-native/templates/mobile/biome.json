@@ -1,0 +1,11 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": { "includes": ["**", "!docs", "!**/*.md", "!scripts", "!assets", "!ios", "!android"] },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
+  "linter": {
+    "enabled": true,
+    "rules": { "correctness": { "noReactNativeRawText": "off" } }
+  },
+  "assist": { "actions": { "source": { "organizeImports": "on" } } }
+}
