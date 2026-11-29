@@ -16,7 +16,7 @@
 # page · (8) the validator's rules one by one · (9) the real designer runs with no tools, no settings,
 # no MCP, from an empty folder outside the project · (10) writes stay in .dashboard/ and the style
 # file · (11) a snapshot is labelled and does not reload · (12) init refuses to overwrite; --replace
-# archives · (13) links are http(s) or files only
+# archives, carrying unanswered questions over · (13) links are http(s) or files only
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -72,6 +72,7 @@ EOF
   sed 's#<h2>Tasks</h2>#<h2 onclick="x()">Tasks</h2>#' "$R/good" > "$R/onclick"
   sed 's#--fg: \#111; }#--fg: \#111; } .dash-badge + .dash-time { grid-row: 2; }#' "$R/good" > "$R/neighbour"
   sed 's#<h2>Tasks</h2>#<h2 style="color:red">Tasks</h2>#' "$R/good" > "$R/style-attr"
+  sed 's#--fg: \#111; }#--fg: \#111; } .dash-question .dash-badge { position: absolute; top: 0; }#' "$R/good" > "$R/overlap"
   sed 's#<div data-slot="blockers"></div>##' "$R/good" > "$R/missing-slot"
   sed 's#<div data-slot="tasks"></div>#<div data-slot="tasks">fake rows</div>#' "$R/good" > "$R/filled-slot"
   sed 's#<div data-slot="summary"></div>#<div data-slot="tasks"></div>#' "$R/good" > "$R/twice"
@@ -219,6 +220,20 @@ STUB_REPLY=url dash init "Rejected" --replace
 contains "$OUT" "CSS contains 'url('"
 STUB_REPLY=neighbour dash init "Rejected" --replace
 contains "$OUT" ".dash-badge + .dash-time never matches"
+STUB_REPLY=overlap dash init "Rejected" --replace
+contains "$OUT" "takes .dash-badge out of the flow"
+
+case_new "a grid area named with a CSS keyword is renamed, in the template and where it's placed"
+style
+dash init "Keywords"
+jq '.css += " .dash-question{display:grid;grid-template-areas:\"n badge\" \". default\"} .dash-question .dash-default{grid-area:default} .dash-badge{grid-area:badge;grid-column:span 2}"' \
+  "$PROJ/.dashboard/layout.json" > "$CASE/l.json" && cp "$CASE/l.json" "$PROJ/.dashboard/layout.json"
+dash render
+check_exit 0 $?
+contains "$PROJ/.dashboard/index.html" '". default-area"'
+contains "$PROJ/.dashboard/index.html" "grid-area:default-area"
+contains "$PROJ/.dashboard/index.html" "grid-column:span 2"
+contains "$PROJ/.dashboard/index.html" "grid-area:badge"
 
 case_new "a failed redesign keeps the last good page"
 style
@@ -305,6 +320,18 @@ dash init "Second task" --replace
 check_exit 0 $?
 if ls "$PROJ/.dashboard/archive/"*/state.json > /dev/null 2>&1; then ok "old state archived"; else bad "no archived state"; fi
 contains "$PROJ/.dashboard/index.html" "Second task"
+
+case_new "--replace carries unanswered questions over, not answered ones"
+style
+dash init "First task"
+dash question qopen "Still open?" --default "Yes"
+dash question qdone "Handled?" --default "Yes"
+dash question qdone --answer "yes"
+dash init "Second task" --replace
+check_exit 0 $?
+contains "$OUT" "carried 1 open question"
+ids="$(jq -r '[.questions[].id] | join(",")' "$PROJ/.dashboard/state.json")"
+if [ "$ids" = "qopen" ]; then ok "open question on the new page, answered one archived"; else bad "carried: $ids"; fi
 
 case_new "links: http(s) or files only"
 style

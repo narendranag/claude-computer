@@ -114,7 +114,9 @@ def find_brains(home: Path) -> list[tuple[str, Path]]:
                 # A plain folder grouping the repos of one thing (a site and an API): look one level in.
                 # A repo without a CLAUDE.md is not a brain, and its subfolders are its own business.
                 dirs += subdirs(p)
-    brains = [d for d in dirs if (d / "CLAUDE.md").is_file()]
+    # A linked worktree (.git is a file) is a branch of a brain listed elsewhere, at any depth: `wt` puts
+    # them in a plain <repo>.wt/ folder, which the look-one-level-in rule above would reach.
+    brains = [d for d in dirs if (d / "CLAUDE.md").is_file() and not (d / ".git").is_file()]
     # Name = folder name. When two brains share one, every one of them is named by its path from the
     # home folder (projects-acme-site, products-acme-site), so none can overwrite another.
     names = [d.name for d in brains]

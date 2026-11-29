@@ -173,6 +173,23 @@ def find(items, key: str, value: str):
     return next((i for i in items or [] if i.get(key) == value), None)
 
 
+def usable_workspace(wsr, container: str, stored: str = "", plan: "Plan | None" = None) -> dict | None:
+    """A GTM workspace that can still be edited. `create_version` deletes the workspace it versions, so the
+    path kept in analytics.yaml goes stale after every sync and GTM answers "Workspace is already submitted".
+    Use the stored workspace only while the container still lists it, else the first listed one, else create
+    a fresh one. With a dry-run plan the create is only announced, and None comes back."""
+    items = wsr.list(parent=container).execute().get("workspace", [])
+    ws = find(items, "path", stored) or (items[0] if items else None)
+    if ws:
+        return ws
+    name = "analytics " + dt.date.today().isoformat()
+    body = {"name": name, "description": "from analytics.yaml"}
+    if plan is None:
+        return wsr.create(parent=container, body=body).execute()
+    return plan.step(f"create GTM workspace {name!r} (the old one was consumed by a version)",
+                     lambda: wsr.create(parent=container, body=body).execute())
+
+
 # ---------------------------------------------------------------- commands
 
 
@@ -284,9 +301,11 @@ def cmd_setup(a) -> int:
                              parent=gtm["account"], body={"name": name, "usageContext": ["web"]}).execute())
     if cont:
         gtm["container"], gtm["public_id"] = cont["path"], cont["publicId"]
-        ws = tm.accounts().containers().workspaces().list(parent=cont["path"]).execute()["workspace"][0]
-        gtm["workspace"] = ws["path"]
-        tags = tm.accounts().containers().workspaces().tags().list(parent=ws["path"]).execute().get("tag", [])
+        wsr = tm.accounts().containers().workspaces()
+        ws = usable_workspace(wsr, cont["path"], gtm.get("workspace", ""), plan)
+        if ws:
+            gtm["workspace"] = ws["path"]
+        tags = wsr.tags().list(parent=ws["path"]).execute().get("tag", []) if ws else []
         mid = ga.get("measurement_id")
         if find(tags, "name", "Google tag"):
             print("  GTM Google tag exists")
@@ -307,7 +326,7 @@ def cmd_setup(a) -> int:
 def cmd_sync(a) -> int:
     p, spec = load(a.dir)
     ga, gtm = spec["ga"], spec["gtm"]
-    if not OFFLINE and not (ga.get("property") and gtm.get("workspace") and ga.get("measurement_id")):
+    if not OFFLINE and not (ga.get("property") and gtm.get("container") and ga.get("measurement_id")):
         die(cc.EX_USAGE, f"{p}: run `analytics setup` first")
     plan = Plan(a.dry_run)
     events = list(spec.get("events") or [])
@@ -337,9 +356,18 @@ def cmd_sync(a) -> int:
         variables, triggers, tags = [], [], []
     else:
         ws = svc("tagmanager", "v2").accounts().containers().workspaces()
-        variables = ws.variables().list(parent=ws_path).execute().get("variable", [])
-        triggers = ws.triggers().list(parent=ws_path).execute().get("trigger", [])
-        tags = ws.tags().list(parent=ws_path).execute().get("tag", [])
+        cur = usable_workspace(ws, gtm["container"], ws_path, plan)
+        if cur and cur["path"] != ws_path:
+            print(f"  GTM workspace {ws_path or '(none)'} is gone; using {cur['path']}")
+            ws_path = gtm["workspace"] = cur["path"]
+            if not a.dry_run:
+                save(p, spec)
+        if cur:
+            variables = ws.variables().list(parent=ws_path).execute().get("variable", [])
+            triggers = ws.triggers().list(parent=ws_path).execute().get("trigger", [])
+            tags = ws.tags().list(parent=ws_path).execute().get("tag", [])
+        else:  # dry run, and the workspace would be created: nothing in it yet
+            variables, triggers, tags = [], [], []
     changed = False
     gfields = dict(spec.get("google_tag") or {})  # GA field -> data-layer key, set on the Google tag
     for param in sorted({p for e in events for p in e.get("params") or []} | set(gfields.values())):

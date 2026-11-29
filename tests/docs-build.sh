@@ -10,7 +10,8 @@
 # examples are refreshed by a build and reported stale by --check · (5) docs_ext.py adds checks, data
 # files and site text · (6) any title stays valid YAML and is escaped in the page · (7) --init refuses a folder with Markdown ·
 # (8) --view renders Markdown without front matter, links between files, honours --exclude and
-# writes only its output · (9) --vendor writes a copy that builds without the template, once
+# writes only its output, and skips a file whose front matter has an impossible date · (9) a plain run outside the
+# standard prints a one-line pointer to --view · (10) --vendor writes a copy that builds without the template, once
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -214,6 +215,27 @@ if [ "$(listing "$R" | grep -v '^./.docs-view/')" = "$before" ]; then ok "only .
 build --view "$R" --out "$CASE/elsewhere/view.html"
 exists "$CASE/elsewhere/view.html"
 contains "$CASE/elsewhere/view.html" 'href="../repo/docs/FLEET.md"'
+
+case_new "--view: a front-matter date that is not a date is skipped with a warning"
+R="$CASE/repo"
+mkdir -p "$R"
+printf '# Ok\n' > "$R/README.md"
+printf -- '---\ndate: 2026-13-45\n---\n\n# Bad\n' > "$R/bad.md"
+build --view "$R"
+check_exit 0 $?
+contains "$OUT" "skipped bad.md"
+contains "$OUT" "(1 documents)"
+
+case_new "plain docs-build outside the standard: a one-line pointer to --view, exit 0"
+NS="$CASE/notstd"
+mkdir -p "$NS/docs"
+printf '# Notes\n' > "$NS/docs/NOTES.md"
+(cd "$NS" && "$SCRIPT") > "$OUT" 2>&1
+check_exit 0 $?
+contains "$OUT" "docs-build --view"
+if [ "$(wc -l < "$OUT" | tr -d ' ')" = 1 ]; then ok "one line"; else bad "pointer is not one line: $(cat "$OUT")"; fi
+absent "$NS/docs/index.html"
+absent "$NS/docs/llms.txt"
 
 case_new "--vendor: a copy that builds without the template, once"
 start

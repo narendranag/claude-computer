@@ -456,6 +456,9 @@ def build_view(root: Path, out: Path, excludes: list[str], title: str | None) ->
                 meta = yaml.safe_load(m.group(1)) or {}
             except yaml.YAMLError:
                 meta = {}
+            except ValueError as exc:  # e.g. a date with month 13: safe_load raises it, not YAMLError
+                print(f"docs-build: skipped {rel}: front matter unreadable ({str(exc).splitlines()[0]})", file=sys.stderr)
+                continue
             body = text[m.end():]
             meta = meta if isinstance(meta, dict) else {}
         h1 = re.search(r"^#\s+(.+)$", body, re.M)
@@ -575,6 +578,9 @@ def main() -> int:
     a = ap.parse_args()
 
     root = Path(a.dir).expanduser().resolve() if a.dir else default_root()
+    if not a.dir and not (a.check or a.init or a.vendor or a.view) and root.is_dir() and not (root / "README.md").exists():
+        print(f"docs-build: {root} is not in the documentation standard (no README.md); for a read-only view run: docs-build --view {root}")
+        return EX_OK
     if a.init:
         if not a.title:
             raise Fail(EX_USAGE, "--init needs --title")
