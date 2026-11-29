@@ -18,6 +18,7 @@ Usage:
   dashboard blocker ID [TEXT] [--clear]
   dashboard remove task|question|deliverable|blocker ID
   dashboard open | render | snapshot | show [--json] | path
+  dashboard check [--dir DIR]
 
   init         start a dashboard for a new task: save its facts and render the page.
                An existing dashboard is refused; --replace moves it to .dashboard/archive/<time>/ and
@@ -35,6 +36,8 @@ Usage:
   snapshot     write a copy labelled as a snapshot that does not reload, for attaching
   show         print the facts; --json for the raw state
   path         print the live page's path
+  check        validate state.json against version 1 of the contract (docs/CONTRACTS.md): exit 1 with
+               the reasons if it is invalid or a newer version; writes nothing
 
   --dir DIR    the project root (default: the git work tree containing the current folder, else
                the current folder). Writes go only to <root>/.dashboard/.
@@ -47,8 +50,8 @@ An older version designed a layout per task and saved it as .dashboard/layout.js
 ~/.config/claude-dashboard/style.json. Both are ignored now: the first render renames layout.json to
 layout.json.old and says so; the style file is left where it is, unread.
 
-Exit codes: 0 ok · 1 a render failed (the last good page is kept) · 2 usage · 3 no browser opener ·
-5 no dashboard here yet
+Exit codes: 0 ok · 1 a render failed (the last good page is kept), or `check` found state.json invalid ·
+2 usage · 3 no browser opener · 5 no dashboard here yet
 """
 
 from __future__ import annotations
@@ -69,6 +72,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import cc  # noqa: E402
+import contracts  # noqa: E402
 
 LIB = cc.product_path("lib", "dashboard")
 
@@ -409,6 +413,19 @@ def cmd_snapshot(a, board: Board) -> int:
     return 0
 
 
+def cmd_check(a, board: Board) -> int:
+    r = contracts.read_dashboard_state(board.state_file)
+    if r.status == contracts.MISSING:
+        die(cc.EX_CONFIG, f"no dashboard in {board.root} yet: run `dashboard init \"<task title>\"` first")
+    if r.ok:
+        print(f"ok: {board.state_file} is a valid version 1 state")
+        return 0
+    print(f"{r.status}: {board.state_file}", file=sys.stderr)
+    for why in r.reason.split("; "):
+        print(f"  - {why}", file=sys.stderr)
+    return cc.EX_FAIL
+
+
 def cmd_show(a, board: Board) -> int:
     state = board.load()
     if a.json:
@@ -469,7 +486,7 @@ def main() -> int:
     p.add_argument("kind", choices=KINDS)
     p.add_argument("id", type=check_id)
 
-    for name in ("open", "render", "snapshot", "path"):
+    for name in ("open", "render", "snapshot", "path", "check"):
         sub.add_parser(name)
     p = sub.add_parser("show")
     p.add_argument("--json", action="store_true")
@@ -484,7 +501,7 @@ def main() -> int:
     return {
         "init": cmd_init, "task": cmd_task, "question": cmd_question,
         "deliverable": cmd_deliverable, "blocker": cmd_blocker, "remove": cmd_remove, "render": cmd_render,
-        "open": cmd_open, "snapshot": cmd_snapshot, "show": cmd_show,
+        "open": cmd_open, "snapshot": cmd_snapshot, "show": cmd_show, "check": cmd_check,
     }[a.cmd](a, board)
 
 

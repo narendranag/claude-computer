@@ -1,0 +1,121 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""tasks — read every brain's TASKS.md in one list, and check one for mistakes.
+
+A TASKS.md has the sections `## Now`, `## Next`, `## Later` and `## Done` (docs/CONTRACTS.md). A task is
+`- [ ] text 📅 YYYY-MM-DD #tag`, or `- [x] text ✅ YYYY-MM-DD` once done; indented lines belong to the
+task above. Other headings are kept but not listed. This tool only reads.
+
+Usage:
+  tasks list [--brain NAME] [--section SECTION] [--due] [--json]
+  tasks check [PATH] [--json]
+
+  list    open tasks (Now, Next and Later) of the instance and every registered brain.
+          --section Now|Next|Later|Done  only that section (Done lists finished tasks)
+          --due                          only tasks with a due date, soonest first
+  check   flag a bad checkbox, a bad date, an unknown section or a task outside a section.
+          PATH is a TASKS.md or a folder holding one (default: ./TASKS.md)
+
+Exit codes: 0 ok · 1 check found problems · 2 usage · 5 no TASKS.md to check
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import cc  # noqa: E402
+import contracts  # noqa: E402
+
+
+def die(code: int, msg: str):
+    raise cc.CCError(code, msg)
+
+
+def cmd_list(a) -> int:
+    section = None
+    if a.section:
+        section = next((s for s in contracts.SECTIONS if s.lower() == a.section.lower()), None)
+        if not section:
+            die(cc.EX_USAGE, f"--section {a.section!r}: one of {', '.join(contracts.SECTIONS)}")
+    brains, reg = contracts.all_brains()
+    if a.brain and a.brain not in {b["name"] for b in brains}:
+        die(cc.EX_USAGE, f"no brain called {a.brain!r}; `brains list` shows them")
+    rows: list[dict] = []
+    status: dict[str, str] = {}
+    for b in brains:
+        if a.brain and b["name"] != a.brain:
+            continue
+        t = contracts.read_tasks(Path(b["dir"]) / "TASKS.md")
+        status[b["name"]] = t.status
+        if not t.ok:
+            continue
+        for it in t.data["items"]:
+            if not it["known"]:
+                continue
+            if section:
+                if it["section"] != section:
+                    continue
+            elif it["section"] == "Done" or it["done"]:
+                continue
+            if a.due and not it["due"]:
+                continue
+            rows.append({"brain": b["name"], "section": it["section"], "done": it["done"], "text": it["text"],
+                         "due": it["due"], "done_on": it["done_on"], "tags": it["tags"], "line": it["line"] + 1})
+    if a.due:
+        rows.sort(key=lambda r: (r["due"], r["brain"], r["line"]))
+    if a.json:
+        print(json.dumps({"tasks": rows, "brains": status, "registry": {"status": reg.status, "reason": reg.reason}},
+                         indent=2, ensure_ascii=False))
+        return 0
+    for r in rows:
+        due = f"  due {r['due']}" if r["due"] else ""
+        tags = "".join(f" #{t}" for t in r["tags"])
+        print(f"{r['brain']}\t{r['section']}\t{r['text']}{tags}{due}")
+    missing = [n for n, s in status.items() if s != contracts.OK]
+    if missing:
+        print("tasks: no readable TASKS.md in: " + ", ".join(missing), file=sys.stderr)
+    return 0
+
+
+def cmd_check(a) -> int:
+    target = Path(a.path or "TASKS.md").expanduser()
+    if target.is_dir():
+        target = target / "TASKS.md"
+    r = contracts.read_tasks(target)
+    if r.status != contracts.OK:
+        die(cc.EX_CONFIG, r.reason)
+    problems = r.data["problems"]
+    if a.json:
+        print(json.dumps({"path": str(target), "problems": problems}, indent=2, ensure_ascii=False))
+    else:
+        for p in problems:
+            print(f"{target}:{p['line']}: {p['msg']}")
+        if not problems:
+            print(f"ok: {target}")
+    return 1 if problems else 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="tasks", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("list")
+    p.add_argument("--brain")
+    p.add_argument("--section")
+    p.add_argument("--due", action="store_true")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("check")
+    p.add_argument("path", nargs="?")
+    p.add_argument("--json", action="store_true")
+    a = ap.parse_args()
+    return {"list": cmd_list, "check": cmd_check}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    cc.run_main(main)
