@@ -98,6 +98,16 @@ def sync_tasks(vault: Path) -> None:
         git(vault, "commit", "-q", "-m", "tasks: sync", "--", *paths)
 
 
+def may_push(repo: Path) -> bool:
+    """cc.refuse_public_repo as a yes/no: a public or unreadable origin is logged, and nothing is pushed to it."""
+    try:
+        cc.refuse_public_repo(repo)
+    except cc.CCError as e:
+        log(f"not pushing {repo}: {e}")
+        return False
+    return True
+
+
 def git(repo: Path, *args: str) -> subprocess.CompletedProcess:
     """git with a retry when another writer (Obsidian Git) holds the index for a moment."""
     for attempt in range(4):
@@ -382,7 +392,7 @@ def apply_tasks(tasks: list[dict], names: dict[str, Path]) -> list[str]:
             out.append(f"`{brain}`: commit failed ({r.stderr.strip()[:80]}) — {len(ts)} task(s) not added")
             continue
         sha = git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
-        pushed = "" if not has_remote or git(repo, "push", "-q").returncode == 0 else " (not pushed)"
+        pushed = "" if not has_remote or (may_push(repo) and git(repo, "push", "-q").returncode == 0) else " (not pushed)"
         out.append(f"`{brain}` +{len(ts)} (`{sha}`{pushed}): " + "; ".join(t["task"][:80] for t in ts))
     return out
 
@@ -624,7 +634,8 @@ def main() -> int:
     if not a.no_route:  # a trial runs on a clone whose origin is ~/vault: never push it
         if git(vault, "remote").stdout.strip():
             git(vault, "pull", "-q", "--no-rebase", "--no-edit")
-            git(vault, "push", "-q")
+            if may_push(vault):
+                git(vault, "push", "-q")
         sync_tasks(vault)
     git(vault, "worktree", "remove", "--force", str(wt))
     git(vault, "branch", "-q", "-D", branch)

@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 
 EX_OK, EX_FAIL, EX_USAGE, EX_DEPS, EX_LOCKED, EX_CONFIG = 0, 1, 2, 3, 4, 5
+EX_TEMPFAIL = 75  # try later: offline, a service busy (sysexits' EX_TEMPFAIL); nothing is wrong with the request
 # Two roots, never one (see docs/DEV-GUIDELINES.md, "Two roots"):
 #   PRODUCT  the release a tool runs from: bin/, lib/, templates/, claude/, packs/. Found from this
 #            file's own location with symlinks resolved; $CC_PRODUCT is a development override.
@@ -121,6 +122,43 @@ def set_secret(name: str, field: str, value: str) -> None:
     )
     if r.returncode != 0:
         raise CCError(r.returncode, f"secrets set {name}.{field} failed: {r.stderr.strip()}")
+
+
+_GITHUB_ORIGIN = re.compile(r"^(?:(?:https?|ssh|git)://(?:[^@/]+@)?github\.com(?::\d+)?/|(?:[^@/]+@)?github\.com:)(.+?)/?$")
+_repo_vis: dict[str, str | None] = {}
+
+
+def refuse_public_repo(repo: str | Path) -> None:
+    """Call before committing or pushing into a repo other than the one the script lives in.
+
+    Origin on GitHub: PUBLIC raises EX_FAIL; a visibility that can't be read (offline, gh signed out or
+    slow) raises EX_TEMPFAIL, try later; no gh raises EX_DEPS. No origin, a local-path origin or any host
+    but github.com is allowed: there is nothing to ask. CC_ALLOW_PUBLIC_REPO=1 skips the check. One lookup
+    per origin per run. Mirrors cc_refuse_public_repo in lib/common.sh.
+    """
+    if os.environ.get("CC_ALLOW_PUBLIC_REPO") == "1":
+        return
+    r = subprocess.run(["git", "-C", str(repo), "remote", "get-url", "origin"], capture_output=True, text=True, check=False)
+    m = _GITHUB_ORIGIN.match(r.stdout.strip()) if r.returncode == 0 else None
+    if not m:
+        return
+    slug = m.group(1).removesuffix(".git")
+    if slug not in _repo_vis:
+        if not shutil.which("gh"):
+            raise CCError(EX_DEPS, "missing dependency: gh")
+        try:
+            g = subprocess.run(["gh", "repo", "view", slug, "--json", "visibility", "--jq", ".visibility"],
+                               capture_output=True, text=True, check=False, timeout=15)
+            v = g.stdout.strip() if g.returncode == 0 else ""
+        except subprocess.TimeoutExpired:
+            v = ""
+        _repo_vis[slug] = v if v in ("PRIVATE", "INTERNAL", "PUBLIC") else None
+    v = _repo_vis[slug]
+    if v is None:
+        raise CCError(EX_TEMPFAIL, f"could not read whether {slug} is public (offline, or gh signed out? see: gh auth status). Try again later")
+    if v == "PUBLIC":
+        raise CCError(EX_FAIL, f"{slug} (origin of {repo}) is a PUBLIC GitHub repo; refusing to commit or push there. "
+                               "Make it private, or set CC_ALLOW_PUBLIC_REPO=1 for a run that means to publish")
 
 
 def run_main(fn) -> None:
