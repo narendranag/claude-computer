@@ -1,16 +1,16 @@
 # Contributing
 
-This repo is a template, not a library. Most people should fork it, change it and never look back — that is the intended use, and nothing here asks you to contribute. But the parts that are genuinely general get better with other people's machines behind them, so pull requests are welcome.
+This repo is the product. You use it by installing it (the README's first hour), not by forking it: your own data and tools live in your instance, and releases arrive with `claude-computer update`. Fork it only to send a change back. The parts that are genuinely general get better with other people's machines behind them, so pull requests are welcome.
 
 ## Setting up
 
 ```bash
-git clone <your fork> && cd <the clone>
+git clone <your fork of this repo> && cd <the clone>
 git config core.hooksPath .githooks   # gitleaks scans every commit; commits fail without it. Pushes run the CI checks for what changed
 brew install gitleaks shellcheck jq sops age   # what the checks need
 ```
 
-**Your fork is not an instance.** It is public, and an instance holds a map of your machines, so the two never share a folder: the installer puts the product, a read-only copy of a release, under `~/.local/share/claude-computer`, and `claude-computer setup` makes your instance, a small private repo of your own, at `~/claude-computer`. The installer creates and clones no repo. To run your own checkout as the product, tag it and install from it: `./install.sh --source . --to v1.0.0-dev --pre`. [`docs/INSTALL.md`](docs/INSTALL.md) has the rest.
+**A clone of this repo is not an instance.** It is public, and an instance holds a map of your machines, so the two never share a folder: the installer puts the product, a read-only copy of a release, under `~/.local/share/claude-computer`, and `claude-computer setup` makes your instance, a small private repo of your own, at `~/claude-computer`. The installer creates and clones no repo. To run your own checkout as the product, tag it and install from it: `./install.sh --source . --to v1.0.0-dev --pre`. [`docs/INSTALL.md`](docs/INSTALL.md) has the rest.
 
 Before opening a pull request, run what CI runs:
 

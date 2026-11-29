@@ -30,12 +30,6 @@ Nobody can update in place from 0.x. 0.9 was a fork of this repository; 1.0 is i
 
 From here on, `claude-computer update` moves to each new release; it prints this file between your release and the new one and asks before it changes anything.
 
-### Migrating the dashboard to the fixed design
-
-1. **Saved layouts.** A `.dashboard/layout.json` an older version made is never read. The next `dashboard` command that renders renames it to `layout.json.old`, says so once on stderr, and keeps it; delete it when you like. Your `state.json` is unchanged, so a running task carries on and its page is redrawn in the fixed design at that render. `dashboard init --replace` leaves `layout.json.old` in `.dashboard/` rather than archiving it.
-2. **Your custom style.** `~/.config/claude-dashboard/style.json` (theme, density, accent, brand) is no longer read. It is left where it is; delete it if you don't want it. To give the dashboard your own colours, change the token values in `claude/DESIGN.md` and in `lib/dashboard/style.css` together and run `tests/design.sh`; a local edit to either file is yours to carry through later `template-pull`s, as with any other template file.
-3. **Anything that calls the old commands.** `dashboard style` and `dashboard redesign` now fail as unknown commands (exit 2); drop them, and any `DASHBOARD_DESIGNER` or `DASHBOARD_DESIGN_GUIDANCE` you set. If a pull leaves `claude-global/agents/dashboard-designer.md` in your copy, delete it.
-
 ### Added
 
 - **CI runs the tests in four parallel shards.** `lib/ci/shard.sh N TOTAL` lists the tests of one shard (`tests/*.sh` and `packs/*/tests/*.sh`, not the `home.sh` helper or `first-hour.sh`), balanced by the seconds in `lib/ci/test-weights.txt`; an unlisted test, a new one included, gets the default weight and lands in exactly one shard. The old `shell` job is now a quick `shellcheck` job plus the `shard` jobs, and a `tests` job that needs them is the one check to require; it passes when the shards were skipped. uv, the pinned sops, age and gitleaks binaries (age is now a pinned release, not apt's) and Prettier's npx download are cached. `tests/ci-shard.sh` checks the split. The `pre-push` hook runs a pack's tests, `tests/packs.sh` and `tests/plugin-layout.sh` for a change under `packs/<name>/`, and lints a pack's `bin/`.
