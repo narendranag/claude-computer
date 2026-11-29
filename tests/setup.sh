@@ -154,6 +154,11 @@ grep -q '^host = "testmac"$' "$CC_HOME/instance.toml" && grep -q '^github = "tes
 LOG="$(git -C "$CC_HOME" log --format=%s)"
 case "$LOG" in *"[testmac] setup: the instance"*) ok "first commit" ;; *) bad "no first commit" ;; esac
 is "$(git -C "$CC_HOME" status --porcelain | wc -l | tr -d ' ')" 0 "the instance is clean after setup"
+is "$(git -C "$CC_HOME" config --get core.hooksPath)" ".githooks" "the instance's git runs the hooks in .githooks"
+[ -x "$CC_HOME/.githooks/pre-commit" ] && grep -q gitleaks "$CC_HOME/.githooks/pre-commit" && ok "the pre-commit hook is there, executable, and scans with gitleaks" || bad "no executable gitleaks hook"
+mkdir -p "$WORK/nopath"
+env PATH="$WORK/nopath" /bin/bash "$CC_HOME/.githooks/pre-commit" > "$WORK/hook.out" 2>&1; is "$?" 0 "no gitleaks: the hook lets the commit through"
+grep -q "not scanned" "$WORK/hook.out" && ok "and says the commit was not scanned" || bad "the hook said nothing: $(cat "$WORK/hook.out")"
 is "$(git -C "$CC_HOME" remote get-url origin)" "$GH/remotes/tester/claude-computer.git" "origin is the new repo"
 is "$(git -C "$CC_HOME" rev-parse HEAD)" "$(git -C "$GH/remotes/tester/claude-computer.git" rev-parse main)" "everything is pushed"
 grep -q 'repo create tester/claude-computer --private' "$GH/log" && ok "gh repo create <login>/claude-computer --private" || bad "no private create"
@@ -241,9 +246,24 @@ cp -R "$INST_ONE" "$CC_HOME"
 git clone -q --bare "$INST_ONE" "$WORK/adopt-remote.git"
 git -C "$CC_HOME" remote set-url origin "$WORK/adopt-remote.git"
 sed -i.bak 's/^host = ".*"/host = "firstmac"/' "$CC_HOME/instance.toml" && rm "$CC_HOME/instance.toml.bak"
+# an instance from before the hook: no .githooks, no hooksPath
+git -C "$CC_HOME" rm -rq .githooks
+git -C "$CC_HOME" config --unset core.hooksPath
 git -C "$CC_HOME" commit -q -am "first mac" --allow-empty
 setup --non-interactive --json; check_exit 0 $?
 is "$(step instance)" skipped "adopted, not remade"
+jq -e '.steps[] | select(.name == "instance") | .detail | contains("secret scan")' "$WORK/out" > /dev/null && ok "and the detail says the secret scan was put on" || bad "no secret-scan note"
+is "$(git -C "$CC_HOME" config --get core.hooksPath)" ".githooks" "adopting sets core.hooksPath"
+[ -x "$CC_HOME/.githooks/pre-commit" ] && ok "adopting restores the hook, executable" || bad "no hook after adopting"
+setup --non-interactive --json; check_exit 0 $?
+is "$(step instance)" skipped "adopted again: nothing to change"
+is "$(git -C "$CC_HOME" config --get core.hooksPath)" ".githooks" "hooksPath is unchanged on a second run"
+git -C "$CC_HOME" config --unset core.hooksPath
+setup --non-interactive --json; check_exit 0 $?
+is "$(git -C "$CC_HOME" config --get core.hooksPath)" ".githooks" "a missing hooksPath is set again"
+echo "# mine" >> "$CC_HOME/.githooks/pre-commit"
+setup --non-interactive --json; check_exit 0 $?
+tail -n 1 "$CC_HOME/.githooks/pre-commit" | grep -q '^# mine$' && ok "a hook you changed is never overwritten" || bad "the hook was overwritten"
 grep -q '^host = "firstmac"$' "$CC_HOME/instance.toml" && ok "instance.toml kept as it was" || bad "instance.toml rewritten"
 is "$(step secrets)" needs\ you "secrets: a new key on this Mac, not yet admitted (the store is not encrypted to it)"
 jq -e '.needs_you | map(select(test("secrets admit testmac"))) | length == 1' "$WORK/out" > /dev/null && ok "needs_you: secrets admit testmac" || bad "no admit item"
@@ -254,6 +274,7 @@ banner "(6) your instance repo exists: clone it"
 fresh second
 setup --non-interactive; check_exit 0 $?
 says "cloned your instance from tester/claude-computer"
+is "$(git -C "$CC_HOME" config --get core.hooksPath)" ".githooks" "a cloned instance gets core.hooksPath too"
 [ -f "$CC_HOME/instance.toml" ] && [ -d "$CC_HOME/.git" ] && ok "the clone is the instance" || bad "not cloned"
 grep -q '^host = "testmac"$' "$CC_HOME/instance.toml" && ok "instance.toml as the first Mac left it" || bad "instance.toml changed"
 is "$(grep -c 'repo create' "$GH/log")" 1 "no second repo create"

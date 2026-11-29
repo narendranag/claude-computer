@@ -201,7 +201,8 @@ class Setup:
                     continue
                 dest = self.home / rel / f
                 shutil.copyfile(Path(root) / f, dest)
-                dest.chmod(0o644)  # a release is read-only; your instance is yours
+                # a release is read-only; your instance is yours (a script stays executable: the git hook)
+                dest.chmod(0o755 if (Path(root) / f).stat().st_mode & 0o111 else 0o644)
                 n += 1
         return n
 
@@ -229,7 +230,33 @@ class Setup:
         if r.returncode != 0:
             raise cc.CCError(cc.EX_FAIL, f"could not commit the instance: {self.tail(r)}")
 
+    def ensure_hook(self) -> bool:
+        """Point the instance's git at .githooks, where the secret scan is. True when something changed.
+
+        Safe to run again: a hook already there is never overwritten, and a hooksPath already set stays.
+        """
+        hook = self.home / ".githooks" / "pre-commit"
+        changed = False
+        if not hook.exists():
+            src = cc.product_path("templates", "instance", ".githooks", "pre-commit")
+            if not src.is_file():
+                return False
+            hook.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, hook)
+            hook.chmod(0o755)
+            changed = True
+        if self.git("config", "--get", "core.hooksPath").stdout.strip() != ".githooks":
+            self.git("config", "core.hooksPath", ".githooks")
+            changed = True
+        return changed
+
     def step_instance(self) -> tuple[str, str]:
+        status, detail = self.make_instance()
+        if status in (DONE, SKIPPED) and (self.home / ".git").exists() and self.ensure_hook():
+            detail += "; secret scan on commits (core.hooksPath .githooks)"
+        return status, detail
+
+    def make_instance(self) -> tuple[str, str]:
         home = self.home
         if self.is_instance(home):
             if not (home / ".git").exists():
