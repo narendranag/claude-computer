@@ -70,8 +70,19 @@ Usage:
         yours with a product tool's name comes first on the PATH and hides it, and the list says so.
         --markdown prints it as Markdown; --product-only leaves yours out, which is how docs/TOOLS.md
         is made (tests/tools-list.sh keeps it current). `new-tool <name>` makes one of yours.
-  claude-computer pack
-        Coming in a later 1.0 step (exit 2).
+  claude-computer pack list|add|remove|doctor [NAME] [--yes] [--json]
+        Packs are optional sets of tools and Claude skills in the release (docs/PACKS.md); packs.toml in
+        your instance says which are on.
+          list     every pack in this release, its summary, and whether it is on
+          add      NAME and the packs it needs: check the needs, link the tools beside the core's, enable the
+                   plugin operator-NAME, install the jobs, record it in packs.toml. Homebrew packages are
+                   installed only after a yes (--yes answers it); a missing secret is named with the
+                   `secrets set` command for you to run, and never set; accounts are "not checked: you need …"
+          remove   the reverse; refused while another pack that is on needs this one. Homebrew packages and
+                   secrets are left as they are
+          doctor   each pack that is on (or NAME): its needs, tools, plugin and jobs: ok, problem or not checked
+        The core `doctor`, `update` and `rollback` follow the packs too: a pack your release lacks is a problem
+        that doctor names, and `update` warns before it switches.
 
 Releases are tags named vMAJOR.MINOR.PATCH, optionally with a -prerelease. The newest is the highest
 stable tag; prereleases count with --pre, or when the repository has no stable tag yet.
@@ -99,6 +110,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import cc  # noqa: E402
+import cc_packs  # noqa: E402
 
 EX_OK, EX_FAIL, EX_USAGE, EX_DEPS, EX_CONFIG, EX_TEMPFAIL = cc.EX_OK, cc.EX_FAIL, cc.EX_USAGE, cc.EX_DEPS, cc.EX_CONFIG, cc.EX_TEMPFAIL
 
@@ -288,14 +300,23 @@ def switch(tag: str) -> bool:
     return True
 
 
+def tool_entries() -> dict[str, Path]:
+    """{tool name: the file it runs}: the current release's bin/, then the tools of the packs your instance has
+    on that the release has. A pack's tool never replaces a core one (doctor says so)."""
+    out = {p.name: p for p in cc_packs.executables(CURRENT / "bin")}
+    for name, path in cc_packs.tool_paths(CURRENT, cc_packs.enabled_names()).items():
+        out.setdefault(name, path)
+    return dict(sorted(out.items()))
+
+
 def tool_names() -> list[str]:
-    src = CURRENT / "bin"
-    return sorted(p.name for p in src.iterdir() if p.is_file() and not p.name.startswith(".") and os.access(p, os.X_OK))
+    return list(tool_entries())
 
 
-def wrapper_text(name: str) -> str:
+def wrapper_text(name: str, target: Path | None = None) -> str:
+    target = target or CURRENT / "bin" / name
     return (f"#!/bin/sh\n{MARK} Do not edit: every switch of the current release rewrites it.\n"
-            f"exec {shlex.quote(str(CURRENT / 'bin' / name))} \"$@\"\n")
+            f"exec {shlex.quote(str(target))} \"$@\"\n")
 
 
 def is_generated(p: Path) -> bool:
@@ -306,13 +327,14 @@ def is_generated(p: Path) -> bool:
 
 
 def write_wrappers() -> list[str]:
-    """One wrapper per tool of the current release, stale ones removed. Wrappers, not links: a tool
-    finds its lib/ from its own folder, and a wrapper hands it the real one."""
+    """One wrapper per tool of the current release and of the packs you have on, stale ones removed.
+    Wrappers, not links: a tool finds its lib/ from its own folder, and a wrapper hands it the real one."""
     BIN.mkdir(parents=True, exist_ok=True)
-    names = tool_names()
-    for n in names:
+    entries = tool_entries()
+    names = list(entries)
+    for n, path in entries.items():
         tmp = BIN / f".{n}.tmp"
-        tmp.write_text(wrapper_text(n))
+        tmp.write_text(wrapper_text(n, path))
         tmp.chmod(0o755)
         os.replace(tmp, BIN / n)
     for p in BIN.iterdir():
@@ -378,6 +400,7 @@ def move_plugin() -> bool:
         return True
     mkt, plugin, version = plugin_info(CURRENT)
     pid = f"{plugin}@{mkt}"
+    wanted = [(pid, version)] + [(f"{pn}@{mkt}", v) for pn, v in cc_packs.pack_plugins(CURRENT, cc_packs.enabled_names())]
     listed = claude("marketplace", "list", "--json")
     try:
         known = {m.get("name") for m in json.loads(listed.stdout)} if listed.returncode == 0 else set()
@@ -388,14 +411,16 @@ def move_plugin() -> bool:
         steps.append(("add the marketplace", ["marketplace", "add", str(CURRENT), "--scope", "user"]))
     steps.append(("refresh the marketplace", ["marketplace", "update", mkt]))
     installed = plugin_versions()
-    steps.append(("install the plugin" if installed is None or pid not in installed else "update the plugin",
-                  ["install" if installed is None or pid not in installed else "update", pid, "--scope", "user"]))
+    for i, (want, _) in enumerate(wanted):
+        fresh = installed is None or want not in installed
+        steps.append((f"{'install' if fresh else 'update'} {'the plugin' if i == 0 else want}",
+                      ["install" if fresh else "update", want, "--scope", "user"]))
     for what, args in steps:
         r = claude(*args)
         if r.returncode != 0:
             say(f"plugin: could not {what}: {tail(r)}")
             return False
-    say(f"plugin: {pid} {version} (restart Claude Code, or /reload-plugins, to apply)")
+    say("plugin: " + ", ".join(f"{w} {v}" for w, v in wanted) + " (restart Claude Code, or /reload-plugins, to apply)")
     return True
 
 
@@ -414,8 +439,9 @@ class Checks:
         return sum(r["status"] == PROBLEM for r in self.rows)
 
     def show(self) -> None:
+        w = max([10, *(len(r["id"]) for r in self.rows)])
         for r in self.rows:
-            say(f"  {r['status']:<11} {r['id']:<10} {r['detail']}")
+            say(f"  {r['status']:<11} {r['id']:<{w}} {r['detail']}")
         n = {s: sum(r["status"] == s for r in self.rows) for s in (OK, PROBLEM, UNKNOWN)}
         say(f"  {n[OK]} ok, {n[PROBLEM]} problem, {n[UNKNOWN]} not checked")
 
@@ -441,6 +467,10 @@ def doctor_release(root: Path) -> Checks:
     except cc.CCError as e:
         c.add("plugin", PROBLEM, str(e))
         return c
+    cat = cc_packs.catalog(root)
+    if cat:
+        broken = [f"{n}: {r.reason}" for n, r in cat.items() if not r.ok]
+        c.add("packs", PROBLEM if broken else OK, "; ".join(broken) if broken else f"{len(cat)} packs, every PACK.toml read")
     marker = (root / ".template-version").read_text().strip() if (root / ".template-version").is_file() else ""
     if want is None:
         want = marker[1:] if marker.startswith("v") else None
@@ -482,11 +512,12 @@ def doctor_install() -> Checks:
         return c  # doctor_release has said so
     pid = f"{plugin}@{mkt}"
 
-    names = tool_names()
+    entries = tool_entries()
+    names = list(entries)
     bad = []
-    for n in names:
+    for n, target in entries.items():
         p = BIN / n
-        if not p.is_file() or not is_generated(p) or p.read_text() != wrapper_text(n):
+        if not p.is_file() or not is_generated(p) or p.read_text() != wrapper_text(n, target):
             bad.append(n)
     extra = [p.name for p in BIN.iterdir() if p.is_file() and p.name not in names and is_generated(p)] if BIN.is_dir() else []
     if bad or extra:
@@ -544,6 +575,14 @@ def doctor_install() -> Checks:
 
     c.add("instance", OK if cc.HOME.is_dir() else PROBLEM,
           f"{cc.HOME} exists" if cc.HOME.is_dir() else f"{cc.HOME} does not exist: CC_HOME is where your instance lives (claude-computer setup makes it)")
+    on = cc_packs.read_enabled()
+    if on.status == "broken":
+        c.add("packs", PROBLEM, on.reason)
+    core = {p.name for p in cc_packs.executables(CURRENT / "bin")}
+    for n, tool in sorted((n, t) for n in on.data for t in cc_packs.tool_paths(root, [n]) if t in core):
+        c.add(f"{n}/tools", PROBLEM, f"{tool} is also a core tool, and the core's wins: rename the pack's")
+    for row in cc_packs.checks(sys.modules[__name__], root, cc_packs.catalog(root), on.data):
+        c.add(*row)
     return c
 
 
@@ -633,6 +672,13 @@ def changelog_between(old: str | None, new: str) -> str:
     return "\n".join(out).strip() or f"(no CHANGELOG entry between {old or 'the start'} and {new})"
 
 
+def packs_lost_in(tag: str) -> list[str]:
+    """The packs your instance has on that release `tag` does not have."""
+    r = git("ls-tree", "--name-only", f"{tag}:packs/")
+    have = set(r.stdout.split()) if r.returncode == 0 else set()
+    return [n for n in cc_packs.enabled_names() if n not in have]
+
+
 def migrations_between(root: Path, old: str, new: str) -> list[Path]:
     folder = root / "migrations"
     if not folder.is_dir():
@@ -671,6 +717,11 @@ def cmd_update(a: argparse.Namespace) -> int:
     say()
     say(changelog_between(old, target))
     say()
+    lost = packs_lost_in(target)
+    if lost:
+        say(f"warning: you have {', '.join(lost)} on, and {target} has no such pack: its tools lose their wrappers and doctor says "
+            f"so; `claude-computer pack remove {lost[0]}` turns it off")
+        say()
     confirm(f"Update to {target}?", a.yes)
     say(f"release: {target}" + (" (added)" if add_release(target) else " (already here)"))
     root = RELEASES / target
@@ -725,9 +776,8 @@ def cmd_tools(a: argparse.Namespace) -> int:
     return cc_tools.run(a)
 
 
-def cmd_later(a: argparse.Namespace) -> int:
-    print(f"claude-computer {a.cmd}: coming in a later 1.0 step", file=sys.stderr)
-    return EX_USAGE
+def cmd_pack(a: argparse.Namespace) -> int:
+    return cc_packs.run(a, sys.modules[__name__])
 
 
 # ---------------------------------------------------------------- main
@@ -754,7 +804,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("setup", cmd_setup, (("--non-interactive",), flag), (("--host",), {}), (("--repo",), {}), (("--no-remote",), flag),
         (("--no-dotfiles",), flag), (("--yes", "-y"), flag), (("--json",), flag))
     add("tools", cmd_tools, (("--json",), flag), (("--markdown",), flag), (("--product-only",), flag))
-    add("pack", cmd_later)
+    add("pack", cmd_pack, (("action",), {"nargs": "?"}), (("name",), {"nargs": "?"}), (("--yes", "-y"), flag), (("--json",), flag))
     return ap
 
 

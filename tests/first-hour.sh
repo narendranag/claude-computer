@@ -30,7 +30,8 @@
 # instance, the machine file, the encrypted store, the dotfiles with backups, the settings, the plugin,
 # the remote "needs you" · (6) doctor, the version, map-check · (7) setup again changes nothing · (8)
 # install.sh again, now with the handover · (9) update: CHANGELOG, a migration, the plugin moves · (10)
-# rollback
+# rollback · (11) a pack: `pack add research --yes` with Homebrew a stand-in, its tool run by name from a new
+# terminal, the real Claude Code holding its plugin, doctor, then `pack remove research` leaves the first hour as it was
 #
 # Exit codes: 0 every case passed · 1 a case failed · 3 a needed tool is missing, or this is not a Mac
 #
@@ -111,17 +112,26 @@ if [ "$STUB_CLAUDE" = 1 ]; then
 #!/bin/sh
 [ "$1" = plugin ] || exit 2
 sub="$2"; shift 2
-version() { jq -r .version "$(cat "$STUB_STATE/mkt")/claude/.claude-plugin/plugin.json"; }
+S="$STUB_STATE"
 case "$sub" in
   marketplace)
     case "$1" in
-      list) if [ -f "$STUB_STATE/mkt" ]; then printf '[{"name":"operator","path":"%s"}]\n' "$(cat "$STUB_STATE/mkt")"; else echo '[]'; fi ;;
-      add) printf '%s\n' "$2" > "$STUB_STATE/mkt" ;;
-      update) [ -f "$STUB_STATE/mkt" ] || exit 1 ;;
+      list) if [ -f "$S/mkt" ]; then printf '[{"name":"operator","path":"%s"}]\n' "$(cat "$S/mkt")"; else echo '[]'; fi ;;
+      add) printf '%s\n' "$2" > "$S/mkt" ;;
+      update) [ -f "$S/mkt" ] || exit 1 ;;
     esac ;;
-  install) [ -f "$STUB_STATE/mkt" ] || exit 1; version > "$STUB_STATE/version" ;;
-  update) [ -f "$STUB_STATE/version" ] || exit 1; version > "$STUB_STATE/version" ;;
-  list) if [ -f "$STUB_STATE/version" ]; then printf '[{"id":"operator@operator","version":"%s","scope":"user"}]\n' "$(cat "$STUB_STATE/version")"; else echo '[]'; fi ;;
+  install | update)
+    id="$1"; name="${id%@*}"
+    [ -f "$S/mkt" ] || exit 1
+    if [ "$sub" = update ] && ! grep -q "^$id " "$S/plugins" 2> /dev/null; then exit 1; fi
+    src="$(jq -r --arg n "$name" '.plugins[] | select(.name == $n) | .source' "$(cat "$S/mkt")/.claude-plugin/marketplace.json")"
+    v="$(jq -r .version "$(cat "$S/mkt")/$src/.claude-plugin/plugin.json")"
+    { grep -v "^$id " "$S/plugins" 2> /dev/null; echo "$id $v"; } > "$S/plugins.new"; mv "$S/plugins.new" "$S/plugins" ;;
+  uninstall)
+    grep -q "^$1 " "$S/plugins" 2> /dev/null || exit 1
+    grep -v "^$1 " "$S/plugins" > "$S/plugins.new"; mv "$S/plugins.new" "$S/plugins" ;;
+  list)
+    if [ -s "$S/plugins" ]; then jq -R -s -c '[split("\n")[] | select(length > 0) | split(" ") | {id: .[0], version: .[1], scope: "user"}]' "$S/plugins"; else echo '[]'; fi ;;
 esac
 EOF
   chmod +x "$STUBS/claude"
@@ -144,7 +154,7 @@ installer() { # installer <args…>: install.sh with its phase-5 seam; a termina
   CC_INSTALL_TEST_ONLY_PRODUCT=1 CC_INSTALL_TEST_TTY=1 run "$ROOT/install.sh" "$@"
 }
 settings() { jq -r "$1" "$CLAUDE_CONFIG_DIR/settings.json"; }
-plugin_version() { claude plugin list --json 2> /dev/null | jq -r '.[] | select(.id == "operator@operator") | .version'; }
+plugin_version() { claude plugin list --json 2> /dev/null | jq -r --arg id "${1:-operator@operator}" '.[] | select(.id == $id) | .version'; }
 cur() { basename "$(readlink "$CC_DATA/current")"; }
 step() { sed -En "s/^  (done|skipped|needs you|failed) +$1 .*/\1/p" "$WORK/out"; } # after a human-form setup run
 doctor_clean() { # doctor_clean <what> — every check ok, none "not checked"
@@ -383,6 +393,50 @@ inzsh 'claude-computer version --json'; check_exit 0 $?
 is "$(jq -r '[.product, .plugin] | join(" ")' "$WORK/out")" "v1.0.0-hour.1 1.0.0-hour.1" "version shows the old release"
 [ -f "$CC_HOME/.first-hour-migration" ] && ok "a rollback leaves what the migration wrote, and runs none" || bad "the marker is gone"
 doctor_clean "after the rollback"
+
+# ------------------------------------------------------------------ (11) a pack
+banner "(11) a pack: research, on and off"
+# Homebrew is a stand-in here: nothing is installed. It says jq is missing until it is "installed".
+cat > "$STUBS/brew" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$BREW_LOG"
+case "$1" in
+  list) [ -f "$BREW_LOG.have" ] && grep -qx "$3" "$BREW_LOG.have" && { echo "$3 1.0"; exit 0; }; exit 1 ;;
+  install) shift; for p in "$@"; do echo "$p" >> "$BREW_LOG.have"; done ;;
+esac
+EOF
+chmod +x "$STUBS/brew"
+export BREW_LOG="$WORK/brew.log"
+inzsh 'claude-computer pack list'; check_exit 0 $?
+says "research"
+inzsh 'command -v tavily'; check_exit 1 $?
+# the new shell's own startup file puts the real Homebrew first, so the stand-in goes first on this one command's PATH
+inzsh 'PATH="'"$STUBS"':$PATH" BREW_LOG="'"$BREW_LOG"'" claude-computer pack add research --yes'; check_exit 0 $?
+says "installed jq"
+says "secrets set tavily.api_key"
+says "not checked: you need"
+says "To undo: claude-computer pack remove research"
+grep -qx 'install jq' "$BREW_LOG" && ok "Homebrew was asked for jq, once" || bad "brew log: $(cat "$BREW_LOG" 2> /dev/null)"
+inzsh 'command -v tavily'; check_exit 0 $?
+is "$(tail -n 1 "$WORK/out")" "$CC_DATA/bin/tavily" "a new terminal finds tavily by name"
+inzsh 'tavily --help'; check_exit 0 $?
+says "tavily"
+inzsh 'browse --help'; check_exit 0 $?
+is "$(settings '.enabledPlugins["operator-research@operator"]')" true "settings: operator-research@operator enabled"
+is "$(plugin_version operator-research@operator)" "1.0.0" "Claude Code lists operator-research@operator at the pack's version"
+is "$(grep -c '^enabled = \["research"\]$' "$CC_HOME/packs.toml")" 1 "packs.toml: research is on, comments kept"
+grep -q '^# packs.toml' "$CC_HOME/packs.toml" && ok "packs.toml keeps its header" || bad "packs.toml lost its comments"
+inzsh 'claude-computer pack doctor research --json'; check_exit 1 $?
+is "$(jq -r '[.checks[] | select(.id == "research/tools" or .id == "research/plugin" or .id == "research/brew") | .status] | unique | join(",")' "$WORK/out")" ok "doctor: the tools, the plugin and the package are ok"
+is "$(jq -r '[.checks[] | select(.id == "research/secret") | .status] | unique | join(",")' "$WORK/out")" problem "doctor: the keys are not set, which is the person's step"
+inzsh 'claude-computer doctor --json'
+is "$(jq -r '[.checks[].id | select(startswith("research"))] | length > 0' "$WORK/out")" true "the core doctor reports the pack too"
+inzsh 'claude-computer pack remove research'; check_exit 0 $?
+inzsh 'command -v tavily'; check_exit 1 $?
+is "$(plugin_version operator-research@operator)" "" "Claude Code lost the pack's plugin"
+is "$(plugin_version)" "1.0.0-hour.1" "…and kept the core's"
+is "$(settings '.enabledPlugins["operator-research@operator"]')" null "settings: the pack's plugin is no longer enabled"
+doctor_clean "after the pack was removed"
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
