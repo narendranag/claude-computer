@@ -439,8 +439,11 @@ def policy(styles: list[str], scripts: list[str], img: str = "'none'") -> str:
     """A Content-Security-Policy with no outside source: inline style and script only by their hash."""
     style = " ".join(csp_hash(s) for s in styles) or "'none'"
     script = " ".join(csp_hash(s) for s in scripts) or "'none'"
+    # The page script posts to /act on this same origin; without connect-src, fetch falls back to
+    # default-src 'none' and every button fails in a real browser.
+    connect = "'self'" if scripts else "'none'"
     return (f"default-src 'none'; style-src {style}; script-src {script}; img-src {img}; "
-            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            f"connect-src {connect}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
 def layout(heading: str, current: str, sub: str, body: str) -> str:

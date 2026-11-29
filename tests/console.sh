@@ -247,6 +247,7 @@ PY
 get / -H "Origin: https://evil.example"
 hlacks "access-control"
 hsays "Content-Security-Policy: default-src 'none'"
+hsays "connect-src 'self'"   # the buttons' fetch to /act; without it every action fails in a browser
 hsays "X-Content-Type-Options: nosniff"
 hsays "Referrer-Policy: no-referrer"
 hsays "Cache-Control: no-store"
