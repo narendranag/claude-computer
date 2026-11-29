@@ -13,9 +13,9 @@
   out      ~/.claude/settings.json              what Claude Code reads: a file this script writes,
                                                 not a link into the repo
 
-The build also declares Claude's side: `extraKnownMarketplaces.claude-computer` (the repo root, whose
-.claude-plugin/marketplace.json lists the plugin in claude/) and `enabledPlugins` for
-`claude-computer@claude-computer`. Both are in the base before the overlay applies, so the overlay can
+The build also declares Claude's side: `extraKnownMarketplaces.<marketplace>` (the repo root, whose
+.claude-plugin/marketplace.json lists the plugin in claude/) and `enabledPlugins` for `<plugin>@<marketplace>`,
+both names read from that manifest. Both are in the base before the overlay applies, so the overlay can
 still change or unset them.
 
 Claude Code merges allow, ask and deny across its settings scopes and can't take a rule away, so a
@@ -77,8 +77,7 @@ LISTS = ("allow", "ask", "deny")
 PROTECTED = re.compile(r"\b(secrets|sops)\b")
 PLACEHOLDER = "adopted {date}: say why"
 HOME = str(Path.home())
-PLUGIN = "claude-computer@claude-computer"
-MARKETPLACE = "claude-computer"
+MANIFEST = ROOT / ".claude-plugin" / "marketplace.json"  # the one place the marketplace and plugin names live
 
 
 class Refused(Exception):
@@ -87,11 +86,21 @@ class Refused(Exception):
         self.code = code
 
 
+def plugin_names() -> tuple[str, str]:
+    """(marketplace, plugin id) from the repo's .claude-plugin/marketplace.json."""
+    try:
+        m = json.loads(MANIFEST.read_text())
+        return m["name"], f'{m["plugins"][0]["name"]}@{m["name"]}'
+    except (OSError, ValueError, KeyError, IndexError, TypeError) as e:
+        raise Refused(EX_CONFIG, f"no usable marketplace at {tilde(MANIFEST)}: {e}") from e
+
+
 def wire_plugin(base: dict, root: Path = ROOT) -> dict:
     """The base plus the product's marketplace and plugin, as Claude Code writes them in user settings."""
+    marketplace, plugin = plugin_names()
     out = copy.deepcopy(base)
-    out.setdefault("extraKnownMarketplaces", {})[MARKETPLACE] = {"source": {"source": "directory", "path": str(root)}}
-    out.setdefault("enabledPlugins", {})[PLUGIN] = True
+    out.setdefault("extraKnownMarketplaces", {})[marketplace] = {"source": {"source": "directory", "path": str(root)}}
+    out.setdefault("enabledPlugins", {})[plugin] = True
     return out
 
 

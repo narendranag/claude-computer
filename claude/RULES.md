@@ -46,12 +46,6 @@ Everything a command prints stays in the context for the rest of the session. As
 - **GitHub:** `gh … --json <fields> --jq '<filter>'`, not the default tables.
 - Pagers and colour are already off in your shell (`PAGER=cat`, `NO_COLOR=1`, from `settings.json`).
 
-## Voice and transcripts
-
-- **Files, URLs and podcasts** go straight into the vault: `macparakeet-cli transcribe <input> --no-history --output-dir ~/vault/inbox/transcripts --format transcript` (`--podcast "<show> <episode>"` for podcast search). `--no-history` keeps them out of MacParakeet's database, so `transcripts-sync` never exports them twice.
-- **Meetings** recorded in the MacParakeet app arrive on their own: `transcripts-sync` exports each completed one to `~/vault/inbox/transcripts/`. Process them with `/transcripts`.
-- **Short dictation** goes straight into `~/vault/inbox/quick.md` — no script.
-
 ## Parallel sessions
 
 One Claude session per git worktree; never two sessions in the same working tree. For parallel work on a repo, create a worktree with `wt <branch>` and run the other session there.

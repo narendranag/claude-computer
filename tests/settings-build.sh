@@ -182,17 +182,19 @@ if [ -e "$ROOT/settings.overlay.json" ]; then
 fi
 
 banner "(10) the marketplace and the plugin; no hooks in the base"
+MKT="$(jq -r .name "$ROOT/.claude-plugin/marketplace.json")"
+PID="$(jq -r '.plugins[0].name' "$ROOT/.claude-plugin/marketplace.json")@$MKT"
 is 'has("hooks")' "$ROOT/settings/base.json" 'false'
-is '.enabledPlugins["claude-computer@claude-computer"]' "$WORK/shipped.json" 'true'
-is '.extraKnownMarketplaces["claude-computer"].source' "$WORK/shipped.json" "{\"source\":\"directory\",\"path\":\"$ROOT\"}"
+is ".enabledPlugins[\"$PID\"]" "$WORK/shipped.json" 'true'
+is ".extraKnownMarketplaces[\"$MKT\"].source" "$WORK/shipped.json" "{\"source\":\"directory\",\"path\":\"$ROOT\"}"
 is '.enabledPlugins["pyright-lsp@claude-plugins-official"]' "$WORK/shipped.json" 'true'
 fresh
 run --marketplace /srv/product; check_exit 0 $?
-is '.extraKnownMarketplaces["claude-computer"].source.path' "$OUT" '"/srv/product"'
-is '.enabledPlugins["claude-computer@claude-computer"]' "$OUT" 'true'
-printf '{ "set": { "enabledPlugins": { "claude-computer@claude-computer": false } } }\n' > "$O"
+is ".extraKnownMarketplaces[\"$MKT\"].source.path" "$OUT" '"/srv/product"'
+is ".enabledPlugins[\"$PID\"]" "$OUT" 'true'
+printf '{ "set": { "enabledPlugins": { "%s": false } } }\n' "$PID" > "$O"
 run --force; check_exit 0 $?
-is '.enabledPlugins["claude-computer@claude-computer"]' "$OUT" 'false'
+is ".enabledPlugins[\"$PID\"]" "$OUT" 'false'
 run --check; check_exit 0 $?
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"

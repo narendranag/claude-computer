@@ -42,10 +42,10 @@ banner "(2) the manifests"
 for f in claude/.claude-plugin/plugin.json .claude-plugin/marketplace.json claude/hooks/hooks.json settings/base.json; do
   if jq -e . "$f" > /dev/null 2>&1; then ok "$f is JSON"; else bad "$f is not valid JSON"; fi
 done
-is "plugin name" "$(jq -r .name claude/.claude-plugin/plugin.json)" "claude-computer"
-is "marketplace name" "$(jq -r .name .claude-plugin/marketplace.json)" "claude-computer"
+# The plugin's name is whatever plugin.json says; everything else must agree with it.
+plugin_n="$(jq -r .name claude/.claude-plugin/plugin.json)"
 is "marketplace lists one plugin" "$(jq -r '.plugins | length' .claude-plugin/marketplace.json)" "1"
-is "marketplace plugin name" "$(jq -r '.plugins[0].name' .claude-plugin/marketplace.json)" "claude-computer"
+is "marketplace plugin name = plugin.json name" "$(jq -r '.plugins[0].name' .claude-plugin/marketplace.json)" "$plugin_n"
 is "marketplace plugin source" "$(jq -r '.plugins[0].source' .claude-plugin/marketplace.json)" "./claude"
 for d in commands agents hooks skills; do
   if [ -d "claude/$d" ]; then ok "claude/$d exists"; else bad "claude/$d is missing"; fi
@@ -90,6 +90,8 @@ is "skill name" "$(sed -n 's/^name: //p' "$sk" | head -1)" "working-rules"
 # shellcheck disable=SC2016
 if grep -qF '${CLAUDE_PLUGIN_ROOT}/RULES.md' "$sk"; then ok "the skill points at RULES.md"; else bad "the skill does not point at \${CLAUDE_PLUGIN_ROOT}/RULES.md"; fi
 if [ "$(wc -c < "$sk")" -lt 1500 ]; then ok "the skill is a pointer, not a copy"; else bad "the skill is over 1,500 bytes: is the text copied?"; fi
+
+if [ -f claude/skills/voice-transcripts/SKILL.md ]; then ok "the voice-transcripts skill exists"; else bad "claude/skills/voice-transcripts/SKILL.md is missing"; fi
 
 banner "(6) no claude-global left"
 left="$(git grep -l 'claude-global' -- . ':(exclude)CHANGELOG.md' ':(exclude)tests/plugin-layout.sh' 2> /dev/null || true)"
