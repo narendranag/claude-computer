@@ -11,7 +11,7 @@
 # Cases: (1) no server needed: `state` · (2) every page's status and text · (3) the safety rules: Host 421,
 # methods 405, no CORS, the headers, the Content-Security-Policy hash · (4) no path traversal · (5) a brain's
 # dashboard page served as it is · (6) blocks that are not ok: missing, broken, stale, newer · (7) escaping ·
-# (8) the map-check summary the console reads · (9) `open` with the stub opener, `stop` · (10) a port that is
+# (8) the map-check summary the console reads · (8b) the fleet pack's Machines list · (9) `open` with the stub opener, `stop` · (10) a port that is
 # not the console's · then, on a second throwaway instance and its own servers, with stand-ins for herdr,
 # tmux, ccusage, claude, the editor and launchctl that answer from files: (11) /act refuses anything but the
 # console's own page: no or bad token, a foreign Origin, the wrong content type, an oversize body, an action
@@ -460,6 +460,47 @@ run map-check --host nobody --only secrets
 says "[nobody] no drift; security ok"
 run map-check --host nobody --only bogus
 check_exit 2 $?
+
+printf '\n(8b) the fleet pack'"'"'s Machines list, from summary/fleet.json alone\n'
+rm -f "$CC_STATE/summary/fleet.json" "$CC_HOME/packs.toml"
+get /mac
+lacks "Machines"
+run console state --json
+is "$(jq -r '.mac.machines' "$OUT")" "null" "the pack is off: no Machines in the state"
+printf 'enabled = ["fleet"]\n' > "$CC_HOME/packs.toml"
+get /mac
+code_is 200 "/mac with the fleet pack on and no summary"
+says "Machines"
+says "Not checked: no"
+run console state --json
+is "$(jq -r '.mac.machines.status' "$OUT")" "missing" "no fleet summary: missing, not an empty list"
+printf -- '---\nhost: box1\nrole: <i>build</i> server\n---\n# box1\n' > "$CC_HOME/machines/box1.md"
+printf -- '---\nhost: box2\nrole: nas\n---\n# box2\n' > "$CC_HOME/machines/box2.md"
+fleet_summary() { printf '{"schema": "summary/1", "name": "fleet", "generated": "%s", "fresh_for": 86400, "counts": %s, "errors": %s}\n' "$1" "$2" "$3" > "$CC_STATE/summary/fleet.json"; }
+fleet_summary "2026-12-01T11:00:00+00:00" '{"hosts": 4, "reachable.box1": 1, "probed.box1": 1796122800, "drift.box1": 0, "notchecked.box1": 8, "reachable.box2": 0, "probed.box2": 1796122800, "drift.box2": -1, "notchecked.box2": 0, "reachable.box3": -1, "probed.box3": 0, "drift.box3": -1, "reachable.../etc": 1, "probed.../etc": 0, "drift.../etc": 0}' '["box2: not reachable over ssh"]'
+get /mac
+code_is 200 "/mac with a fleet summary"
+says "3 machines"
+says "No drift in jobs and ports; 8 sections not checked"
+says "unreachable"
+says "not checked"
+says "never probed"
+says "Drift not checked: "
+says "&lt;i&gt;build&lt;/i&gt; server"
+lacks "<i>build"
+lacks "/etc"
+run console state --json
+is "$(jq -r '.mac.machines.hosts | map(.host + "=" + .reachable) | join(",")' "$OUT")" "box1=yes,box2=no,box3=not checked" "hosts and reachability, and the path-like name is dropped"
+is "$(jq -r '.mac.machines.hosts[2].record' "$OUT")" "missing" "a host with no record says so"
+fleet_summary "2026-11-01T11:00:00+00:00" '{"reachable.box1": 1, "probed.box1": 1796122800, "drift.box1": 2, "notchecked.box1": 0}' '[]'
+get /mac
+says "stale"
+says "2 drift items in jobs and ports"
+printf '{"schema": "summary/9"}\n' > "$CC_STATE/summary/fleet.json"
+get /mac
+says "newer version"
+rm -f "$CC_STATE/summary/fleet.json" "$CC_HOME/packs.toml" "$CC_HOME/machines/box1.md" "$CC_HOME/machines/box2.md"
+is "$(grep -c Traceback "$WORK/server.log")" "0" "no page raised"
 
 printf '\n(9) open and stop\n'
 run console stop
