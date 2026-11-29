@@ -131,6 +131,8 @@ A job's one-line state for the console: counts, never message bodies. The file i
 
 `fresh_for` is a number of seconds. Once `generated` is older than that, the reader returns `stale` with the data still attached, and the console shows how old it is. `href` is optional. A name that does not match the file, a `counts` value that is not a whole number or a `generated` that is not a time makes the file `broken`.
 
+A summary that needs one row per item names each count `<what>.<item>` and keeps every value a whole number. The fleet pack's `summary/fleet.json` does this for each machine: `reachable.<host>` (1 yes, 0 no, -1 not checked), `probed.<host>` (epoch seconds, 0 never), `drift.<host>` (-1 not checked) and `notchecked.<host>`, plus the totals `hosts`, `reachable`, `unreachable`, `unchecked` and `drift`. A host's name is letters, digits, `-` and `_`, so the item never contains a dot.
+
 ## `machines/<host>.md`
 
 The record of one Mac: front matter, then prose and sections whose heading ends in `(checked)`. The front matter is `key: value` lines between `---` lines; a value in square brackets is a list; `host` is required. Under each `## <heading> (checked)` heading, every bullet whose text starts with a backticked token records that token, and `map-check` diffs those against the machine. Everything else in the file is prose and is never parsed.

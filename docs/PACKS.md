@@ -120,5 +120,6 @@ Each pack's `tests/*.sh` run offline in the product's CI, dealt out among the sa
 | `storage`        | `archive-push`, `archive-pull`, `camera-ingest` and `resources-sync`; `/archive` and `/retrieve`; the scaffolds for the archive, the camera library and the resources; one hourly job.                              |
 | `telegram`       | `tg-send`, and the channel that makes `notify --urgent` reach your phone.                                                                                                                                           |
 | `app-cloudflare` | `new-app web`, `ssr` and `site` (Workers and D1, deploy only on green CI, a health route that names what is missing, errors to any Sentry-compatible DSN), `https-check`, and the skills `cloudflare-app` and `d1`. |
+| `fleet`          | `fleet add`, `list` and `check` for other machines, `fleet-probe` (a read-only snapshot over ssh), `/machine-add`, the skill `fleet`, and the Machines list on the console's This Mac page.                         |
 
 More packs move out of the core one at a time; `claude-computer pack list` shows what your release has. A pack's code, scaffolds and tests all live in its folder: `templates/` for what its tools copy out (the vault's skeleton, the analytics defaults), `plugin/hooks/hooks.json` for a hook its plugin brings (the vault's).

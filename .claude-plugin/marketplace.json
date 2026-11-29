@@ -48,6 +48,12 @@
       "source": "./packs/app-cloudflare/plugin",
       "description": "Claude's side of the app-cloudflare pack: building, deploying and running a web app or site on Workers and D1.",
       "category": "productivity"
+    },
+    {
+      "name": "operator-fleet",
+      "source": "./packs/fleet/plugin",
+      "description": "Claude's side of the fleet pack: adding, probing and checking other machines.",
+      "category": "productivity"
     }
   ]
 }

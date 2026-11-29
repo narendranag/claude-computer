@@ -1,0 +1,426 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""fleet — your other machines: add one to docs/FLEET.md with a record made from a read-only probe, list them, check them against their records.
+
+A machine that is not in `docs/FLEET.md` (in your instance) is out of scope: nothing here probes or checks it.
+Each listed machine has one record, `machines/<host>.md`, in the same format as this Mac's (docs/CONTRACTS.md).
+`fleet` only reads other machines through `fleet-probe`: it runs a fixed script over `ssh <alias> sh -s` and
+sends nothing else; it writes nothing on them. The ssh user for each alias is set in `~/.ssh/config`: it is
+never guessed or tried in a loop, and an alias with `user@` in it is refused.
+
+Usage:
+  fleet add <host> --role TEXT [--ssh ALIAS] [--dry-run] [--json]
+  fleet list [--json]
+  fleet check [<host>] [--json]
+
+  add     probe <host> (this Mac when <host> is this Mac's name), then add its row to docs/FLEET.md (made from the
+          pack's template when missing) and write machines/<host>.md from the probe, with every `(checked)` section
+          dated. A record that exists is kept as it is: one writer per record. It prints what to review.
+          --ssh ALIAS  the name ssh resolves in ~/.ssh/config (default: <host>)
+          --dry-run    probe (read-only) and print what would be written; write nothing
+  list    each machine in docs/FLEET.md: its role, whether the last probe reached it (yes, no or not checked) and
+          how old its record is. It reads the last `fleet add` or `fleet check`; it contacts nothing.
+  check   probe <host> (default: every machine in docs/FLEET.md) and diff the probe against its record with
+          `map-check --host <host> --probe -`: listening ports and scheduled jobs. Everything else (Homebrew,
+          settings, secrets) cannot be read from a probe and is reported as not checked. Writes the summary
+          the console shows (summary/fleet.json in $CC_STATE).
+
+<host> is a name made of letters, digits, '-' and '_'. A host that is not in docs/FLEET.md exits 5 for `check`.
+
+Exit codes: 0 ok (check: every machine reached, no drift) · 1 drift, no record, or a probe that failed · 2 usage ·
+3 ssh is missing · 5 no docs/FLEET.md, or the host is not in it · 75 a host could not be reached (try later)
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent / "lib"))
+import cc  # noqa: E402
+import contracts  # noqa: E402
+import probe  # noqa: E402
+
+HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$")
+ALIAS_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+ROW_HOST = re.compile(r"^`([A-Za-z0-9][A-Za-z0-9_-]*)`")
+ROW_SSH = re.compile(r"`ssh ([^`\s]+)`")
+PACK = cc.product_path("packs", "fleet")  # the pack's folder in the release this tool runs from
+TEMPLATE = PACK / "templates" / "FLEET.md"
+FRESH_FOR = 86400
+UNKNOWN = -1  # in the summary: not checked
+
+
+def fleet_path() -> Path:
+    return cc.home_path("docs", "FLEET.md")
+
+
+def clean(text: str, limit: int = 80) -> str:
+    """Text from a probe or the command line, made safe to write into the Markdown record and its front matter."""
+    return re.sub(r"[^\w .,:@/+()=%-]", "?", text.strip())[:limit]
+
+
+def today() -> str:
+    return contracts.utc_now().date().isoformat()
+
+
+# ---------------------------------------------------------------- FLEET.md
+
+
+def parse_fleet(text: str) -> list[dict]:
+    """The rows of the Machines table: host, role, ssh alias, local."""
+    rows = []
+    for line in text.splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        m = ROW_HOST.match(cells[0]) if cells else None
+        if not m or len(cells) < 3:
+            continue
+        host = m.group(1)
+        ssh = ROW_SSH.search(cells[2])
+        rows.append({"host": host, "role": cells[1], "ssh": ssh.group(1) if ssh else host, "local": host == cc.host()})
+    return rows
+
+
+def table_row(host: str, role: str, reach: str) -> str:
+    return f"| `{host}` ([record](../machines/{host}.md)) | {role.replace('|', '/')} | {reach} |"
+
+
+def insert_row(text: str, row: str) -> str | None:
+    """The text with `row` at the end of the Machines table, or None when it has no such table."""
+    lines = text.split("\n")
+    head = next((i for i, l in enumerate(lines) if re.match(r"^\|\s*Machine\s*\|", l)), None)
+    if head is None:
+        return None
+    end = head
+    while end + 1 < len(lines) and lines[end + 1].startswith("|"):
+        end += 1
+    lines.insert(end + 1, row)
+    return "\n".join(lines)
+
+
+def this_mac_row() -> str | None:
+    """A row for this Mac, when it has a record: it is the machine you are on."""
+    host = cc.host()
+    rec = contracts.read_machine(cc.machine_file(host))
+    if rec.data is None:
+        return None
+    role = clean(str(rec.data["frontmatter"].get("role") or "this Mac"))
+    return table_row(host, role, "You are on it")
+
+
+def load_fleet(create: bool) -> tuple[str, bool]:
+    """(the text of docs/FLEET.md, whether it had to be made from the template)."""
+    p = fleet_path()
+    if p.is_file():
+        return p.read_text(encoding="utf-8"), False
+    if not create:
+        raise cc.CCError(cc.EX_CONFIG, "no docs/FLEET.md in your instance: add a machine with `fleet add <host> --role TEXT`")
+    if not TEMPLATE.is_file():
+        raise cc.CCError(cc.EX_CONFIG, f"the pack's template is missing: {TEMPLATE}")
+    text = TEMPLATE.read_text(encoding="utf-8")
+    me = this_mac_row()
+    return (insert_row(text, me) or text) if me else text, True
+
+
+# ---------------------------------------------------------------- probing
+
+
+def run_probe(alias: str | None) -> tuple[int, str, str]:
+    """(exit code, output, error) of `fleet-probe` for this Mac (alias None) or for an ssh alias."""
+    tool = PACK / "bin" / "fleet-probe"
+    cmd = [str(tool)] if alias is None else [str(tool), alias]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
+    except subprocess.TimeoutExpired:
+        return cc.EX_TEMPFAIL, "", "the probe timed out"
+    except OSError as e:
+        return cc.EX_FAIL, "", str(e)
+    return r.returncode, r.stdout, r.stderr.strip()
+
+
+def probe_or_die(host: str, alias: str | None) -> tuple[dict, str]:
+    rc, out, err = run_probe(alias)
+    if rc != 0:
+        raise cc.CCError(rc if rc in (cc.EX_DEPS, cc.EX_TEMPFAIL) else cc.EX_FAIL, f"{host}: {err or 'the probe failed'}")
+    sections, complete = probe.parse(out)
+    if not complete:
+        raise cc.CCError(cc.EX_FAIL, f"{host}: the probe was cut short (no ###END line)")
+    return sections, out
+
+
+# ---------------------------------------------------------------- the summary the console reads
+
+
+def write_summary(updates: dict[str, dict], hosts: list[str]) -> None:
+    """summary/fleet.json: per host `reachable.<h>` (1 yes, 0 no, -1 not checked), `probed.<h>` (epoch seconds, 0 never),
+    `drift.<h>` (-1 not checked) and `notchecked.<h>` (sections a probe could not diff), plus totals. It keeps what the last
+    run knew of the hosts this run did not touch, and drops hosts that left docs/FLEET.md."""
+    prior = contracts.read_summary("fleet")
+    old = (prior.data or {}).get("counts", {}) if isinstance(prior.data, dict) else {}
+    counts: dict[str, int] = {}
+    errors: list[str] = []
+    for h in hosts:
+        new = updates.get(h, {})
+        counts[f"reachable.{h}"] = new.get("reachable", old.get(f"reachable.{h}", UNKNOWN))
+        counts[f"probed.{h}"] = new.get("probed", old.get(f"probed.{h}", 0))
+        counts[f"drift.{h}"] = new.get("drift", old.get(f"drift.{h}", UNKNOWN))
+        counts[f"notchecked.{h}"] = new.get("notchecked", old.get(f"notchecked.{h}", 0))
+        if counts[f"reachable.{h}"] == 0:
+            errors.append(f"{h}: not reachable over ssh")
+    reach = [counts[f"reachable.{h}"] for h in hosts]
+    counts |= {"hosts": len(hosts), "reachable": reach.count(1), "unreachable": reach.count(0), "unchecked": reach.count(UNKNOWN),
+               "drift": sum(max(counts[f"drift.{h}"], 0) for h in hosts)}
+    try:
+        contracts.write_summary("fleet", counts, errors, FRESH_FOR)
+    except (OSError, ValueError) as e:
+        print(f"fleet: could not write the summary for the console: {e}", file=sys.stderr)
+
+
+# ---------------------------------------------------------------- add
+
+
+def record_text(host: str, role: str, alias: str | None, sections: dict[str, list[str]]) -> str:
+    me = cc.host()
+    os_f, hw, host_f = probe.fields(sections, "OS"), probe.fields(sections, "HARDWARE"), probe.fields(sections, "HOST")
+    day = (host_f.get("probed") or today())[:10]
+    os_name = clean(os_f.get("name") or os_f.get("kernel") or "unknown")
+    heading = probe.jobs_heading(sections)
+    local = alias is None
+    lines = ["---", f"host: {host}", f"role: {role}", f"kind: {'manager' if local else 'headless'}", f"os: {os_name}",
+             f"ssh: {'local' if local else alias}", f"managed_by: {me}", f"probed: {day}", f"updated: {day}", "---", "",
+             f"# {host}", "",
+             f"Made by `fleet add` on {me} from a read-only probe of {day} (`fleet-probe`). Every `(checked)` section below is that probe's "
+             "answer on that day: read it, delete what you do not want kept, and add what the probe cannot see. Only this record's "
+             f"writer ({me}, or the machine itself) changes it; `fleet check {host}` diffs it against a new probe.", "",
+             "## Identity", "", f"- Role: {role}", f"- OS: {os_name} (probe {day})"]
+    hw_bits = [clean(hw[k]) for k in ("model", "cpu") if hw.get(k)]
+    if hw.get("cores"):
+        hw_bits.append(f"{clean(hw['cores'], 8)} cores")
+    if hw.get("memory"):
+        hw_bits.append(clean(hw["memory"], 12))
+    if hw_bits:
+        lines.append(f"- Hardware: {', '.join(hw_bits)} (probe {day})")
+    disk = sections.get("DISK", [])
+    if len(disk) >= 2 and not disk[0].startswith("#"):
+        lines.append(f"- Disk: `df -h /`: {clean(' '.join(disk[1].split()), 120)} (probe {day})")
+    lines += ["", f"## {heading} (checked)", "", f"From the probe of {day}: scheduled jobs that are not Apple's, by name.", ""]
+    jobs = sorted(probe.jobs(sections))
+    lines += [f"- `{clean(j)}`" for j in jobs] or ["_None found._"]
+    lines += ["", "## Listening ports (checked)", "", f"From the probe of {day}: TCP listeners that are not loopback-only, `<port>` then the process.", ""]
+    ports = probe.ports(sections)
+    lines += [f"- `{p}` — {clean(n)}" for p, n in sorted(ports.items(), key=lambda kv: int(kv[0]) if kv[0].isdigit() else 0)] or ["_None found._"]
+    lines += ["", "## Services", "", f"Running at the probe of {day}; not diffed.", ""]
+    lines += [f"- `{clean(s)}`" for s in probe.services(sections)[:60]] or ["_None found._"]
+    lines += ["", "## Not recorded here", "",
+              "Homebrew packages, editor extensions, settings and secrets cannot be read from a probe, so this record has no "
+              "`(checked)` section for them and `map-check --probe` says \"not checked\" for each. Run `map-check` on the machine itself "
+              "if it has the product installed.", ""]
+    return "\n".join(lines)
+
+
+def cmd_add(args) -> int:
+    host = args.host
+    if not HOST_RE.match(host):
+        raise cc.CCError(cc.EX_USAGE, f"'{host}' is not a host name: use letters, digits, '-' and '_'")
+    local = host == cc.host()
+    alias = None if local else (args.ssh or host)
+    if alias is not None and not ALIAS_RE.match(alias):
+        raise cc.CCError(cc.EX_USAGE, f"'{alias}' is not an ssh alias: it is a name from ~/.ssh/config, with no 'user@' (the user is set there)")
+    role = clean(args.role.replace("#", ""), 100)
+    if not role:
+        raise cc.CCError(cc.EX_USAGE, "--role needs some words: what the machine is for")
+    text, made = load_fleet(create=True)
+    rows = parse_fleet(text)
+    new_text = text
+    row_state = "kept"
+    if not any(r["host"] == host for r in rows):
+        new_text = insert_row(text, table_row(host, role, "You are on it" if local else f"`ssh {alias}`"))
+        if new_text is None:
+            raise cc.CCError(cc.EX_FAIL, "docs/FLEET.md has no table that starts `| Machine |`: add the row by hand, then run `fleet check`")
+        row_state = "added"
+    sections, _ = probe_or_die(host, alias)  # nothing is written until the probe has answered
+    rec_path = cc.machine_file(host)
+    rec_state = "kept" if rec_path.is_file() else "written"
+    result = {"host": host, "ssh": alias, "fleet_md": row_state + (", made from the template" if made else ""), "record": rec_state,
+              "probed": probe.fields(sections, "HOST").get("probed"), "dry_run": args.dry_run}
+    if not args.dry_run:
+        if row_state == "added" or made:
+            contracts.atomic_write(fleet_path(), new_text)
+        if rec_state == "written":
+            contracts.atomic_write(rec_path, record_text(host, role, alias, sections))
+        write_summary({host: {"reachable": 1, "probed": int(contracts.utc_now().timestamp()), "drift": UNKNOWN}}, [r["host"] for r in parse_fleet(new_text)])
+    review = [f"docs/FLEET.md: the row for {host} ({role}) is {row_state}; is the role right?",
+              (f"machines/{host}.md: " + ("written from the probe" if rec_state == "written" else "already there, so it was NOT touched: its writer is the one who changes it"))
+              + f". Read its `(checked)` sections ({probe.jobs_heading(sections)}, Listening ports) before you trust them.",
+              "Not recorded: Homebrew, settings and secrets, which a probe cannot see.",
+              f"`fleet check {host}` diffs the record against a new probe."]
+    result["review"] = review
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        verb = "would be" if args.dry_run else "is"
+        print(f"{host}: probed {result['probed']}; docs/FLEET.md {verb} {result['fleet_md']}; machines/{host}.md {verb} {rec_state}.")
+        print("Review:")
+        for r in review:
+            print(f"  - {r}")
+    return 0
+
+
+# ---------------------------------------------------------------- list
+
+
+def host_view(row: dict, counts: dict, have: bool, t: dt.datetime) -> dict:
+    host = row["host"]
+    r = counts.get(f"reachable.{host}", UNKNOWN) if have else UNKNOWN
+    probed = counts.get(f"probed.{host}", 0) if have else 0
+    drift = counts.get(f"drift.{host}", UNKNOWN) if have else UNKNOWN
+    rec = contracts.read_machine(cc.machine_file(host))
+    upd = (rec.data or {}).get("frontmatter", {}).get("updated") if isinstance(rec.data, dict) else None
+    age = None
+    try:
+        age = (t.date() - dt.date.fromisoformat(upd)).days if upd else None
+    except ValueError:
+        pass
+    return {"host": host, "role": row["role"], "ssh": None if row["local"] else row["ssh"], "local": row["local"],
+            "reachable": {1: "yes", 0: "no"}.get(r, "not checked"),
+            "probed": dt.datetime.fromtimestamp(probed, dt.timezone.utc).isoformat() if probed else None,
+            "drift": drift if drift >= 0 else None, "record": rec.status, "record_updated": upd, "record_age_days": age}
+
+
+def cmd_list(args) -> int:
+    text, _ = load_fleet(create=False)
+    s = contracts.read_summary("fleet")
+    counts = s.data.get("counts", {}) if isinstance(s.data, dict) else {}
+    t = contracts.utc_now()
+    hosts = [host_view(r, counts, isinstance(s.data, dict), t) for r in parse_fleet(text)]
+    if args.json:
+        print(json.dumps({"summary": s.status, "hosts": hosts}, indent=2))
+        return 0
+    if not hosts:
+        print("docs/FLEET.md lists no machine: add one with `fleet add <host> --role TEXT`.")
+        return 0
+    if not isinstance(s.data, dict):
+        print(f"Not checked: no fleet probe has run yet ({s.status}); `fleet check` runs one.", file=sys.stderr)
+    w = max(len(h["host"]) for h in hosts)
+    print(f"{'host'.ljust(w)}  {'reachable'.ljust(11)}  {'record'.ljust(18)}  role")
+    for h in hosts:
+        age = {"ok": f"{h['record_age_days']} d old" if h["record_age_days"] is not None else "ok, no date"}.get(h["record"], h["record"])
+        print(f"{h['host'].ljust(w)}  {h['reachable'].ljust(11)}  {age.ljust(18)}  {h['role']}")
+    return 0
+
+
+# ---------------------------------------------------------------- check
+
+
+def map_check(host: str, probe_text: str) -> dict:
+    """Run `map-check --host H --probe -` and read what it said."""
+    r = subprocess.run([str(cc.product_path("bin", "map-check")), "--host", host, "--probe", "-"], input=probe_text,
+                       capture_output=True, text=True, timeout=300, check=False)
+    out = {"exit": r.returncode, "output": r.stdout.rstrip(), "drift": None, "not_checked": [], "failed": []}
+    last = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else ""
+    if r.returncode in (0, 1):
+        m = re.search(r"\] (?:no drift|(\d+) drift items?)", last)
+        if m:
+            out["drift"] = int(m.group(1) or 0)
+        n = re.search(r"not checked: ([^;]+)", last)
+        out["not_checked"] = [x.strip() for x in n.group(1).split(",")] if n else []
+        c = re.search(r"could not be checked: (.+)$", last)
+        out["failed"] = [x.strip() for x in c.group(1).split(",")] if c else []
+    else:
+        out["output"] = (r.stdout + r.stderr).rstrip()
+    return out
+
+
+def cmd_check(args) -> int:
+    text, _ = load_fleet(create=False)
+    rows = parse_fleet(text)
+    if args.host:
+        rows_to_check = [r for r in rows if r["host"] == args.host]
+        if not rows_to_check:
+            raise cc.CCError(cc.EX_CONFIG, f"{args.host} is not in docs/FLEET.md, so it is out of scope: `fleet add {args.host} --role TEXT` lists it")
+    else:
+        rows_to_check = rows
+    updates: dict[str, dict] = {}
+    report = []
+    bad = unreachable = False
+    for r in rows_to_check:
+        host = r["host"]
+        item = {"host": host, "reachable": "not checked", "drift": None, "not_checked": [], "message": ""}
+        rc, out, err = run_probe(None if r["local"] else r["ssh"])
+        sections, complete = probe.parse(out) if rc == 0 else ({}, False)
+        now = int(contracts.utc_now().timestamp())
+        if rc == cc.EX_DEPS:
+            raise cc.CCError(cc.EX_DEPS, err or "ssh is not installed")
+        if rc == cc.EX_TEMPFAIL:
+            item |= {"reachable": "no", "message": err or "could not be reached"}
+            updates[host] = {"reachable": 0, "probed": now, "drift": UNKNOWN}
+            unreachable = True
+        elif rc != 0 or not complete:
+            item["message"] = err or "the probe was cut short"
+            updates[host] = {"probed": now, "drift": UNKNOWN}
+            bad = True
+        else:
+            item["reachable"] = "yes"
+            mc = map_check(host, out)
+            if mc["exit"] == cc.EX_CONFIG:
+                item["message"] = f"not checked: no record at machines/{host}.md (`fleet add` writes one)"
+                updates[host] = {"reachable": 1, "probed": now, "drift": UNKNOWN}
+                bad = True
+            elif mc["drift"] is None:
+                item["message"] = f"not checked: map-check said: {mc['output'][-300:]}"
+                updates[host] = {"reachable": 1, "probed": now, "drift": UNKNOWN}
+                bad = True
+            else:
+                # a section that could not be checked leaves the count incomplete: with no drift found, it is unknown, never 0
+                known = mc["drift"] if mc["drift"] or not mc["failed"] else UNKNOWN
+                item |= {"drift": mc["drift"], "not_checked": mc["not_checked"] + mc["failed"], "message": mc["output"]}
+                updates[host] = {"reachable": 1, "probed": now, "drift": known, "notchecked": len(mc["not_checked"]) + len(mc["failed"])}
+                bad = bad or mc["exit"] != 0
+        report.append(item)
+    write_summary(updates, [r["host"] for r in rows])
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        for item in report:
+            print(f"== {item['host']}: reachable {item['reachable']}" + (f", {item['drift']} drift" if item["drift"] else ""))
+            if item["message"]:
+                print(item["message"])
+    return cc.EX_FAIL if bad else cc.EX_TEMPFAIL if unreachable else 0
+
+
+# ---------------------------------------------------------------- main
+
+
+def run() -> int:
+    if any(a in ("-h", "--help") for a in sys.argv[1:]):
+        print(__doc__)
+        return 0
+    ap = argparse.ArgumentParser(add_help=False, prog="fleet")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("add", add_help=False)
+    a.add_argument("host")
+    a.add_argument("--role", required=True)
+    a.add_argument("--ssh")
+    a.add_argument("--dry-run", action="store_true")
+    a.add_argument("--json", action="store_true")
+    ls = sub.add_parser("list", add_help=False)
+    ls.add_argument("--json", action="store_true")
+    ck = sub.add_parser("check", add_help=False)
+    ck.add_argument("host", nargs="?")
+    ck.add_argument("--json", action="store_true")
+    args = ap.parse_args()
+    return {"add": cmd_add, "list": cmd_list, "check": cmd_check}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    cc.run_main(run)

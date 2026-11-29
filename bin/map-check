@@ -32,10 +32,15 @@ At the end of a run on this machine it writes summary/map-check.json in $CC_STAT
 drift count per section, the security FAIL count, how many sections ran, and any section that could not be
 checked, fresh for a day. The console reads it. A section that cannot be checked is an error and exit 1.
 
-Usage:
-  map-check [--host NAME] [--only brew,vscode,launchd,ports,macparakeet,ripgrep,agent-reach,secrets,settings,security]
+For another machine, `--probe FILE` (`-` reads stdin) takes the output of `fleet-probe <host>` (the fleet pack) in place
+of this machine: only launchd (or systemd) jobs and listening ports can be read from a probe, so they are diffed
+against the record's "## launchd jobs (checked)" (or "## systemd jobs (checked)") and "## Listening ports (checked)";
+every other section is printed as "not checked" and is never counted as a pass. A probe run writes no summary.
 
-Exit codes: 0 no drift · 1 drift or a security FAIL · 2 usage · 5 no machine file
+Usage:
+  map-check [--host NAME] [--probe FILE] [--only brew,vscode,launchd,ports,macparakeet,ripgrep,agent-reach,secrets,settings,security]
+
+Exit codes: 0 no drift in the sections that ran · 1 drift, a security FAIL, or a section that could not be checked · 2 usage · 5 no machine file
 """
 
 from __future__ import annotations
@@ -167,6 +172,29 @@ def check_launchd(text: str) -> list[str]:
     ]
 
 
+def check_jobs_probe(text: str, sections: dict[str, list[str]]) -> list[str]:
+    """The probe's scheduled jobs against the record's `(checked)` jobs: a launchd or systemd section, by the probe's OS."""
+    import probe as fleet_probe  # only a --probe run needs it
+
+    why = fleet_probe.not_checked(sections, "JOBS")
+    if why:
+        raise RuntimeError(why)
+    present = fleet_probe.jobs(sections)
+    expected = checked_section(text, fleet_probe.jobs_heading(sections))
+    return [f"missing: {x}" for x in sorted(unfilled(expected, present))] + [
+        f"unrecorded: {x}" for x in sorted(unmatched(present, expected))
+    ]
+
+
+def check_ports_probe(text: str, sections: dict[str, list[str]]) -> list[str]:
+    import probe as fleet_probe
+
+    why = fleet_probe.not_checked(sections, "PORTS")
+    if why:
+        raise RuntimeError(why)
+    return port_drift(text, fleet_probe.ports(sections))
+
+
 def listening_ports() -> dict[str, str]:
     ports: dict[str, str] = {}
     if shutil.which("lsof"):
@@ -189,7 +217,10 @@ def listening_ports() -> dict[str, str]:
 
 
 def check_ports(text: str) -> list[str]:
-    present = listening_ports()
+    return port_drift(text, listening_ports())
+
+
+def port_drift(text: str, present: dict[str, str]) -> list[str]:
     expected = checked_section(text, "Listening ports")
     # `<process>:*` accepts any port that process listens on (macOS's rapportd picks new ones every boot);
     # it is never "missing", since such a process may not be listening at all.
@@ -316,6 +347,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(add_help=False)
     ap.add_argument("-h", "--help", action="store_true")
     ap.add_argument("--host")
+    ap.add_argument("--probe")
     ap.add_argument("--only", default=",".join(CHECKS))
     try:
         args = ap.parse_args()
@@ -337,6 +369,20 @@ def main() -> int:
     text = mf.read_text()
     fm = frontmatter(text)
 
+    sections: dict[str, list[str]] | None = None
+    if args.probe:
+        import probe as fleet_probe
+
+        try:
+            raw = sys.stdin.read() if args.probe == "-" else Path(args.probe).read_text()
+        except OSError as e:
+            print(f"map-check: cannot read the probe: {e}", file=sys.stderr)
+            return 2
+        sections, complete = fleet_probe.parse(raw)
+        if not complete:
+            print("map-check: the probe is incomplete (it has no ###END line)", file=sys.stderr)
+            return 2
+
     drift = 0
     errors: list[str] = []  # a section that could not be checked: never read as a pass
     counts: dict[str, int] = {}
@@ -351,9 +397,16 @@ def main() -> int:
         "secrets": lambda: check_secrets(fm),
         "settings": check_settings,
     }
-    print(f"[{host}] map-check against machines/{host}.md")
+    if sections is not None:
+        results["launchd"] = lambda: check_jobs_probe(text, sections)
+        results["ports"] = lambda: check_ports_probe(text, sections)
+    skipped: list[str] = []  # sections a probe cannot answer: reported, never counted as a pass
+    print(f"[{host}] map-check against machines/{host}.md" + (" (from a probe)" if sections is not None else ""))
     for name in only:
-        if name == "security":
+        if name == "security" or (sections is not None and name not in ("launchd", "ports")):
+            if sections is not None:
+                skipped.append(name)
+                print(f"\n## {name}: not checked (it needs a run on {host} itself)")
             continue
         try:
             lines = results[name]()
@@ -368,7 +421,7 @@ def main() -> int:
         drift += len(lines)
 
     sec_rc = 0
-    if "security" in only:
+    if "security" in only and sections is None:
         print("\n## security")
         sys.stdout.flush()
         try:
@@ -384,6 +437,11 @@ def main() -> int:
             if sec_rc not in (0, 1):
                 errors.append(f"security: security-check exited {sec_rc}")
 
+    if sections is not None:
+        print(f"\n[{host}] {'no drift' if drift == 0 else f'{drift} drift items'} in {', '.join(c for c in only if c not in skipped) or 'nothing'}"
+              + (f"; not checked: {', '.join(skipped)}" if skipped else "")
+              + (f"; could not be checked: {', '.join(e.split(':')[0] for e in errors)}" if errors else ""))
+        return 0 if drift == 0 and not errors else 1
     print(f"\n[{host}] {'no drift' if drift == 0 else f'{drift} drift items'}; security {'ok' if sec_rc == 0 else 'FAIL'}")
     if args.host in (None, host_name()):  # a run against another machine's record says nothing about this Mac
         write_summary(counts | {"drift": drift, "sections": len(only), "sections_total": len(CHECKS)}, errors)
