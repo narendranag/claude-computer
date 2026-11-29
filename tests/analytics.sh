@@ -14,7 +14,7 @@
 # bash 3.2: no arrays, no mapfile, no ${x^^}.
 set -uo pipefail
 
-cd "$(dirname "$0")/.." || exit 1
+cd -P "$(dirname "$0")/.." || exit 1
 SCRIPT="$PWD/bin/analytics"
 [ -x "$SCRIPT" ] || { echo "bin/analytics is not executable" >&2; exit 1; }
 command -v uv > /dev/null || { echo "uv is required" >&2; exit 1; }

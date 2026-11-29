@@ -28,7 +28,7 @@
 # shellcheck disable=SC2016,SC2088
 set -uo pipefail
 
-cd "$(dirname "$0")/.." || exit 1
+cd -P "$(dirname "$0")/.." || exit 1  # resolved: install.sh prints resolved paths (macOS /var -> /private/var)
 INSTALL="$PWD/install.sh"
 [ -x "$INSTALL" ] || { echo "install.sh is not executable" >&2; exit 1; }
 

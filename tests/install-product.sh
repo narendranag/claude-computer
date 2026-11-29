@@ -27,7 +27,7 @@
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
 
-cd "$(dirname "$0")/.." || exit 1
+cd -P "$(dirname "$0")/.." || exit 1  # resolved, as install.sh prints it
 ROOT="$PWD"
 INSTALL="$ROOT/install.sh"
 [ -x "$INSTALL" ] || { echo "install.sh is not executable" >&2; exit 1; }

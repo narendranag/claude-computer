@@ -26,7 +26,7 @@
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
 
-cd "$(dirname "$0")/.." || exit 1
+cd -P "$(dirname "$0")/.." || exit 1
 REPO="$PWD"
 
 for t in sops age-keygen jq yq git; do
