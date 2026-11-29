@@ -27,9 +27,9 @@ You need a Mac on a recent macOS — recent enough that Homebrew still supports 
    /bin/bash -c "$(curl -fsSL https://claude-computer.com/install.sh)"
    ```
 
-   It installs Xcode's Command Line Tools, Homebrew, `gh` and Claude Code, skipping whatever you already have; creates your private repo from this template — you choose its name; I called mine `sys-admin` — and clones it to `~/claude-computer`, the same folder on every machine whatever the repo is called, because the hooks and permission rules assume it; and puts the first prompt on your clipboard. **You type every password and do every login** — it never reads, writes or asks for a credential.
+   It installs Xcode's Command Line Tools, Homebrew, `gh` and Claude Code, skipping whatever you already have; then installs the product itself, `claude-computer`, under `~/.local/share/claude-computer` (one read-only folder per release, never edited), adds one marked block to `~/.zshrc` so its tools are on your `PATH`, and runs `claude-computer setup`, which makes your own private instance at `~/claude-computer`. **You type every password and do every login** — it never reads, writes or asks for a credential.
 
-   It asks one question: what your private repo should be called. Take the default and you get `<you>/claude-computer` cloned to `~/claude-computer` — and that is **one repo for every machine you own**, so on a second machine you run the same command and it clones that repo instead of creating another. Rather pass the name than be asked? `-- --name sys-admin --dir ~/claude-computer`, the same on every machine ([why, and what happens if you get it wrong](docs/INSTALL.md#one-repo-for-the-whole-fleet)).
+   It asks no question of its own and creates no GitHub repo: your instance is a private repo that `claude-computer setup` makes, and asks first. On a second machine you run the same command and setup joins the repo you already have.
 
    Read it before you run it — it is a shell script from the internet, and the whole premise here is that you stay the one who decides:
 
@@ -43,15 +43,15 @@ You need a Mac on a recent macOS — recent enough that Homebrew still supports 
    /bin/bash -c "$(curl -fsSL https://claude-computer.com/install.sh)" -- --dry-run
    ```
 
-   [`docs/INSTALL.md`](docs/INSTALL.md) has the flags, the exit codes and the same install by hand — the four commands in [The build](#the-build), then one `gh repo create`.
+   [`docs/INSTALL.md`](docs/INSTALL.md) has the flags, the exit codes and the same install by hand.
 
-2. **Hand over** — open Claude Code in your copy:
+2. **Hand over** — open Claude Code in your instance:
 
    ```bash
    cd ~/claude-computer && claude
    ```
 
-   Log in, check the status line reads **⏵⏵ auto mode on**, and paste the first prompt — it is already on your clipboard, and it is also [`docs/FIRST-PROMPT.md`](docs/FIRST-PROMPT.md). From there you log in, grant permissions and decide; Claude does the rest.
+   Log in, check the status line reads **⏵⏵ auto mode on**, and type `/setup`: it is the short command for the steps only you can do (see [`docs/FIRST-PROMPT.md`](docs/FIRST-PROMPT.md)). From there you log in, grant permissions and decide; Claude does the rest.
 
 **A template for getting Claude to run a fleet of machines you own, be your developer, your personal assistant and more.**
 
@@ -142,45 +142,10 @@ Log in, and check the status line reads **⏵⏵ auto mode on** before the first
 > [!IMPORTANT]
 > This template sets `"defaultMode": "auto"` in [`settings/base.json`](settings/base.json), which `bin/settings-build` combines with your own `settings.overlay.json` into `~/.claude/settings.json` — the user-level file, the only place outside managed settings where `auto` takes effect. It is also the built-in starting mode on Pro and Max; where auto mode isn't available for your account or model, sessions start in Manual and the same ask and deny rules apply. Auto mode reduces prompts; it does not guarantee safety. The ask list, the deny list, Time Machine and your own review of anything sensitive are what make it sane.
 
-**Phase 2 — The handover.** Your last solo act:
+**Phase 2 — The handover.** Your last solo act. The installer runs `claude-computer setup`, which makes your instance at `~/claude-computer`; then open Claude Code in it and type `/setup` for the steps only you can do ([`docs/FIRST-PROMPT.md`](docs/FIRST-PROMPT.md)):
 
 ```bash
-cd ~ && gh repo create claude-computer --template narendranag/claude-computer --private --clone
 cd ~/claude-computer && claude
-```
-
-Then paste the prompt from [`docs/FIRST-PROMPT.md`](docs/FIRST-PROMPT.md):
-
-```text
-You are the operator for this computer, my network and the devices on it. Your
-brain is this repo: read CLAUDE.md now and follow it.
-
-Start with this computer. This is a new machine, so run /setup:
-
-1. Identify this machine (hostname, hardware, macOS version). Tell me the
-   hostname you will use as its name in the fleet and let me confirm it or
-   rename the machine first. Then ask me its role (client, build, server) and a
-   one-line purpose. Write machines/<host>.md from
-   templates/instance/machines/_example.md, add it to docs/FLEET.md, and append the decision
-   to docs/DECISIONS.md.
-2. Create an SSH key for this machine only, add it to GitHub with gh, and push
-   this repo.
-3. Install Tailscale and walk me through logging in. Record the
-   Tailscale name in the map.
-4. Install age and sops and run bin/secrets init (--first on the fleet's
-   first machine, then walk me through the paper backup key). Confirm
-   bin/secrets status.
-5. Build ~/.claude/settings.json and install the claude-computer plugin, so the rules, hooks and commands are live.
-6. Install the Brewfile layers for this role, link dotfiles, run
-   macos-defaults.sh. Tell me before each step that needs a password or a
-   macOS permission prompt.
-7. Run bin/map-check and bin/security-check, fix what fails, and update the map.
-
-Rules for the whole session: ask before anything destructive, anything that
-touches credentials, and anything that costs money. I will do every login and
-every step that handles a password myself. Record every decision we make in
-docs/DECISIONS.md. When something is deferred, put it in TASKS.md under Later.
-At the end, commit and push docs/ and tell me what is left.
 ```
 
 **Phases 3–7 — Claude drives.** Foundation (map the host, SSH key, tailnet, install the plugin so hooks are live), environment (Brewfiles by role, dotfiles, macOS defaults, runtimes, Playwright, Agent Reach, the `bin/` wrappers, a first `tg-send`), folders and brains, workflows, and a closing pass that re-captures the Brewfiles from what's actually installed. The order is deliberate: hooks go live before anything assumes sync; Time Machine and the security baseline land before folders fill with data; brains are created only after the tools they call exist.
@@ -368,21 +333,15 @@ vault/
 - [ ] Telegram: `/newbot` with @BotFather → token and chat id → `secrets set`
 - [ ] _Later:_ Google Cloud OAuth client for Gmail, Calendar and Drive ([how](docs/SECRETS.md#getting-each-value))
 
-**2. Install the operator and create your instance** — one line in Terminal.app:
+**2. Install the operator and the product** — one line in Terminal.app:
 
 ```bash
 /bin/bash -c "$(curl -fsSL https://claude-computer.com/install.sh)"
 ```
 
-It installs Xcode's Command Line Tools, Homebrew, `gh` and Claude Code, skipping what you already have, asks what to call your private repo — one repo for the whole fleet, so the same answer on every machine — creates your copy at `~/claude-computer`, and puts the first prompt on your clipboard. You type every password and do every login. Read it first with `curl -fsSL https://claude-computer.com/install.sh | less`, or see what it would do with `… -- --dry-run`. Flags and exit codes: [`docs/INSTALL.md`](docs/INSTALL.md).
+It installs Xcode's Command Line Tools, Homebrew, `gh` and Claude Code, skipping what you already have, then installs the product (`claude-computer`, under `~/.local/share/claude-computer`) and runs `claude-computer setup`, which makes your private instance at `~/claude-computer`. You type every password and do every login. Read it first with `curl -fsSL https://claude-computer.com/install.sh | less`, or see what it would do with `… -- --dry-run`. Flags and exit codes: [`docs/INSTALL.md`](docs/INSTALL.md).
 
-By hand instead: the four commands in [The build](#the-build), then
-
-```bash
-cd ~ && gh repo create claude-computer --template narendranag/claude-computer --private --clone
-```
-
-Without `--template` (an older `gh`, or a mirror): `git clone https://github.com/narendranag/claude-computer.git ~/claude-computer`, then create an empty private repo of your own and point `origin` at it.
+By hand instead: the four commands in [The build](#the-build), then `brew install uv`, a clone of the newest release, its `bin/claude-computer install` and `claude-computer setup` ([the exact lines](docs/INSTALL.md#the-equivalent-by-hand)).
 
 **3. Hand over:**
 
@@ -390,7 +349,7 @@ Without `--template` (an older `gh`, or a mirror): `git clone https://github.com
 cd ~/claude-computer && claude
 ```
 
-Paste [`docs/FIRST-PROMPT.md`](docs/FIRST-PROMPT.md) — the installer already put it on your clipboard. Then do what it asks: log in, grant, decide.
+Type `/setup` ([`docs/FIRST-PROMPT.md`](docs/FIRST-PROMPT.md)) for the steps only you can do. Then do what it asks: log in, grant, decide.
 
 <details>
 <summary><b>What's in the box</b></summary>
