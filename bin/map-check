@@ -15,7 +15,7 @@ Compares, for this host:
                RIPGREP_CONFIG_PATH pointing at it — otherwise every agent's `rg` runs unconfigured
   agent-reach  installed from the commit pinned in setup-tools.sh, yt-dlp and mcporter on PATH, the skill
                in ~/.claude/skills, and `agent-reach doctor --json` for the zero-config channels
-  settings     ~/.claude/settings.json is what `settings-build` makes from claude-global/settings.json and
+  settings     ~/.claude/settings.json is what `settings-build` makes from settings/base.json and
                settings.overlay.json: an edit made there (by Claude Code or by hand) or a pending build is drift
   secrets      this machine's age key matches the age_recipient in its machine file, .sops.yaml matches
                the machine files and secrets/backup.pub, and the store is encrypted to exactly those

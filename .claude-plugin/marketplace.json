@@ -1,0 +1,15 @@
+{
+  "name": "claude-computer",
+  "owner": { "name": "claude-computer" },
+  "metadata": {
+    "description": "The claude-computer plugin: the product's working rules, commands, agents and hooks."
+  },
+  "plugins": [
+    {
+      "name": "claude-computer",
+      "source": "./claude",
+      "description": "Claude's side of claude-computer: the working rules, slash commands, the dashboard designer and the session hooks.",
+      "category": "productivity"
+    }
+  ]
+}

@@ -5,7 +5,7 @@
 # ///
 """dashboard — a live progress page for a long task, in the project's .dashboard/ folder.
 
-The layout is designed once per task by the dashboard designer (claude-global/agents/dashboard-designer.md,
+The layout is designed once per task by the dashboard designer (claude/agents/dashboard-designer.md,
 run headless with no tools and no context but the task's facts, the saved style and design guidance).
 Every later command changes facts only and never calls the designer. Every timestamp comes from this
 computer's clock, and a row keeps its timestamp when its contents don't change.
@@ -83,7 +83,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import cc  # noqa: E402
 
 LIB = cc.ROOT / "lib" / "dashboard"
-AGENT = cc.ROOT / "claude-global" / "agents" / "dashboard-designer.md"
+AGENT = cc.ROOT / "claude" / "agents" / "dashboard-designer.md"
 STYLE_FILE = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "claude-dashboard" / "style.json"
 
 STATUSES = ("pending", "in_progress", "done", "blocked", "cancelled")

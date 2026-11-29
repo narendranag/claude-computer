@@ -17,7 +17,7 @@ Before each numbered phase, tell me in three lines what you are about to do and 
 - `git remote -v`, `ls docs/machines/`, `gh auth status`.
 - Ask me for my name and git email. Copy `dotfiles/gitconfig` to `~/.gitconfig` (back up an existing one to `~/.gitconfig.backup-<date>` and carry over anything personal from it), filling `{{git_name}}` and `{{git_email}}`. Git needs an identity before the first commit below.
 - Install the secret scanner before any commit: `brew install gitleaks`, then `git config core.hooksPath .githooks` (this also turns on the pre-push hook, which runs CI's checks on what you push).
-- **If a `.template` file exists**, this is a fresh copy of the public template becoming your private instance. Check `gh repo view "$(git remote get-url origin)" --json visibility` says `PRIVATE` — stop if it doesn't (name origin: with an `upstream` remote, a bare `gh repo view` reports the public template). Then, after I confirm: delete `.template`; remove the `docs/machines/*` lines and the secrets-store block (from `# The secrets store` to `# end of the secrets-store block`) from `.gitignore`, so machine files, `secrets/secrets.yaml`, `secrets/backup.pub` and `.sops.yaml` can be committed; add the template as a fetch-only remote using the URL in `UPSTREAM` (`git remote add upstream "$(cat UPSTREAM)" && git remote set-url --push upstream DISABLED`); fill the placeholders in `claude-global/CLAUDE.md` (`{{user_name}}` from me, `{{github_user}}` from `gh api user --jq .login`); commit `[<host>] instance: initialise from template` and push. `origin` is still HTTPS here, which `gh` authenticates; phase 2 switches it to SSH.
+- **If a `.template` file exists**, this is a fresh copy of the public template becoming your private instance. Check `gh repo view "$(git remote get-url origin)" --json visibility` says `PRIVATE` — stop if it doesn't (name origin: with an `upstream` remote, a bare `gh repo view` reports the public template). Then, after I confirm: delete `.template`; remove the `docs/machines/*` lines and the secrets-store block (from `# The secrets store` to `# end of the secrets-store block`) from `.gitignore`, so machine files, `secrets/secrets.yaml`, `secrets/backup.pub` and `.sops.yaml` can be committed; add the template as a fetch-only remote using the URL in `UPSTREAM` (`git remote add upstream "$(cat UPSTREAM)" && git remote set-url --push upstream DISABLED`); commit `[<host>] instance: initialise from template` and push. `origin` is still HTTPS here, which `gh` authenticates; phase 2 switches it to SSH.
 
 ## 1. Identity
 
@@ -42,19 +42,20 @@ Before each numbered phase, tell me in three lines what you are about to do and 
 
 This comes before secrets so the deny rules (no `sops decrypt`, no reading `~/.config/sops/`) are in force from here on.
 
-- **`brew install jq` first.** Every hook in `claude-global/hooks/` parses its stdin with `jq`, and phase 6's `brew bundle` is still several phases away. Link the hooks before `jq` exists and they run without a session id, so the Stop hook can't tell a long turn and the Notification hook sends an empty message.
+- **`brew install jq` first.** Every hook in `claude/hooks/` parses its stdin with `jq`, and phase 6's `brew bundle` is still several phases away. Install the plugin before `jq` exists and the hooks run without a session id, so the Stop hook can't tell a long turn and the Notification hook sends an empty message.
 
-Link the **contents** of `claude-global/`, not the directory — `~/.claude` also holds session transcripts and state that must never enter a repo:
+Claude's side is a **plugin**: `claude/` (`.claude-plugin/plugin.json`, `RULES.md`, `commands/`, `agents/`, `hooks/hooks.json`, `skills/`), listed by the marketplace at this repo's root (`.claude-plugin/marketplace.json`). Nothing is linked into `~/.claude`, which also holds session transcripts and state that must never enter a repo, so there is no `~/.claude/CLAUDE.md`, `commands` or `hooks` link to make. If I have a link of that kind from an earlier version (`ls -l ~/.claude`), show it to me and, once I agree, move it to `~/.claude/backup-<date>/`; my own `~/.claude/CLAUDE.md`, commands and hooks stay mine, and the plugin's work beside them. The working rules reach every session from the plugin's SessionStart hook (`claude/RULES.md`), not from a `CLAUDE.md`.
+
+`~/.claude/settings.json` is **built, not linked**: `./bin/settings-build` writes it from `settings/base.json` (the template's; never edit it here) and `settings.overlay.json` at the repo root (mine: what I add, change or take out, each removal with a reason). It also declares this repo as the `claude-computer` marketplace and enables `claude-computer@claude-computer`. If I already have a `~/.claude/settings.json` with permissions or preferences of my own, copy it to `~/.claude/backup-<date>/` first, then `./bin/settings-build --adopt --from ~/.claude/backup-<date>/settings.json` folds the difference into the overlay; show me the overlay, have me give every removal a real `why`, and only then `./bin/settings-build --force` (or `--replace-link` if it was a link). Commit the overlay.
+
+Then add the marketplace and install the plugin, with the CLI, not by hand:
 
 ```
-~/.claude/CLAUDE.md      → ~/claude-computer/claude-global/CLAUDE.md
-~/.claude/commands       → ~/claude-computer/claude-global/commands
-~/.claude/hooks          → ~/claude-computer/claude-global/hooks
+claude plugin marketplace add ~/claude-computer
+claude plugin install claude-computer@claude-computer --scope user
 ```
 
-If any of these already exist, **don't just move them aside**: show me a diff of each against the repo version, propose a merge (my existing hooks and commands into `claude-global/` — this repo is private, so they belong there), apply what I approve, and only then back the originals up to `~/.claude/backup-<date>/` and link.
-
-`~/.claude/settings.json` is **built, not linked**: `./bin/settings-build` writes it from `claude-global/settings.json` (the template's; never edit it here) and `claude-global/settings.overlay.json` (mine: what I add, change or take out, each removal with a reason). If I already have a `~/.claude/settings.json` with permissions or preferences of my own, copy it to `~/.claude/backup-<date>/` first, then `./bin/settings-build --adopt --from ~/.claude/backup-<date>/settings.json` folds the difference into the overlay; show me the overlay, have me give every removal a real `why`, and only then `./bin/settings-build --force` (or `--replace-link` if it was a link). Commit the overlay.
+Neither asks anything. Claude Code copies the plugin into its cache for the version in `claude/.claude-plugin/plugin.json`, so after a `template-pull` run `claude plugin marketplace update claude-computer` and `claude plugin update claude-computer@claude-computer`, then restart Claude Code.
 
 Write the resume line in `TASKS.md` (see top), commit, and tell me to restart Claude Code in `~/claude-computer`. After the restart, confirm the status line shows auto mode. If auto mode isn't available on this account or model, the session starts in Manual; tell me, and carry on — the ask and deny rules work the same.
 

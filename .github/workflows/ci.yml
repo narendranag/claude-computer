@@ -47,7 +47,7 @@ jobs:
           set -euo pipefail
           : > shell-scripts.txt
           : > python-scripts.txt
-          for f in bin/* lib/*.sh ./*.sh tests/*.sh .githooks/* claude-global/hooks/*.sh; do
+          for f in bin/* lib/*.sh ./*.sh tests/*.sh .githooks/* claude/hooks/*.sh; do
             [ -f "$f" ] || continue
             case "$(head -1 -- "$f")" in
               *bash*|*' sh'|*/sh)     echo "$f" >> shell-scripts.txt ;;
@@ -133,6 +133,11 @@ jobs:
       - name: settings-build matrix
         run: ./tests/settings-build.sh
 
+      # claude/ as a plugin: one version with the product, hooks.json paths, RULES.md under its cap,
+      # the SessionStart hook's JSON.
+      - name: plugin-layout checks
+        run: ./tests/plugin-layout.sh
+
       # bin/analytics, offline: plans only, no Google call.
       - name: analytics matrix
         run: ./tests/analytics.sh
@@ -178,22 +183,25 @@ jobs:
       - name: Validate the settings Claude Code loads
         run: |
           set -euo pipefail
-          jq -e . claude-global/settings.json > /dev/null
-          jq -e . claude-global/settings.overlay.example.json > /dev/null
+          jq -e . settings/base.json > /dev/null
+          jq -e . settings/overlay.example.json > /dev/null
+          jq -e . claude/.claude-plugin/plugin.json > /dev/null
+          jq -e . claude/hooks/hooks.json > /dev/null
+          jq -e . .claude-plugin/marketplace.json > /dev/null
           # The overlay is the owner's: the template itself ships only the example, so template-pull never
           # touches an instance's. An instance commits its own (UPSTREAM names the template, not itself).
-          if [ -e claude-global/settings.overlay.json ]; then
+          if [ -e settings.overlay.json ]; then
             case "$(cat UPSTREAM)" in
               *"github.com/$GITHUB_REPOSITORY.git" | *"github.com/$GITHUB_REPOSITORY")
-                echo "the template must not ship claude-global/settings.overlay.json" >&2; exit 1 ;;
+                echo "the template must not ship settings.overlay.json" >&2; exit 1 ;;
             esac
-            jq -e . claude-global/settings.overlay.json > /dev/null
+            jq -e . settings.overlay.json > /dev/null
           fi
           # A typo in a permission rule fails open, so check the shape too.
-          jq -e '.permissions.deny | type == "array" and length > 0' claude-global/settings.json > /dev/null
-          jq -e '.permissions.defaultMode == "auto"' claude-global/settings.json > /dev/null
+          jq -e '.permissions.deny | type == "array" and length > 0' settings/base.json > /dev/null
+          jq -e '.permissions.defaultMode == "auto"' settings/base.json > /dev/null
           # Every rm asks unless the owner opts into the rm-guard hook (docs/TEMPLATE-DECISIONS.md).
-          jq -e '.permissions.ask | index("Bash(rm:*)")' claude-global/settings.json > /dev/null
+          jq -e '.permissions.ask | index("Bash(rm:*)")' settings/base.json > /dev/null
           # Claude never decrypts: the secret-reading commands must be denied, the ones that run or
           # change something with secrets asked, and none of either may be allowed outright.
           jq -e '.permissions as $p
@@ -204,7 +212,7 @@ jobs:
             and (["Bash(secrets set:*)", "Bash(secrets import-env:*)", "Bash(secrets exec:*)",
                   "Bash(secrets admit:*)", "Bash(secrets revoke:*)", "Bash(secrets init:*)"] - $p.ask | length == 0)
             and ([$p.allow[] | select(test("sops (decrypt|edit|exec|set)|secrets (env|exec|set|import-env|backup)|age-keygen"))] | length == 0)' \
-            claude-global/settings.json > /dev/null
+            settings/base.json > /dev/null
       - name: Validate the issue-form templates
         run: |
           set -euo pipefail

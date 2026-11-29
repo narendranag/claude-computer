@@ -765,7 +765,7 @@ unset CC_TEST_REMOTE
 # --------------------------------------------------------------------------
 # The repo name and the clone directory are different things. --name moves the repo on
 # GitHub; the directory stays ~/claude-computer, because the hooks (CC_HOME), every rule in
-# claude-global/settings.json and /setup itself are written against that path.
+# settings/base.json and /setup itself are written against that path.
 #
 # HOME is moved into the case's own temp tree first: with --dir gone from the command line,
 # the installer computes $HOME/claude-computer, and a test must not read the real one.
