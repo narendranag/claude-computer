@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "exclude": ["node_modules", "ios", "android", "dist", "**/*.web.ts", "**/*.web.tsx"]
+}

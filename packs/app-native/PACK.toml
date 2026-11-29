@@ -1,0 +1,24 @@
+# app-native — phone apps on Expo and desktop apps on Tauri. See docs/PACKS.md for the format.
+schema = 1
+name = "app-native"
+summary = "Phone apps on Expo (React Native) and desktop apps on Tauri v2: new-app mobile and desktop, built and tested with no account."
+version = "1.0.0"
+
+[needs]
+packs = []
+# node and pnpm run both scaffolders and every project's scripts; just runs each project's recipes.
+# rustup is Tauri's compiler (new-app desktop only): after installing it, `rustup default stable` once.
+# Tauri also needs Xcode or its Command Line Tools on the Mac (`xcode-select --install`), which Homebrew
+# does not install; a phone app needs Xcode only to run in the iOS simulator.
+brew = ["node", "pnpm", "just", "rustup"]
+# No secrets: a scaffold builds, tests and runs on your machine with none. Store signing keys and
+# upload tokens are yours, set up when you ship.
+secrets = []
+accounts = [
+  "An Apple Developer Program account (paid), only to ship a phone app to TestFlight or the App Store, or to sign and notarize a desktop app for other people; building and running on your own Mac needs none",
+  "A Google Play developer account, only to ship an Android app to the Play Store",
+  "An Expo account, only for EAS Build, Submit and Update; a local run and `expo export` need none",
+]
+
+[ci]
+keep = ["packs/app-native/*"]
