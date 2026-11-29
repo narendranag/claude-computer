@@ -6,32 +6,27 @@
 
 ## Now
 
-- [ ] Release v0.9.0: PR #34, then the tag and the website sync, each on the owner's word. #release
-- [ ] v0.10 — a "try later" exit code (75) in the shared table (`lib/common.sh`, `lib/cc.py`, the cli-tool contract), for offline and busy services; a scheduled check's exit 1 is a report, not a failed job. #v0.10 #core
-- [ ] v0.10 — the fixed dashboard design and a neutral starter `DESIGN.md` replace the designer model (`claude-global/agents/dashboard-designer.md` goes). Tokens accepted 2026-11-29: the fixed design's token names with plain-grey neutrals (light `--bg #f4f4f5`, `--card #ffffff`, `--ink #18181b`, `--muted #62626a`, `--line #d9d9de`; dark `--bg #111113`, `--card #1c1c1f`, `--ink #ececef`, `--muted #93939b`, `--line #2c2c31`), the usual state colours, neutral shadows, no accent; every text pair ≥ 4.5:1, checked by a test. #v0.10 #design
+- [ ] 1.0, step 1 — skeleton: split the product (tools, helpers, Claude's side, packs; installed at a pinned release, never edited) from the instance (a private repo with the map, tasks, decisions, `instance.toml`, `packs.toml`, the settings overlay, the secrets store and the user's own tools). #1.0 #skeleton
+- [ ] 1.0, step 1 — the installer puts the product in its own folder and links its tools onto the user's PATH; one `update` command shows the changelog, then moves to the new release; no file merging. #1.0 #skeleton
+- [ ] 1.0, step 1 — the same repo is a Claude Code plugin marketplace: skills, commands, agents and hooks ship as a versioned plugin; the global rules come from a SessionStart hook (under 10,000 characters); permissions stay in the instance's overlay. #1.0 #skeleton
+- [ ] 1.0, step 1 — `/setup` makes the instance: the private repo, the age key and secrets store, the map of this Mac, the overlay; only GitHub and Claude asked for. A fresh-instance test runs it non-interactively in CI. #1.0 #skeleton
 
 ## Next
 
-- [ ] v0.10 — questions don't stop the work: `dashboard question` with a proposed default and `--hold` for anything that publishes, spends, deletes or touches credentials; a `questions` tool with four endings (answer, accept, park, drop) and an inbox the session acts on; never resolved by a timeout. #v0.10 #core
-- [ ] v0.10 — three pinned subagents (a builder for multi-file work from a plan, a mechanic for edits whose check is written first, a read-only scout), each handing back a DECISION NEEDED block instead of guessing; the global CLAUDE.md says when to delegate and that the main session reviews what comes back. #v0.10 #core
-- [ ] v0.10 — session end as a check: `bye-check` (uncommitted, unpushed, stashed, in nested repos too; a Resume line in TASKS.md) and `/bye`; a `compact-restore` hook that re-prints the Resume line and open tasks after a context compaction. #v0.10 #core
-- [ ] v0.10 — public-repo guard: a scripted commit or push refuses a public repo, or one whose visibility can't be read, unless an override says it is meant to be public; a helper in both libs and a test with a stubbed `gh`. #v0.10 #core
-- [ ] v0.10 — rules in the global CLAUDE.md, each with its why: ask first by consequence (destructive, credentials, money, public), pre-approvals narrow, named and dated in the settings overlay; one session owns commits in a shared repo; no `cd dir &&` chains or tools by full path (they defeat the permission rules). A warn-only hook for the shell rule waits until it proves itself. #v0.10 #core
-- [ ] v0.10 — scripts over prose, enforced: `new-tool <name>` scaffolds a one-file tool with `--help`, `--json`, the shared exit codes, its test and its CI step; a test that the CLAUDE.md tool list matches `bin/`. The CLI stack in `docs/DEV-GUIDELINES.md` and `templates/cli/` moves with it, from Typer + Rich to the one-file `uv run --script` + `argparse` contract. #v0.10 #core
-- [ ] v0.10 — a check that cannot run reports "not checked", never a pass (`map-check`, `security-check`); findings remembered across runs as open, fixed or back, with a known state for an accepted exception. #v0.10 #core
-- [ ] Upstream the CI rule (2026-11-28): CI runs only the jobs a commit can affect (a `changes` job, everything when there is no green baseline, the deploy gate kept), in this repo's workflow and the app templates' — written fresh for the template, not copied. #ci
-- [ ] Before every push: run the denylist lint on the outgoing range (no names, hosts, domains, emails or home paths). #hygiene
+- [ ] 1.0, step 2 — the method: a brains registry, the brain standard and `brains-audit`; `questions` with four endings and a proposed default, never a timeout; `bye-check`, `/bye` and a compact-restore hook; three pinned subagents (builder, mechanic, scout) handing back DECISION NEEDED; the global rules rewritten for a stranger (ask by consequence, dated pre-approvals, one committer per shared repo). #1.0 #method
+- [ ] 1.0, step 2 — carry in the two ready branches: `upstream/guard-tempfail` (public-repo guard, exit code 75) and `upstream/fixed-design` (one dashboard design, a neutral `DESIGN.md` with a contrast test). #1.0 #method
+- [ ] 1.0, step 3 — building: `new-tool` and the tool contract (one-file `uv run --script` + argparse, replacing Typer + Rich), the CLAUDE.md tool list tested against the tools, CI runs only what a commit affects, `notify` with a macOS default; "not checked" is never a pass. #1.0 #build
+- [ ] 1.0, step 4 — packs: `packs/<name>/` with `PACK.toml` (what it needs: accounts, secrets, packages, jobs), `pack list|add|remove|doctor`; first google, vault, research, storage, fleet; then sessions and app-native. #1.0 #packs
+- [ ] 1.0, step 4 — `app-cloudflare` pack, not before the soak ends 📅 2026-12-18: web/ssr/site on Workers + D1, deploy only on green CI for that commit, a health route that names what is missing, errors to any Sentry-compatible DSN; replaces the Next.js + OpenNext scaffold. #1.0 #packs
+- [ ] 1.0, step 5 — words: README and site around the first hour and the daily loop; one short page per principle; 1.0 released, site synced. #1.0 #docs
+- [ ] Drop from the product: `jina`, `library-push`, `feeds-sync`, `project-import`, `new-client` (later, a people pack), the dashboard designer. #1.0
 
 ## Later
 
-- [ ] v0.11 — slim core and packs: `packs/<name>/` with `PACK.toml` (needs: secrets, Brewfile lines, accounts; jobs; CLAUDE.md tool lines; depends-on) and its own `bin/`, `skills/`, `commands/`, `templates/`, `tests/`; the instance's choice in `packs.toml`; `pack list|add|remove|doctor`; `template-pull` applies the core and enabled packs and reports the rest as skipped; an existing instance starts with every pack on. #v0.11 #packs
-- [ ] v0.11 — into packs: `vault` (memory graph, transcripts, commitments), `fleet` (Tailscale, a second machine, headless boxes), `storage` (archive, camera, resources), `google`, analytics, research. #v0.11 #packs
-- [ ] v0.11 — `/setup` for one Mac, asking only for GitHub and Claude and for any other account when a pack needs it; a brains registry (`brains.toml`: path, layer, purpose) with the brain standard and `brains-audit`; the README rewritten around the first hour; a fresh-instance test in CI. #v0.11 #setup
-- [ ] v0.12 — app stack packs, not before the soak ends 📅 2026-12-18: `app-cloudflare` (new-app web/ssr/site, deploy only on green CI for that commit, a health route that names what is missing, no fallback secret, errors to any Sentry-compatible DSN), replacing Next.js + OpenNext in `new-app`, `templates/web/` and `docs/DEV-GUIDELINES.md` and `app-native` (Expo, desktop, a minimum-version contract); optionally a Claude Code plugin marketplace for the skill-only packs. #v0.12
-- [ ] v0.13 — the `sessions` pack: an adapter (list, open, state) with herdr first and tmux second, a briefed `session-open`, startup spaces, a slim sessions console. #v0.13
-- [ ] v0.14 — personal ops: a `people` pack, a start page with bookmarks and an example config, `later`, commitments park and nudge, a morning brief that reads each brain's published summary, core `notify` with backends. #v0.14
-- [ ] Study the fleet again from 2026-11-29: new decisions and commits, ranked lessons, then tasks here. Monthly. #study
+- [ ] Study the fleet again from 2026-11-29: new decisions and commits, ranked lessons, then tasks here; monthly. #study
+- [ ] Before 1.0: the owner runs the first hour on a clean macOS account. #1.0
 
 ## Done
 
-- [x] The rebuild plan as tasks; the field study of the fleet since v0.8.0 (2026-11-29). #study
+- [x] v0.9.0 released: #34 merged, tagged 2026-11-29; the site stays on 0.8 until 1.0. #release
+- [x] The field study of the fleet since 0.8 and the renewal plan; the owner chose 1.0 on main, the hybrid distribution, both ready branches held for 1.0 (2026-11-29). #study
