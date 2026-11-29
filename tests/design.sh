@@ -16,7 +16,7 @@
 # bash 3.2: no arrays, no mapfile, no ${x^^}. The checks themselves are Python 3, stdlib only.
 set -uo pipefail
 
-cd "$(dirname "$0")/.." || exit 1
+cd -P "$(dirname "$0")/.." || exit 1
 command -v python3 > /dev/null || { echo "python3 is required" >&2; exit 1; }
 
 python3 -I - claude/DESIGN.md lib/dashboard/style.css <<'PY'

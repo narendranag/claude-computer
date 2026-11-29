@@ -18,7 +18,7 @@
 # bash 3.2: no arrays, no mapfile, no ${x^^}.
 set -uo pipefail
 
-cd "$(dirname "$0")/.." || exit 1
+cd -P "$(dirname "$0")/.." || exit 1
 ROOT="$PWD"
 command -v uv > /dev/null || { echo "uv is required" >&2; exit 1; }
 

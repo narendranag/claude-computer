@@ -31,7 +31,7 @@
 # shellcheck disable=SC2015
 set -uo pipefail
 
-cd "$(dirname "$0")/.." || exit 1
+cd -P "$(dirname "$0")/.." || exit 1
 ROOT="$PWD"
 CMD="$ROOT/bin/claude-computer"
 [ -x "$CMD" ] || { echo "bin/claude-computer is not executable" >&2; exit 1; }

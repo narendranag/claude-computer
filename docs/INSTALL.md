@@ -6,7 +6,15 @@ One command, on a Mac you have just opened:
 /bin/bash -c "$(curl -fsSL https://claude-computer.com/install.sh)"
 ```
 
-It puts the operator on the machine — Xcode's Command Line Tools, Homebrew, the GitHub CLI, Claude Code — creates your own private copy of this template, and then stops and tells you the three things only a human can do. It checks what is already there and skips it, so it is safe to run on a machine that is half set up, and safe to run again after one that failed.
+It puts the operator on the machine — Xcode's Command Line Tools, Homebrew, the GitHub CLI, Claude Code — then installs the product itself, `claude-computer`, and hands over to `claude-computer setup`, which makes your own instance. It checks what is already there and skips it, so it is safe to run on a machine that is half set up, and safe to run again after one that failed.
+
+## The product and your instance are two things
+
+**The product** is this repository's releases. The installer puts them under `~/.local/share/claude-computer`: one read-only folder per release, a `current` link to the one in use, and a `bin/` of small wrappers, one per tool. You never edit it, and an update never merges into it; it adds a new release folder and moves the link. `claude-computer update` and `claude-computer rollback` move between releases.
+
+**Your instance** is yours: a small private repo at `~/claude-computer` with your machine map, your secrets store, your decisions and your own tools. `claude-computer setup` makes it, asks for what it needs, and never overwrites a folder that is already there. The installer does not create it, create a GitHub repo or clone anything into your home.
+
+On your `PATH` your instance's `bin/` comes first, then the product's, so a tool of your own with the same name as one of the product's wins.
 
 ## Read it before you run it
 
@@ -30,185 +38,134 @@ And you can see exactly what it would do, changing nothing:
 
 ### Why `bash -c "$(curl …)"` and not `curl … | bash`
 
-The pipe form would put the download on standard input, and standard input is where the Homebrew installer reads your password and where `gh auth login` reads your answers. With the script on stdin, both of them hang or fail. The `bash -c "$(…)"` form keeps your terminal attached.
+The pipe form would put the download on standard input, and standard input is where the Homebrew installer reads your password, where `gh auth login` reads your answers and where `claude-computer setup` asks its questions. With the script on stdin, all three hang or fail. The `bash -c "$(…)"` form keeps your terminal attached.
 
-The script checks for this: a real run with no terminal on stdin prints the right form and exits 2 rather than starting something it cannot finish. `--dry-run`, `--help` and `--version` change nothing, so those do work down a pipe — `curl -fsSL https://claude-computer.com/install.sh | bash -s -- --dry-run` is fine, and it says so once. Down a pipe a dry run asks nothing at all; with a terminal it asks the one question below, which changes nothing either.
-
-## One repo for the whole fleet
-
-**Use the same name on every machine.** With no flags the installer asks you one question:
-
-```text
-  What should your private repo be called? It is ONE repo for every machine you own: use the same name on each.
-  Repo name [claude-computer]:
-```
-
-`--name` is the name of that GitHub repo, and the design is one private repo shared by the whole fleet. Every machine clones that same repo. That is what lets the laptop see and fix the Mini, keeps one `docs/FLEET.md`, and keeps one append-only `docs/DECISIONS.md`. Answer `mini-admin` on the Mini and `air-admin` on the Air and you get two separate brains that know nothing about each other — the "each machine keeps its own map" setup the [README](../README.md#what-id-tell-my-past-self) says fell apart.
-
-The default, `claude-computer`, is right for almost everyone: a private `<you>/claude-computer` cloned to `~/claude-computer`. You need another name in two cases — you want one, `sys-admin` say, or `<you>/claude-computer` is taken by something that is not your instance. The common version of the second is a **contributor who forked this template**: your fork is `<you>/claude-computer`, it is public, and a map of your machines must never go there. The installer checks and will not use it.
-
-### How it plays out
-
-**First machine.** Run the one-liner, answer the question, and it creates the private repo from the template:
-
-```bash
-/bin/bash -c "$(curl -fsSL https://claude-computer.com/install.sh)"
-```
-
-Scripted, or if you would rather not be asked — and this is the form to use on every machine after the first:
-
-```bash
-/bin/bash -c "$(curl -fsSL https://claude-computer.com/install.sh)" -- --name sys-admin --dir ~/claude-computer
-```
-
-**Every later machine.** The same command, the same answer. The installer sees that the private repo already exists and takes the second-machine path: it clones the repo instead of creating one, and says so.
-
-```text
-  → octocat/sys-admin already exists on GitHub — cloning it instead of creating it (this is the second-machine path)
-  ✓ it is private and not a template — an instance, as expected
-  same repo on every machine: this one will appear as machines/mini.md
-```
-
-`/setup` then asks only what is specific to that machine. It does not offer to initialise a fresh instance: `.template` was deleted on the first machine, so a clone does not have it.
-
-### Where per-machine identity comes from
-
-**The hostname. The repo name plays no part.** [`CLAUDE.md`](../CLAUDE.md) has Claude run `scutil --get LocalHostName`, read or write `machines/<host>.md`, and tag its commits `[<host>]`.
-
-So if you want machines to show up as `mini` and `air`, set those as the hostnames — the fleet files become `machines/mini.md` and `machines/air.md`. The unambiguous route is one command per machine, and it is yours to run because it needs `sudo`:
-
-```bash
-sudo scutil --set LocalHostName mini
-```
-
-The same name in the GUI lives in System Settings, under Sharing, as the local hostname; the exact wording moves between macOS releases, and the command above is the same thing without the hunt. Do it before `/setup`, or you will have a `machines/Someones-MacBook-Pro.md` to rename. The installer says which file this machine will be, and warns when the hostname is one macOS made up.
-
-A name like `fleet` or `sys-admin` for the one shared repo fits this better than a per-machine name does.
-
-### Keep the directory the same everywhere too
-
-A different `--dir` per machine is possible and is a bad idea. The hooks in `claude/hooks/` default to `~/claude-computer` through `CC_HOME`, every permission rule in [`settings/base.json`](../settings/base.json) is written against `~/claude-computer/bin/…`, and `/setup` stops if `pwd` is anything else. A different path on one machine means rules that never match — and an _ask_ rule that does not match fails open, so the prompt you meant to get does not arrive — plus a `CC_HOME` you have to remember to export.
-
-The repo name does not move the directory: `--name sys-admin` alone still clones to `~/claude-computer`. Only an explicit `--dir` changes it.
-
-### If you get it wrong
-
-**Two repos, one per machine.** Pick the one to keep. Move the other's `machines/<host>.md` across, add its row to `docs/FLEET.md` and its lines to `docs/DECISIONS.md`, then on that machine point the clone at the keeper and pull:
-
-```bash
-cd ~/claude-computer
-git remote set-url origin git@github.com:<you>/sys-admin.git
-git fetch origin && git reset --hard origin/main
-```
-
-The reset discards that clone's own history, which is why the machine file moves across first — the two repos are separate template copies and share no commits. Then archive or delete the repo you dropped (`gh repo archive <you>/air-admin`), so nobody clones it by accident later.
-
-**The clone is in the wrong directory.** Move it and re-link, rather than setting `CC_HOME` — the environment variable fixes the hooks and nothing else, and the permission rules and `/setup` still expect the path:
-
-```bash
-mv ~/sys-admin ~/claude-computer
-```
-
-Then rebuild `~/.claude/settings.json` and re-add the plugin from the new path (`settings-build` writes the marketplace's path) — phase 4 of `/setup`; ask Claude to redo it. Check `map-check` runs afterwards.
+The script checks for this: a real run with no terminal on stdin prints the right form and exits 2 rather than starting something it cannot finish. `--dry-run`, `--help` and `--version` change nothing, so those do work down a pipe — `curl -fsSL https://claude-computer.com/install.sh | bash -s -- --dry-run` is fine, and it says so once.
 
 ## What it does, in order
 
-Before it changes anything it prints a checklist — `✓` what you have, `→` what it will install, `!` what needs you — and asks once whether to go ahead.
+Before it changes anything it prints a checklist — `✓` what you have, `→` what it will install, `!` what needs you — and asks once whether to go ahead. It asks you nothing else.
 
-**The question.** With no `--name` and a terminal, it asks what your private repo should be called before anything else, and prints `repo: <you>/<name> · directory: ~/claude-computer` so the two are never confused. `--yes`, `--name` and a run with no terminal skip it. See [One repo for the whole fleet](#one-repo-for-the-whole-fleet).
+**Preflight.** macOS only (a Linux box exits 3: headless machines are managed from a Mac over SSH, never set up this way). macOS version and chip — the MacParakeet dictation and transcript pipeline is Apple silicon only, and the Brewfile skips it on Intel. Whether `github.com` is reachable, whether there is enough disk, and whether you are an administrator, because Homebrew needs one. Then the state of each component, what the product step would do, and the URLs it will fetch.
 
-**Preflight.** macOS only (a Linux box exits 3: headless machines are managed from a Mac over SSH, never set up this way). macOS version and chip — the MacParakeet dictation and transcript pipeline is Apple silicon only, and the Brewfile skips it on Intel. Whether `github.com` is reachable, whether there is enough disk, and whether you are an administrator, because Homebrew needs one. Then the state of each component, and the URLs it will fetch.
+| Step                      | What happens                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **1. Command Line Tools** | `xcode-select --install` opens a macOS dialog — you click **Install**. The script then waits up to 30 minutes, polling until the developer directory `xcode-select -p` names actually holds a `git` and a `clang`, and those two run. It checks the directory rather than just asking `xcode-select`, because a stale developer path after an OS upgrade leaves `xcode-select -p` answering while the tools underneath are gone — and because running `/usr/bin/git` before the tools exist pops the install dialog by itself.                                                                                                                      |
+| **2. Homebrew**           | Runs Homebrew's own installer, interactively, exactly as Homebrew documents it. **It asks for your password** — that is Homebrew, not this script, and it prints everything it is about to do first. Afterwards the script makes `brew` work in its own process, and appends the one `eval "$(… shellenv)"` line Homebrew asks for to `~/.zprofile` if it is not there already, telling you exactly what it appended.                                                                                                                                                                                                                               |
+| **3. GitHub CLI**         | `brew install gh`. If you are not logged in, `gh auth login` runs and **you** answer it — take the defaults, GitHub.com over HTTPS, authenticate in a browser. Setup uses `gh` to make your private instance repo, so it has to be logged in; you need no SSH key yet.                                                                                                                                                                                                                                                                                                                                                                              |
+| **4. Claude Code**        | `brew install --cask claude-code`, unless a Claude Code is already there. It looks for `claude` on `PATH`, the cask, and the native installer at `~/.local/bin/claude` or `~/.claude/local` — if it finds any of them it leaves them alone rather than installing a second copy.                                                                                                                                                                                                                                                                                                                                                                    |
+| **5. The product**        | `brew install uv` if you have no `uv` (`claude-computer` runs on it). Then it gets the product's own installer from the release it is about to install: it reads the repository's release tags, takes the newest stable one (`--pre` lets prereleases count), and shallow-clones that tag to a temporary folder. It runs that folder's `bin/claude-computer install`, which mirrors the repository under `~/.local/share/claude-computer`, checks the release out read-only, makes it `current`, writes the wrappers, builds `~/.claude/settings.json` and adds Claude's plugin. The temporary folder is removed. Then the `~/.zshrc` block, below. |
+| **6. Hand over**          | Runs `claude-computer setup`. When it finishes, tells you to open a new terminal window, start `claude` in your instance and check the status line reads **⏵⏵ auto mode on**.                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
-| Step                      | What happens                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **1. Command Line Tools** | `xcode-select --install` opens a macOS dialog — you click **Install**. The script then waits up to 30 minutes, polling until the developer directory `xcode-select -p` names actually holds a `git` and a `clang`, and those two run. It checks the directory rather than just asking `xcode-select`, because a stale developer path after an OS upgrade leaves `xcode-select -p` answering while the tools underneath are gone — and because running `/usr/bin/git` before the tools exist pops the install dialog by itself.                                                                                                                                           |
-| **2. Homebrew**           | Runs Homebrew's own installer, interactively, exactly as Homebrew documents it. **It asks for your password** — that is Homebrew, not this script, and it prints everything it is about to do first. Afterwards the script makes `brew` work in its own process, and appends the one `eval "$(… shellenv)"` line Homebrew asks for to `~/.zprofile` if it is not there already, telling you exactly what it appended.                                                                                                                                                                                                                                                    |
-| **3. GitHub CLI**         | `brew install gh`. If you are not logged in, `gh auth login` runs and **you** answer it — take the defaults, GitHub.com over HTTPS, authenticate in a browser. This template creates a per-machine SSH key of its own later, during `/setup`; you do not need one now.                                                                                                                                                                                                                                                                                                                                                                                                   |
-| **4. Claude Code**        | `brew install --cask claude-code`, unless a Claude Code is already there. It looks for `claude` on `PATH`, the cask, and the native installer at `~/.local/bin/claude` or `~/.claude/local` — if it finds any of them it leaves them alone rather than installing a second copy.                                                                                                                                                                                                                                                                                                                                                                                         |
-| **5. Your private copy**  | `gh repo create claude-computer --template narendranag/claude-computer --private`, then confirms the new repo really is private and clones it to `~/claude-computer`. GitHub finishes copying the template asynchronously, so the script polls the clone for up to 60 seconds until the files arrive. It then verifies `CLAUDE.md` and `docs/FIRST-PROMPT.md` are in it — plus `.template` when the copy came straight from the template, which a second machine's clone will not have, because `/setup` deletes it. Finally `git config core.hooksPath .githooks`, which arms the gitleaks pre-commit scan. The `upstream` remote is `/setup`'s job, not this script's. |
-| **6. Hand over**          | Prints the three remaining steps and copies the first prompt to your clipboard, read out of the clone's own `docs/FIRST-PROMPT.md` so it cannot drift from the file in the repo.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+### The `~/.zshrc` block
 
-Then you do the rest:
+The installer adds one marked block to `~/.zshrc`, and nothing else in the file:
+
+```bash
+# >>> claude-computer >>>
+# Added by the claude-computer installer; it rewrites only what is between these two lines.
+export CC_HOME="${CC_HOME:-$HOME/claude-computer}"
+for _cc_dir in "${CC_DATA:-$HOME/.local/share/claude-computer}/bin" "$CC_HOME/bin"; do
+  case ":$PATH:" in
+    *":$_cc_dir:"*) ;;
+    *) [ -d "$_cc_dir" ] && PATH="$_cc_dir:$PATH" ;;
+  esac
+done
+unset _cc_dir
+export PATH
+# <<< claude-computer <<<
+```
+
+It puts your instance's `bin/` first and the product's `bin/` after it, once each, however many times the file is sourced, and exports `CC_HOME`. It is idempotent: a second run finds the block and, if it is as written, leaves the file byte for byte the same; if you damaged it, only the lines between the markers are rewritten. If a block has no closing line, or `~/.zshrc` is a link into your own dotfiles, the installer says so and leaves the file alone.
+
+Setup later links the full dotfiles from the product, moving the file that is there to `~/.zshrc.backup-<date>`. [`dotfiles/zshrc`](../dotfiles/zshrc) carries the same PATH and `CC_HOME` lines, with the same "only if not already there" guard, so nothing is lost when the block goes, and a copy of that file with the block still in it adds each folder once.
+
+## What is left for you
 
 ```bash
 cd ~/claude-computer && claude
 ```
 
-Log in to Claude Code. Check the status line reads **⏵⏵ auto mode on** — Shift+Tab cycles the modes, and never _bypass permissions_. Paste the first prompt (⌘V; it is already on your clipboard) and let it go.
+Log in to Claude Code. Check the status line reads **⏵⏵ auto mode on** — Shift+Tab cycles the modes, and never _bypass permissions_. Then `/setup` does the steps only you can: the sign-ins, the backup key and the macOS permissions. See [`FIRST-PROMPT.md`](FIRST-PROMPT.md).
 
-The script does not start Claude Code for you and passes no permission-mode flag. Choosing the mode is one of the three jobs that stay yours.
+The script does not start Claude Code for you and passes no permission-mode flag. Choosing the mode is yours.
+
+If `claude-computer setup` is not in your release yet (it exits 2), the installer says so, and the product is installed all the same: open a new terminal window and run `claude-computer setup` when it is.
 
 ## Flags
 
-| Flag             | What it does                                                                                                                                                                                                                             |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--dry-run`      | Print every command it would run. Changes nothing and writes nothing. It asks only for the repo name, and only with a terminal and no `--name`.                                                                                          |
-| `--yes`          | Do not pause for confirmation, and do not ask for the repo name.                                                                                                                                                                         |
-| `--dir <path>`   | Where the clone goes. Default `$HOME/claude-computer` whatever `--name` says, because the hooks, the permission rules and `/setup` assume that path.                                                                                     |
-| `--name <repo>`  | The name of your private GitHub repo. Default `claude-computer`, and it is what the question asks for. One repo for the whole fleet: the same name on every machine — see [One repo for the whole fleet](#one-repo-for-the-whole-fleet). |
-| `--public-clone` | Do not create a repo of your own: clone the template read-only, to look at it first.                                                                                                                                                     |
-| `--help`         | The usage text.                                                                                                                                                                                                                          |
-| `--version`      | The version, then exit.                                                                                                                                                                                                                  |
+| Flag                   | What it does                                                                                                                                                                                                                                                         |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--dry-run`            | Print every command it would run, and the `~/.zshrc` block it would add. Changes nothing and writes nothing.                                                                                                                                                         |
+| `--yes`                | Do not pause for confirmation.                                                                                                                                                                                                                                       |
+| `--source <path\|url>` | Install the product from a local checkout, for development and CI, or from another repository URL, instead of `https://github.com/<template>.git`. A checkout runs its own `bin/claude-computer` and needs a release tag: give `--to`, and `--pre` for a prerelease. |
+| `--to <tag>`           | Install this release (`vMAJOR.MINOR.PATCH`) instead of the newest.                                                                                                                                                                                                   |
+| `--pre`                | Let prereleases count when choosing the newest.                                                                                                                                                                                                                      |
+| `--no-setup`           | Install the product and stop. Run `claude-computer setup` yourself.                                                                                                                                                                                                  |
+| `--help`               | The usage text.                                                                                                                                                                                                                                                      |
+| `--version`            | The version, then exit.                                                                                                                                                                                                                                              |
+
+`--name`, `--dir` and `--public-clone` are gone in 1.0: the installer creates no repo and clones nothing, so there is no repo name and no clone folder to choose. Asked for, they stop with exit 2 and say so. Your instance's folder and its private repo are set by `claude-computer setup`.
 
 Flags go after a `--`, because of how `bash -c` assigns arguments — the first word after the script becomes `$0`, so the flags need a placeholder in front of them:
 
 ```bash
-/bin/bash -c "$(curl -fsSL https://claude-computer.com/install.sh)" -- --dry-run --dir ~/work/cc
+/bin/bash -c "$(curl -fsSL https://claude-computer.com/install.sh)" -- --dry-run --no-setup
 ```
 
 From a local checkout it is just `./install.sh --dry-run`.
 
-`CC_INSTALL_TEMPLATE` overrides the template slug, for a fork:
+Environment:
 
-```bash
-CC_INSTALL_TEMPLATE=you/your-fork /bin/bash -c "$(curl -fsSL https://claude-computer.com/install.sh)"
-```
+- `CC_INSTALL_TEMPLATE` overrides the repository slug the product comes from, for a fork:
 
-`NO_COLOR` turns colour off; colour is on only when the output is a terminal anyway.
+  ```bash
+  CC_INSTALL_TEMPLATE=you/your-fork /bin/bash -c "$(curl -fsSL https://claude-computer.com/install.sh)"
+  ```
+
+- `CC_DATA` moves the product (default `~/.local/share/claude-computer`; the block uses it as its default). `CC_HOME` is where your instance lives (default `~/claude-computer`).
+- `NO_COLOR` turns colour off; colour is on only when the output is a terminal anyway.
 
 > [!NOTE]
-> The script also reads a set of `CC_INSTALL_TEST_*` variables. Those are for `tests/install-dry-run.sh`, which uses them to simulate a machine without weakening any real check. Do not set them by hand.
+> The script also reads a set of `CC_INSTALL_TEST_*` variables. Those are for `tests/install-dry-run.sh` and `tests/install-product.sh`, which use them to simulate a machine without weakening any real check; `CC_INSTALL_TEST_ONLY_PRODUCT=1` runs only the product phase, the `~/.zshrc` block and the handover, against a throwaway `HOME`. Do not set them by hand.
 
 ## Exit codes
 
-| Code | Meaning                                                                                                                                            |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Done, or you answered no at the prompt.                                                                                                            |
-| 1    | A step failed. The message says which; re-running is safe.                                                                                         |
-| 2    | Bad arguments, a real run with no terminal on stdin, or no usable repo name after three tries.                                                     |
-| 3    | Not macOS.                                                                                                                                         |
-| 4    | Something that is not a `claude-computer` clone is already at the target directory.                                                                |
-| 5    | The Command Line Tools installer did not finish within 30 minutes.                                                                                 |
-| 6    | The repo of that name is not a private instance: it is the template, a template repo, or public. An interactive run asks for another name instead. |
+| Code | Meaning                                                                                                                               |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Done, or you answered no at the prompt.                                                                                               |
+| 1    | A step failed, or `claude-computer setup` stopped. The message says which; re-running is safe.                                        |
+| 2    | Bad arguments, a flag that is gone, or a real run with no terminal on stdin.                                                          |
+| 3    | Not macOS.                                                                                                                            |
+| 5    | The Command Line Tools installer did not finish within 30 minutes.                                                                    |
+| 75   | The product's repository could not be reached, or has no release: try again in a minute. Nothing was changed by the step that failed. |
+
+Exit codes 4 and 6 were the old "something is already at the clone folder" and "that repo is not a private instance" checks. They went with the clone.
 
 ## The equivalent by hand
 
-The script exists to save you these, not to hide them. This is the same install, and it is the by-hand path the README keeps in [The build](../README.md#the-build):
+The script exists to save you these, not to hide them (`<template>` is the owner and name of this repository):
 
 ```bash
 xcode-select --install
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-brew install gh && gh auth login
+brew install gh uv && gh auth login
 brew install --cask claude-code
-cd ~ && gh repo create claude-computer --template narendranag/claude-computer --private --clone
-cd ~/claude-computer && git config core.hooksPath .githooks && claude
+git clone --depth 1 --branch <the newest release tag> https://github.com/<template>.git /tmp/cc-product
+/tmp/cc-product/bin/claude-computer install
 ```
 
-On a second machine, replace the `gh repo create` line with a clone of the repo the first machine made — the same repo, at the same path:
+Then add `~/claude-computer/bin` and `~/.local/share/claude-computer/bin` to your `PATH`, in that order (the block above does it), and run `claude-computer setup`.
 
-```bash
-gh repo clone <you>/sys-admin ~/claude-computer
-```
-
-Two differences worth knowing. The Homebrew installer finishes by printing two `eval "$(… shellenv)"` lines — **run them**, or `brew` is not on your `PATH` and the third command fails with `command not found`. And `gh repo create --clone` clones into `./<name>` in whatever directory you are in; the script runs `gh repo create` and `gh repo clone` separately so that `--dir` can point anywhere.
+One difference worth knowing. The Homebrew installer finishes by printing two `eval "$(… shellenv)"` lines — **run them**, or `brew` is not on your `PATH` and the next command fails with `command not found`.
 
 ## What it never does
 
 - **Never reads, writes or asks for a credential.** Every login is yours. There is no token, no password and no key anywhere in it.
 - **Never runs `sudo` itself.** Homebrew's installer does, for its own directories, and shows you what it will do before it does it.
-- **Never touches `~/.claude`.** It reads two paths there to avoid installing a second Claude Code, and writes nothing.
-- **Never edits a shell profile** except to append the single `brew shellenv` line to `~/.zprofile`, and only if no `brew shellenv` line is there. It tells you the exact line.
-- **Never downloads anything** but the official Homebrew installer from `raw.githubusercontent.com/Homebrew/install`, your copy of this template from GitHub, and whatever `brew` and `gh` fetch for `gh` and the Claude Code cask. The preflight prints those URLs.
+- **Never creates a GitHub repo or clones anything into your home.** Your instance is setup's job, and setup asks first.
+- **Never replaces a file of yours.** It appends one `brew shellenv` line to `~/.zprofile` if no such line is there, and adds one marked block to `~/.zshrc`. It tells you both. `claude-computer install` builds `~/.claude/settings.json`; if you have edits of your own in that file it refuses and tells you how to adopt them (`settings-build --adopt`).
+- **Never downloads anything** but the official Homebrew installer from `raw.githubusercontent.com/Homebrew/install`, the product from the repository named in the preflight, and whatever `brew` and `gh` fetch for `gh`, `uv` and the Claude Code cask. The preflight prints those URLs.
 - **Never phones home.** No telemetry, no analytics, no ping.
 - **Never starts Claude Code, and never sets a permission mode.**
 
@@ -218,32 +175,22 @@ Two differences worth knowing. The Homebrew installer finishes by printing two `
 
 **A dialog offering to install developer tools appeared out of nowhere.** It should not, and if it does during the preflight or a `--dry-run`, that is a bug worth reporting. On a Mac without the Command Line Tools, `/usr/bin/git`, `/usr/bin/clang` and `/usr/bin/python3` are not those programs — they are one small shim that pops that dialog the moment it is _run_. So the script decides whether the tools are present by looking at the developer directory on disk, and executes `git` or `clang` only once the real binaries are there. Nothing before step 1 runs one, including the git-identity check, which is why the preflight says "checked once the Command Line Tools are in" on a fresh machine.
 
-**It sat at "waiting for GitHub to finish copying the template…".** `gh repo create --template` returns before GitHub has finished populating the new repo, so a clone made immediately afterwards can come back empty. The script polls for up to 60 seconds and fetches again until `CLAUDE.md` appears. If it gives up (exit 1) nothing is broken: the repo exists now, so running the one-liner again takes the "already exists → clone" path and finishes off the half-filled clone it left behind.
-
 **`brew: command not found` after Homebrew installed.** Homebrew does not put itself on your `PATH`; the two lines it prints at the end do. The script appends one of them to `~/.zprofile`, but that only takes effect in a _new_ shell. Open a new terminal tab, or run `eval "$(/opt/homebrew/bin/brew shellenv)"` (Intel: `/usr/local/bin/brew`) in this one. This is why the script probes both prefixes by path rather than trusting `PATH`.
+
+**`claude-computer: command not found` after the install.** The `~/.zshrc` block takes effect in a _new_ shell. Open a new terminal window, or run `exec zsh -l`. If it still fails, check that `~/.zshrc` has the block (`grep claude-computer ~/.zshrc`) and that `~/.local/share/claude-computer/bin/claude-computer` exists; `claude-computer doctor`, run by that full path, checks the rest of the wiring.
 
 **`gh auth login` in a session with no browser** — over SSH, or in a terminal on a machine with no GUI. Choose "Login with a web browser" anyway and open the URL and code it prints on any other device; or generate a personal access token on github.com and paste it. If the script cannot get you logged in, it stops with exit 1 and everything before it stays done, so re-running picks up from there.
 
-**The repo name is already taken.** If `claude-computer` already exists on your account _and is a private repo that is not a template_, the script clones it instead of creating a second one, and says so — that is the documented second-machine path, and it is what you want on machine two. A private fork of the template counts and is allowed. If the name belongs to something unrelated, answer the question with another name, or pass it:
+**"could not read the releases" (exit 75).** The script could not list the repository's release tags or fetch one: no network, GitHub having a bad minute, or a fork with no release tag (`vMAJOR.MINOR.PATCH`). Nothing was changed by that step; run it again. For a fork with only prerelease tags, add `--pre`.
 
-```bash
-/bin/bash -c "$(curl -fsSL https://claude-computer.com/install.sh)" -- --name sys-admin --dir ~/claude-computer
-```
+**`claude-computer install stopped`.** The product's installer failed and printed why just above. Re-running is safe: it repairs the wiring and never moves to another release. A `settings:` line saying the file is not built means you have edits in `~/.claude/settings.json`; `settings-build --check` shows them and `settings-build --adopt` keeps them.
 
-Whatever you pick, use the same name on every machine you own, and leave the directory at `~/claude-computer`.
-
-**"…is a template repository, not an instance" / "…is public" (exit 6).** A repo of the right _name_ is not automatically your instance. If you are the template's owner, `claude-computer` on your account **is** the template. If you have forked the template to contribute, `<you>/claude-computer` is a public fork of it. In both cases cloning it as your fleet brain would mean pushing a map of your machines — hostnames, ports, what is installed and listening — to a repo the world can read, so the script stops before touching anything. An interactive run does not stop: it says why and asks for another name. Otherwise give your instance a different name yourself — the same one on every machine:
-
-```bash
-/bin/bash -c "$(curl -fsSL https://claude-computer.com/install.sh)" -- --name sys-admin --dir ~/claude-computer
-```
-
-or, if that repo really is meant to be your instance, make it private first with `gh repo edit <owner>/<name> --visibility private` and run the one-liner again. A **private** fork of the template is fine and is used as-is. If you already have a clone on disk whose origin is public, the script warns rather than stopping — but fix the origin before `/setup` pushes anything.
-
-**Something is already at `~/claude-computer`.** If it is a clone of your instance the script leaves it alone. If it is anything else it stops with exit 4 rather than writing into it — move it aside, or use `--dir`.
+**`claude-computer setup` exited 2.** In a release that has no setup yet, that is what the stub says; the installer prints the next step instead of failing, and the product is installed either way. It can also mean setup needed an answer it could not ask: run `claude-computer setup` yourself in a terminal.
 
 **You are not an administrator.** The preflight says so and Homebrew's installer will refuse. Log in as an admin user, or have one run the Homebrew step.
 
 ## For the maintainer
 
 `https://claude-computer.com/install.sh` should be a redirect to `https://raw.githubusercontent.com/narendranag/claude-computer/main/install.sh`, not a copy. One source of truth: the file reviewed in this repo is the file people run, and a change to it ships without a second deploy. The script behaves identically fetched from either URL.
+
+The installer fetches `bin/claude-computer` from the newest release tag, not from `main`, so the command that installs a release is the one that release shipped. It then passes `--source <url>`, so the release it installs is chosen by `claude-computer` itself: the newest stable tag, or `--to`.

@@ -16,7 +16,7 @@
 # shellcheck disable=SC2015,SC2016
 set -uo pipefail
 
-cd "$(dirname "$0")/.." || exit 1
+cd -P "$(dirname "$0")/.." || exit 1
 REPO="$(pwd -P)"
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-paths-test.XXXXXX")" && pwd -P)"
 . tests/home.sh
@@ -122,6 +122,11 @@ hits="$(grep -rInE '(\$HOME|~)/claude-computer' bin --exclude-dir=__pycache__ | 
 if [ -z "$hits" ]; then ok "no script in bin/ hard-codes the instance's folder"; else bad "hard-coded instance folder: $hits"; fi
 hits="$(grep -rInE 'docs/machines' bin lib claude/hooks --exclude-dir=__pycache__ | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)"
 if [ -z "$hits" ]; then ok "nothing reads docs/machines"; else bad "docs/machines is still read: $hits"; fi
+
+# Tests start from the resolved repo root: tools print resolved paths, and on macOS a checkout under
+# /var (the pre-push gate makes one) is really /private/var.
+hits="$(grep -nE '^cd "\$\(dirname "\$0"\)' tests/*.sh || true)"
+if [ -z "$hits" ]; then ok "every test cds to the resolved root (cd -P)"; else bad "a test cds without -P: $hits"; fi
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

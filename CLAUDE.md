@@ -42,15 +42,15 @@ You are the operator for this user's machines. This repo is the shared brain for
 | `settings/base.json`                          | the product's settings; `settings-build` adds your overlay and writes `~/.claude/settings.json`           |
 | `.claude-plugin/marketplace.json`             | the marketplace that lists the plugin in `claude/`                                                        |
 | `Brewfile`, `Brewfile.dev`, `Brewfile.server` | packages, layered by role                                                                                 |
-| `install.sh`                                  | the one-liner that puts the operator on a new Mac; `docs/INSTALL.md` explains it                          |
-| `tests/`                                      | what CI runs beyond shellcheck — `install-dry-run.sh` drives `install.sh --dry-run`                       |
+| `install.sh`                                  | the one-liner: the tools, then the product, then `claude-computer setup`; `docs/INSTALL.md` explains it   |
+| `tests/`                                      | what CI runs beyond shellcheck — `install-dry-run.sh` and `install-product.sh` drive `install.sh`         |
 | `setup-tools.sh`                              | what Homebrew can't install — runtimes, Playwright, Agent Reach, VS Code extensions                       |
 | `vscode-extensions.txt`                       | the extension list `setup-tools.sh vscode` installs, and `map-check` diffs                                |
 | `dotfiles/`                                   | shell, prompt, terminal, git — linked by `/setup`                                                         |
 | `macos-defaults.sh`                           | `defaults write` for a new Mac                                                                            |
 | `templates/`                                  | scaffolds for new apps and for the other brains (vault, archive, camera, resources)                       |
 | `.githooks/`                                  | the gitleaks pre-commit scan and the pre-push CI gate; enabled with `git config core.hooksPath .githooks` |
-| `docs/FIRST-PROMPT.md`                        | the prompt a new user pastes                                                                              |
+| `docs/FIRST-PROMPT.md`                        | what to type in Claude after the installer: `/setup`                                                      |
 | `docs/DEV-GUIDELINES.md`                      | how every project is built                                                                                |
 | `docs/SECRETS.md`                             | every secret the scripts expect, how to get each value, and the age keys                                  |
 | `templates/instance/`                         | what a new instance starts from: machine, secrets and overlay examples, the `.toml` stubs                 |
