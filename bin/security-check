@@ -306,7 +306,7 @@ for c in tailscale /Applications/Tailscale.app/Contents/MacOS/Tailscale; do
   command -v "$c" >/dev/null 2>&1 && { ts="$c"; break; }
 done
 if [ -z "$ts" ]; then
-  report FAIL tailscale "not installed"
+  report SKIP tailscale "not installed (only needed to reach other machines: the fleet pack)"
 else
   state="$("$ts" status --json 2>/dev/null | awk -F'"' '/"BackendState"/ {print $4; exit}')"
   if [ "$state" = "Running" ]; then

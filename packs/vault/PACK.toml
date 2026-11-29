@@ -8,7 +8,7 @@ version = "1.0.0"
 # Telegram with the telegram pack's secrets, each only when set up; /transcripts matches meetings with gcal.
 [needs]
 packs = []
-# Obsidian itself. MacParakeet (the transcripts' source, Apple silicon only) stays in the Brewfile, which can say "if arm".
+# Obsidian itself. MacParakeet (the transcripts' source, Apple silicon only) stays in Brewfile.extras, which can say "if arm".
 brew = ["obsidian"]
 secrets = []
 accounts = [

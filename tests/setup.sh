@@ -18,7 +18,12 @@
 # instance is adopted · (6) your repo already on GitHub is cloned (a second Mac) · (7) a public remote is
 # refused, for an adopted instance and for --repo · (8) gh signed out is "needs you" and the instance
 # stays local · (9) --no-dotfiles, --no-remote · (10) a link made by an earlier run is left alone · (11)
-# the brains offered one by one in a terminal · (12) the product not installed
+# the brains offered one by one in a terminal · (12) the product not installed · (14) the packages step, with
+# brew, setup-tools.sh and defaults stubbed (nothing is installed, no default is written): check (the default
+# without a terminal) reports and changes nothing, --packages no skips, --packages yes installs the core only
+# and runs setup-tools.sh and macos-defaults.sh, a rerun is ok and changes nothing, no Homebrew is "not
+# checked", then in a terminal each part is shown and confirmed on its own, Brewfile.extras is offered
+# separately and recorded as a layer in the machine file, and a rerun asks only about what is left
 #
 # Exit codes: 0 every case passed · 1 a case failed · 3 a needed tool is missing
 #
@@ -94,13 +99,57 @@ case "$sub" in
   list) if [ -f "$STUB_STATE/version" ]; then printf '[{"id":"operator@operator","version":"%s","scope":"user"}]\n' "$(cat "$STUB_STATE/version")"; else echo '[]'; fi ;;
 esac
 EOF
-chmod +x "$STUBS/scutil" "$STUBS/gh" "$STUBS/claude"
+# brew: `bundle check` fails, naming two formulae, until `bundle install` of the same file has run; nothing is installed.
+cat > "$STUBS/brew" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$STUB_STATE/brew.log"
+file=""; for a in "$@"; do case "$a" in --file=*) file="${a#--file=}" ;; esac; done
+done_mark="$STUB_STATE/brew-$(basename "$file")"
+case "$1 $2" in
+  "bundle check")
+    [ -f "$done_mark" ] && { echo "The Brewfile's dependencies are satisfied."; exit 0; }
+    echo "brew bundle can't satisfy your Brewfile's dependencies."
+    echo "→ Formula ripgrep needs to be installed or updated."
+    echo "→ Cask ghostty needs to be installed or updated."
+    echo "Satisfy missing dependencies with \`brew bundle install\`."
+    exit 1 ;;
+  "bundle install") touch "$done_mark" ;;
+  "--prefix "*) echo /opt/homebrew ;;
+  *) exit 0 ;;
+esac
+EOF
+# defaults: a file of "domain|key|value" lines is the Mac's preferences; a write is logged. killall only logs: Finder is never restarted.
+cat > "$STUBS/defaults" <<'EOF'
+#!/bin/sh
+db="$STUB_STATE/defaults.db"; touch "$db"
+case "$1" in
+  read) grep -qF "$2|$3|" "$db" || exit 1; grep -F "$2|$3|" "$db" | tail -n 1 | cut -d'|' -f3- ;;
+  write) shift; d="$1"; k="$2"; t="$3"; v="$4"
+    case "$t:$v" in -bool:true) v=1 ;; -bool:false) v=0 ;; esac
+    grep -vF "$d|$k|" "$db" > "$db.new"; echo "$d|$k|$v" >> "$db.new"; mv "$db.new" "$db"
+    echo "$d $k $t $v" >> "$STUB_STATE/defaults.log" ;;
+esac
+EOF
+# shellcheck disable=SC2016  # the stub's own $* and $STUB_STATE
+printf '#!/bin/sh\necho "$*" >> "$STUB_STATE/killall.log"\n' > "$STUBS/killall"
+chmod +x "$STUBS/scutil" "$STUBS/gh" "$STUBS/claude" "$STUBS/brew" "$STUBS/defaults" "$STUBS/killall"
 export GH_STATE="$GH"
 
 # ------------------------------------------------------------------ a product, installed
 PROD="$WORK/product"
 mkdir -p "$PROD"
 for d in bin lib templates settings claude dotfiles .claude-plugin; do cp -R "$ROOT/$d" "$PROD/"; done
+cp "$ROOT/Brewfile" "$ROOT/Brewfile.extras" "$ROOT/macos-defaults.sh" "$ROOT/vscode-extensions.txt" "$PROD/"
+# setup-tools.sh: --check says there is something to do until a plain run has been made; it installs nothing
+cat > "$PROD/setup-tools.sh" <<'EOF'
+#!/bin/sh
+echo "$*" >> "$STUB_STATE/setup-tools.log"
+case "$1" in
+  --check) [ -f "$STUB_STATE/tools-done" ] && exit 0; echo "→ playwright"; echo "  uv tool install --force playwright"; exit 1 ;;
+  "") [ -f "$STUB_STATE/tools-fail" ] && exit 1; touch "$STUB_STATE/tools-done" ;;
+esac
+EOF
+chmod +x "$PROD/setup-tools.sh" "$PROD/macos-defaults.sh"
 printf '#!/bin/sh\necho "map-check stub ran for $*"\necho "[stub] no drift; security ok"\n' > "$PROD/bin/map-check"
 chmod +x "$PROD/bin/map-check"
 printf 'https://example.invalid/claude-computer.git\n' > "$PROD/UPSTREAM"
@@ -142,8 +191,8 @@ echo "mine" > "$HOME/.zshrc"
 echo "[user]" > "$HOME/.gitconfig"
 setup --non-interactive; check_exit 0 $?
 says "claude-computer setup"
-for s in host instance remote map secrets dotfiles settings plugin protection map-check brains commit doctor; do
-  grep -qE "^  (done|skipped|needs you|failed) +$s " "$WORK/out" && ok "step: $s" || bad "no step line for $s"
+for s in host instance remote packages map secrets dotfiles settings plugin protection map-check brains commit doctor; do
+  grep -qE "^  (ok|done|skipped|needs you|not checked|failed) +$s " "$WORK/out" && ok "step: $s" || bad "no step line for $s"
 done
 silent "failed"
 [ -f "$CC_HOME/instance.toml" ] && ok "instance.toml" || bad "no instance.toml"
@@ -205,10 +254,11 @@ banner "(2) the same again changes nothing; (3) --json"
 COMMITS="$(git -C "$CC_HOME" rev-list --count HEAD)"
 LINKS="$(readlink "$HOME/.zshrc")"
 setup --non-interactive --json; check_exit 0 $?
-is "$(jq -e '(.steps | length) == 13 and all(.steps[]; has("name") and has("status") and has("detail")) and (.needs_you | type == "array") and (.ok == true)' "$WORK/out" > /dev/null && echo yes)" yes "json: steps[{name,status,detail}], needs_you[], ok"
+is "$(jq -e '(.steps | length) == 14 and all(.steps[]; has("name") and has("status") and has("detail")) and (.needs_you | type == "array") and (.ok == true)' "$WORK/out" > /dev/null && echo yes)" yes "json: steps[{name,status,detail}], needs_you[], ok"
 is "$(step instance)" skipped "instance: skipped (adopted)"
 is "$(step remote)" skipped "remote: skipped"
 is "$(step map)" skipped "map: skipped"
+is "$(step packages)" skipped "packages: only checked, and still outstanding"
 is "$(step secrets)" skipped "secrets: skipped"
 is "$(step dotfiles)" skipped "dotfiles: skipped"
 is "$(step settings)" skipped "settings: skipped (already current)"
@@ -356,9 +406,9 @@ if script -q /dev/null true > /dev/null 2>&1 < /dev/null || script -qec true /de
   IN="$WORK/tty-in"
   printf '\ny\nn\ny\n' > "$IN" # confirm the name, add a1, skip a2, add a3
   if script -q /dev/null true > /dev/null 2>&1 < /dev/null; then
-    { cat "$IN"; sleep 20; } | script -q /dev/null "$DATA/bin/claude-computer" setup --no-remote --no-dotfiles > "$WORK/out" 2> "$WORK/err" &
+    { cat "$IN"; sleep 20; } | script -q /dev/null "$DATA/bin/claude-computer" setup --no-remote --no-dotfiles --packages no > "$WORK/out" 2> "$WORK/err" &
   else
-    { cat "$IN"; sleep 20; } | script -qec "$DATA/bin/claude-computer setup --no-remote --no-dotfiles" /dev/null > "$WORK/out" 2> "$WORK/err" &
+    { cat "$IN"; sleep 20; } | script -qec "$DATA/bin/claude-computer setup --no-remote --no-dotfiles --packages no" /dev/null > "$WORK/out" 2> "$WORK/err" &
   fi
   SPID=$!
   # setup's last step before doctor is the commit of brains.toml; wait for it (or for script to end)
@@ -389,6 +439,117 @@ jq -e '.needs_you | map(select(test("claude-computer install"))) | length >= 1' 
 [ ! -e "$HOME/.zshrc" ] && ok "no dotfile linked into a checkout" || bad "linked into a checkout"
 export CC_DATA="$DATA"
 
+# ------------------------------------------------------------------ (14) the packages step
+banner "(14) packages: check, no, yes, again, no Homebrew, and in a terminal"
+pkg_detail() { jq -r '.steps[] | select(.name == "packages") | .detail' "$WORK/out"; }
+lines() { if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi; }
+installs() { grep -c '^bundle install' "$STUB_STATE/brew.log" 2> /dev/null || true; }
+ran_plain() { grep -cx '' "$STUB_STATE/setup-tools.log" 2> /dev/null || true; } # a run of setup-tools.sh with no argument logs an empty line
+
+fresh pkgcheck
+setup --non-interactive --no-remote --json; check_exit 0 $?
+is "$(step packages)" skipped "no --packages and no terminal: check, which is outstanding, so skipped"
+case "$(pkg_detail)" in *"skipped: core Brewfile: 2 missing, nothing installed: ripgrep, ghostty"*) ok "it names what is missing" ;; *) bad "detail: $(pkg_detail)" ;; esac
+case "$(pkg_detail)" in *"skipped: setup-tools: something to do, nothing run"*"skipped: macOS settings: something to do, nothing run"*) ok "and that setup-tools and the settings have something to do" ;; *) bad "detail: $(pkg_detail)" ;; esac
+is "$(installs)" 0 "brew bundle install did not run"
+is "$(ran_plain)" 0 "setup-tools.sh was only asked --check"
+is "$(lines "$STUB_STATE/defaults.log")" 0 "no default was written"
+is "$(lines "$STUB_STATE/killall.log")" 0 "Finder and the Dock were left alone"
+jq -e '.needs_you | map(select(test("claude-computer setup --packages yes"))) | length == 1' "$WORK/out" > /dev/null && ok "needs_you: how to install the packages" || bad "no packages item in needs_you"
+grep -q '^brewfile_layers: \[base\]$' "$CC_HOME/machines/testmac.md" && ok "the machine file names the layer: [base]" || bad "layers: $(grep brewfile_layers "$CC_HOME/machines/testmac.md")"
+
+fresh pkgno
+setup --non-interactive --no-remote --packages no --json; check_exit 0 $?
+is "$(step packages)" skipped "--packages no: skipped"
+case "$(pkg_detail)" in *"core Brewfile: --packages no"*"setup-tools: --packages no"*"macOS settings: --packages no"*) ok "each part says so" ;; *) bad "detail: $(pkg_detail)" ;; esac
+if grep -q '^bundle' "$STUB_STATE/brew.log" 2> /dev/null; then bad "brew was asked: $(cat "$STUB_STATE/brew.log")"; else ok "brew was not asked anything"; fi
+jq -e '.needs_you | map(select(test("--packages yes"))) | length == 0' "$WORK/out" > /dev/null && ok "and nothing is asked of you for it" || bad "needs_you has a packages item"
+
+fresh pkgyes
+setup --non-interactive --no-remote --packages yes --json; check_exit 0 $?
+is "$(step packages)" "done" "--packages yes: done"
+is "$(installs)" 1 "one brew bundle install"
+grep -q '^bundle install --file=.*/Brewfile$' "$STUB_STATE/brew.log" && ok "of the core Brewfile" || bad "brew log: $(cat "$STUB_STATE/brew.log")"
+if grep -q '^bundle install.*extras' "$STUB_STATE/brew.log"; then bad "extras were installed"; else ok "Brewfile.extras was not installed"; fi
+is "$(ran_plain)" 1 "setup-tools.sh ran once with no arguments"
+grep -q 'com.apple.dock autohide -bool 1' "$STUB_STATE/defaults.log" && ok "defaults wrote a setting" || bad "no defaults write"
+[ -d "$HOME/Pictures/Screenshots" ] && ok "the screenshots folder was made, in the throwaway HOME" || bad "no screenshots folder"
+is "$(lines "$STUB_STATE/killall.log")" 1 "Finder, Dock and the menu bar restarted once"
+case "$(pkg_detail)" in *"done: core Brewfile: installed 2 from Brewfile: ripgrep, ghostty"*"done: setup-tools: ran setup-tools.sh"*"done: macOS settings: ran macos-defaults.sh"*) ok "the detail names each part as done" ;; *) bad "detail: $(pkg_detail)" ;; esac
+WROTE="$(lines "$STUB_STATE/defaults.log")"
+COMMITS="$(git -C "$CC_HOME" rev-list --count HEAD)"
+setup --non-interactive --no-remote --packages yes --json; check_exit 0 $?
+is "$(step packages)" ok "again: ok, nothing left to do"
+is "$(installs)" 1 "no second brew bundle install"
+is "$(ran_plain)" 1 "setup-tools.sh did not run again"
+is "$(lines "$STUB_STATE/defaults.log")" "$WROTE" "no default was written again"
+is "$(lines "$STUB_STATE/killall.log")" 1 "nothing was restarted"
+is "$(git -C "$CC_HOME" rev-list --count HEAD)" "$COMMITS" "no new commit"
+setup --non-interactive --no-remote --json; check_exit 0 $?
+is "$(step packages)" ok "and the default, check, is ok too"
+jq -e '.needs_you | map(select(test("--packages yes"))) | length == 0' "$WORK/out" > /dev/null && ok "with nothing left for you" || bad "a packages item remains"
+setup --non-interactive --no-remote --packages yes; check_exit 0 $?
+grep -qE '^  ok +packages ' "$WORK/out" && ok "the human form says: ok packages" || bad "no 'ok packages' line"
+touch "$STUB_STATE/tools-fail"; rm "$STUB_STATE/tools-done"
+setup --non-interactive --no-remote --packages yes --json; check_exit 1 $?
+is "$(step packages)" failed "setup-tools.sh failing is failed"
+rm "$STUB_STATE/tools-fail"
+
+# no Homebrew on the PATH (every stub but brew, the tools setup needs, the system's): check says "not checked", asks nothing
+fresh pkgnobrew
+NB="$WORK/nobrew-stubs"; NT="$WORK/nobrew-tools"
+mkdir -p "$NB" "$NT"
+for f in "$STUBS"/*; do [ "$(basename "$f")" = brew ] || ln -sf "$f" "$NB/$(basename "$f")"; done
+for t in uv jq age age-keygen sops; do p="$(PATH="$BASEPATH" command -v "$t")" && ln -sf "$p" "$NT/$t"; done
+run env PATH="$NB:$CC_HOME/bin:$DATA/bin:$NT:/usr/bin:/bin:/usr/sbin:/sbin" "$DATA/bin/claude-computer" setup --non-interactive --no-remote --no-dotfiles --packages check --json
+check_exit 0 $?
+case "$(pkg_detail)" in *"not checked: core Brewfile: Homebrew is not installed"*) ok "no Homebrew: the core Brewfile is not checked" ;; *) bad "detail: $(pkg_detail)" ;; esac
+jq -e '.needs_you | map(select(test("install Homebrew"))) | length == 1' "$WORK/out" > /dev/null && ok "needs_you: install Homebrew" || bad "no Homebrew item"
+
+# the same in a terminal: each part shown and asked, extras separately
+tty_setup() { # tty_setup <name> <answers> — setup in a pty, the answers typed in order, until doctor has run
+  fresh "$1"
+  printf '%b' "$2" > "$WORK/tty-in"
+  # The answers, then a stdin that stays open (script ends with it); the holder's pid is kept so it can be stopped too,
+  # since `wait` on the pipeline would otherwise wait out its sleep.
+  hold() { cat "$WORK/tty-in"; sh -c 'echo $$ > "$1"; exec sleep 60' _ "$WORK/hold.pid"; }
+  if script -q /dev/null true > /dev/null 2>&1 < /dev/null; then
+    hold | script -q /dev/null "$DATA/bin/claude-computer" setup --no-remote --no-dotfiles > "$WORK/out" 2> "$WORK/err" &
+  else
+    hold | script -qec "$DATA/bin/claude-computer setup --no-remote --no-dotfiles" /dev/null > "$WORK/out" 2> "$WORK/err" &
+  fi
+  local spid=$!
+  for _ in $(seq 1 120); do grep -q ' doctor ' "$WORK/out" 2> /dev/null && break; kill -0 "$spid" 2> /dev/null || break; sleep 0.5; done
+  sleep 1
+  kill "$spid" 2> /dev/null
+  kill "$(cat "$WORK/hold.pid" 2> /dev/null)" 2> /dev/null
+  wait 2> /dev/null
+}
+if script -q /dev/null true > /dev/null 2>&1 < /dev/null || script -qec true /dev/null > /dev/null 2>&1 < /dev/null; then
+  # the Mac's name: Enter · core: y · extras: y · setup-tools: n · settings: y
+  tty_setup pkgtty '\ny\ny\nn\ny\n'
+  grep -q 'ripgrep, ghostty' "$WORK/out" && ok "tty: the missing packages are listed before the question" || bad "tty: no list: $(tail -n 12 "$WORK/out" | tr '\r\n' '  ')"
+  is "$(installs)" 2 "tty: the core Brewfile and Brewfile.extras, each after its own yes"
+  grep -q '^bundle install --file=.*/Brewfile.extras$' "$STUB_STATE/brew.log" && ok "tty: extras installed on its own yes" || bad "tty: brew log: $(cat "$STUB_STATE/brew.log")"
+  [ ! -e "$STUB_STATE/tools-done" ] && ok "tty: setup-tools.sh declined: not run" || bad "tty: setup-tools.sh ran"
+  grep -q 'uv tool install --force playwright' "$WORK/out" && ok "tty: what setup-tools.sh would do was shown first" || bad "tty: no preview of setup-tools.sh"
+  grep -q 'Dock: hides itself' "$WORK/out" && ok "tty: the settings are listed in plain words" || bad "tty: no settings list"
+  grep -q 'com.apple.dock autohide -bool 1' "$STUB_STATE/defaults.log" && ok "tty: the settings were written after the yes" || bad "tty: no defaults write"
+  grep -q '^brewfile_layers: \[base, extras\]$' "$CC_HOME/machines/testmac.md" && ok "tty: the machine file names both layers" || bad "tty: layers: $(grep brewfile_layers "$CC_HOME/machines/testmac.md")"
+  # a rerun in the terminal: the brew parts and the settings are done, so only setup-tools.sh is asked (no this time)
+  tty_setup pkgtty '\nn\n'
+  is "$(installs)" 2 "tty again: nothing more installed"
+  grep -qE 'ok: core Brewfile|ok: extras' "$WORK/out" && ok "tty again: the core and the extras are ok, not asked" || bad "tty again: $(tail -n 12 "$WORK/out" | tr '\r\n' '  ')"
+  grep -q '^brewfile_layers: \[base, extras\]$' "$CC_HOME/machines/testmac.md" && ok "tty again: the layers stay recorded" || bad "tty again: layers: $(grep brewfile_layers "$CC_HOME/machines/testmac.md")"
+  # every answer no: nothing is installed or written, and the layer is base alone
+  tty_setup pkgttyno '\nn\nn\nn\n'
+  is "$(installs)" 0 "tty, all no: nothing installed"
+  [ ! -e "$STUB_STATE/tools-done" ] && [ "$(lines "$STUB_STATE/defaults.log")" = 0 ] && ok "tty, all no: setup-tools.sh and the settings left alone" || bad "tty, all no: something ran"
+  grep -q '^brewfile_layers: \[base\]$' "$CC_HOME/machines/testmac.md" && ok "tty, all no: the layer is just base" || bad "tty, all no: layers: $(grep brewfile_layers "$CC_HOME/machines/testmac.md")"
+else
+  ok "no script(1) here: terminal cases skipped"
+fi
+
 # ------------------------------------------------------------------ usage
 banner "(13) usage and --help"
 fresh usage
@@ -396,9 +557,11 @@ setup --repo nonsense; check_exit 2 $?
 setup --repo a/b --no-remote; check_exit 2 $?
 setup --host "bad name"; check_exit 2 $?
 setup --bogus; check_exit 2 $?
+setup --packages maybe; check_exit 2 $?
 run "$DATA/bin/claude-computer" --help; check_exit 0 $?
 says "claude-computer setup"
 says "--non-interactive"
+says "--packages yes|no|check"
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
