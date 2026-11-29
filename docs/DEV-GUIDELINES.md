@@ -52,6 +52,17 @@ A tool in `bin/` works with two folders, never one. `CC_PRODUCT` is the release 
 - No secret in any `.env` file. `.env.local` holds local, non-secret values only — a local database file, URLs, test-mode keys. A dev server or tool that needs a real key starts under `secrets exec` (a `just run` that does it for you), or gets it from `.envrc`, which loads each key on its own so one not stored yet is reported and skipped (the templates' `.envrc`).
 - In deploys: `wrangler secret put`, EAS secrets, GitHub Actions secrets — set from the store under `secrets exec`, never pasted, never committed.
 
+## CLI tools
+
+A deterministic job is a script, not a paragraph in a prompt. `claude-computer tools` lists the tools there are (the product's and yours, each with what it is for; `docs/TOOLS.md` is the product's, generated); `new-tool <name>` makes a new one. The `cli-tool` skill carries the same contract for Claude.
+
+- **One executable file**, in `bin/` of your instance (`$CC_HOME/bin`; the product's own tools are in the product's `bin/`). Python is a PEP 723 `uv run --script` file with the standard library's `argparse`; no Typer, no Rich. It loads `lib/cc.py` for the helpers. Bash is for glue over other commands, on `lib/common.sh`, `shellcheck`-clean and valid in bash 3.2; a script that grows a parser becomes Python.
+- **`--help` is the documentation**: the first line says what the tool is for (`name — what it does`), then `Usage:` and `Exit codes:`. `--json` on anything an agent reads back. Output is short, with no colour or tables for decoration.
+- **Exit codes** are shared: 0 ok, 1 it ran and found a problem, 2 usage, 3 a dependency is missing, 4 locked, 5 not configured, 75 try later. A check that could not run says "not checked" and never exits as a pass.
+- **No prompts.** A change has `--dry-run`; one that needs the user's yes takes `--yes`.
+- **Secrets** only through `cc.secret` or `cc_secret`, read where used and never printed (see "Secrets").
+- **A test per tool**, `tests/<name>.sh`, plain bash 3.2, offline, in a throwaway `CC_HOME`. In the product, `tests/tools-list.sh` checks that every tool answers `--help` and that `docs/TOOLS.md` is current; in an instance, CI runs the tests a change affects against the newest product release.
+
 ## Commits
 
 Conventional commits (`feat:`, `fix:`, `chore:`…), small, one concern each. Never commit a secret; the pre-commit scan is the backstop, not the plan.
