@@ -21,7 +21,7 @@
 #                                     brief` (read-only) + git commit
 #   vault-nightly    daily 04:30      transcripts + inbox into the vault's memory graph with `claude -p`, in a
 #                                     worktree, landed only past the vault-lint gate (bin/vault-nightly)
-#   map-check        daily 09:00      drift report → tg-send only when there is drift
+#   map-check        daily 09:00      drift report → notify --urgent only when there is drift
 #   transcripts-sync on db change     MacParakeet transcriptions → vault/inbox/transcripts (WatchPaths)
 #
 # Logs: ~/Library/Logs/claude-computer/<job>.log
@@ -67,7 +67,7 @@ job_def() {
     # --allowedTools) and lands nothing that fails the vault-lint gate.
     vault-nightly)  echo "daily:04:30|$b/vault-nightly" ;;
     # A private per-run file, not a fixed /tmp path any other user could pre-create.
-    map-check)      echo "daily:09:00|t=\$(mktemp -t cc-map-check) || exit 1; trap 'rm -f \"\$t\"' EXIT; $b/map-check >\"\$t\" 2>&1 || $b/tg-send <\"\$t\"" ;;
+    map-check)      echo "daily:09:00|t=\$(mktemp -t cc-map-check) || exit 1; trap 'rm -f \"\$t\"' EXIT; $b/map-check >\"\$t\" 2>&1 || $b/notify --urgent --from map-check \"\$(cat \"\$t\")\"" ;;
     transcripts-sync) echo "watch:$HOME/Library/Application Support/MacParakeet/macparakeet.db|$b/transcripts-sync" ;;
     *) return 1 ;;
   esac

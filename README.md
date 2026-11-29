@@ -281,14 +281,14 @@ vault/
 
 | Workflow            | Trigger             | Form                                                                   |
 | ------------------- | ------------------- | ---------------------------------------------------------------------- |
-| Session start / end | every session       | hooks → `git pull`, `tasks-sync` / commit + push `docs/`, `tg-send`    |
+| Session start / end | every session       | hooks → `git pull`, `tasks-sync` / commit + push `docs/`, `notify`     |
 | New machine         | rare                | `/setup` → Brewfiles, `setup-tools.sh`, `map-check`                    |
 | New project         | often               | `/new-app` → `bin/new-app`                                             |
 | New vault           | once per machine    | `vault-setup` → the vault, its plugins, its Obsidian config            |
 | Meeting transcripts | on recording        | `transcripts-sync` (watches the MacParakeet database) → `/transcripts` |
 | Process inbox       | daily               | `/inbox` (transcripts first, then `quick.md`, then the rest)           |
 | Daily note          | 06:30 + on demand   | scheduled draft + `/today`, with commitments due and people met        |
-| Fleet drift         | daily               | `map-check` → `tg-send` on drift                                       |
+| Fleet drift         | daily               | `map-check` → `notify --urgent` on drift                               |
 | Weekly review       | weekly              | `/review` — empties `## Unassigned` first, then overdue commitments    |
 | Site goes live      | per domain          | `https-check <domain>` (`--fix` on Cloudflare); `/graduate`, `/review` |
 | Archive / retrieve  | ad hoc              | `/archive`, `/retrieve` → `archive-push`, `archive-pull`               |

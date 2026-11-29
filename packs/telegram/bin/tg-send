@@ -13,7 +13,7 @@
 # Output: "[<host>] <text>", truncated to Telegram's 4096-character limit.
 # Exit codes: 0 sent · 1 Telegram rejected it · 2 no text · 3 missing curl/sops/jq · 4 no key / not admitted · 5 secret not set
 set -euo pipefail
-. "$(dirname "$0")/../lib/common.sh"
+. "$(dirname "$0")/../../../lib/common.sh"
 cc_wants_help "$@"
 
 dry=0

@@ -38,7 +38,6 @@
       "Bash(~/claude-computer/bin/map-check:*)",
       "Bash(~/claude-computer/bin/security-check:*)",
       "Bash(~/claude-computer/bin/tasks-sync:*)",
-      "Bash(~/claude-computer/bin/tg-send:*)",
       "Bash(~/claude-computer/bin/dashboard:*)",
       "Bash(~/claude-computer/bin/docs-build:*)",
       "Bash(~/claude-computer/bin/tavily:*)",

@@ -1,0 +1,11 @@
+{
+  "name": "operator-telegram",
+  "version": "1.0.0",
+  "description": "Claude's side of the telegram pack: how to tell the user something now.",
+  "license": "MIT",
+  "keywords": [
+    "telegram",
+    "notify",
+    "phone"
+  ]
+}

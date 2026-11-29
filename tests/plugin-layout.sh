@@ -15,7 +15,7 @@
 # (9) the cli-tool skill: front matter that names it, and the two commands RULES.md points to exist ·
 # (10) the packs: each has a readable PACK.toml, a plugin named operator-<pack> at the version PACK.toml
 # gives, listed in the marketplace at ./packs/<pack>/plugin, with skills or commands that have front matter;
-# the marketplace lists nothing else; the first plugin is still the core's
+# the marketplace lists nothing else; the first plugin is still the core's; a notify channel is one of the pack's tools
 #
 # Exit codes: 0 every check passed · 1 a check failed
 #
@@ -213,6 +213,10 @@ PY
     [ -f "$cm" ] || continue
     if sed -n '2,6p' "$cm" | grep -q '^description: .'; then ok "$pack: $(basename "$cm") has a description"; else bad "$pack: $cm has no description"; fi
   done
+  chan="$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb")).get("notify", {}).get("channel", ""))' "$pj")"
+  if [ -n "$chan" ]; then
+    if [ -x "$d/$chan" ]; then ok "$pack: notify channel $chan is an executable of the pack"; else bad "$pack: notify channel $chan is not an executable in the pack"; fi
+  fi
   if [ -d "$d/bin" ]; then
     unx="$(find "$d/bin" -maxdepth 1 -type f ! -perm -u+x ! -name '.*' | paste -sd' ' -)"
     is "$pack: every file in bin/ is executable" "$unx" ""

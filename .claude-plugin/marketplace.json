@@ -18,6 +18,12 @@
       "source": "./packs/research/plugin",
       "description": "Claude's side of the research pack: which search or reading tool to use for which job.",
       "category": "productivity"
+    },
+    {
+      "name": "operator-telegram",
+      "source": "./packs/telegram/plugin",
+      "description": "Claude's side of the telegram pack: how to tell the user something now.",
+      "category": "productivity"
     }
   ]
 }

@@ -2,7 +2,7 @@
 # Stop hook (end of every turn):
 #   1. commit and push any changes to the instance's machines/ and DECISIONS.md as "[<host>] <what>",
 #      with secrets/ and .sops.yaml — but those only when every value in them is encrypted
-#   2. tg-send if the turn ran longer than CC_LONG_TURN_MIN minutes (default 10)
+#   2. notify --urgent if the turn ran longer than CC_LONG_TURN_MIN minutes (default 10)
 # Never blocks Claude; failures are reported on stderr and ignored.
 # The instance (your repo of machines, secrets, tasks) comes from the env; the product (bin/, lib/)
 # from the env, else from where this hook ships.
@@ -65,7 +65,7 @@ if [ -f "$start_file" ]; then
   elapsed=$(( $(date +%s) - $(cat "$start_file") ))
   rm -f "$start_file"
   if [ "$elapsed" -ge $(( ${CC_LONG_TURN_MIN:-10} * 60 )) ]; then
-    "$CC_PRODUCT/bin/tg-send" "done after $((elapsed / 60)) min in ${cwd/#$HOME/~}" >/dev/null 2>&1 || true
+    "$CC_PRODUCT/bin/notify" --urgent --from claude "done after $((elapsed / 60)) min in ${cwd/#$HOME/~}" >/dev/null 2>&1 || true
   fi
 fi
 exit 0

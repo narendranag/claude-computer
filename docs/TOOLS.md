@@ -34,7 +34,6 @@ Every tool in the product's `bin/`, with the first line of its `--help`, then th
 - `tasks` — read every brain's TASKS.md in one list, check one for mistakes, and change a task.
 - `tasks-sync` — collect TASKS.md from every brain into read-only copies in the vault.
 - `template-pull` — bring a release of the template into this instance.
-- `tg-send` — send a plain-text Telegram message, prefixed with this machine's name.
 - `transcripts-sync` — export completed MacParakeet transcriptions into the vault inbox, one note each.
 - `vault-lint` — check vault notes against the schema in the vault's CLAUDE.md ("Properties", "Rules").
 - `vault-nightly` — the vault's unattended night shift: transcripts and inbox captures into the memory graph.
@@ -49,3 +48,9 @@ Web search, pages as markdown and a headless browser: tavily, exa, firecrawl and
 - `exa` — semantic web search via Exa. Markdown out by default.
 - `firecrawl` — scrape a URL to clean markdown via Firecrawl.
 - `tavily` — web search via Tavily. Markdown out by default.
+
+## Pack: telegram
+
+Urgent messages to your phone: tg-send, and the channel `notify --urgent` uses. Turn it on with `claude-computer pack add telegram`.
+
+- `tg-send` — send a plain-text Telegram message, prefixed with this machine's name.
