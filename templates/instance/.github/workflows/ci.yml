@@ -108,7 +108,7 @@ jobs:
             [ -f "$f" ] || continue
             case "$(head -n 1 -- "$f")" in *python* | *'uv run'*) echo "$f" >> python-scripts.txt ;; esac
           done
-          if [ -s python-scripts.txt ]; then xargs -a python-scripts.txt uvx ruff@0.14.0 check --; fi
+          if [ -s python-scripts.txt ]; then xargs -a python-scripts.txt uvx --from ruff==0.14.0 ruff check --; fi
 
       # The tests a change affects: the test of each tool whose file changed, or all of them when anything
       # else changed or there is nothing to compare with. Each test makes its own throwaway CC_HOME; the

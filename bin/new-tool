@@ -64,7 +64,7 @@ def product_lib() -> Path:
                     return Path(shlex.split(line)[1]).resolve().parent.parent / "lib"
         except (OSError, UnicodeDecodeError, IndexError, ValueError):
             pass
-    print("@NAME@: cannot find the product's lib: set CC_PRODUCT, or put claude-computer on your PATH", file=sys.stderr)
+    print("{{NAME}}: cannot find the product's lib: set CC_PRODUCT, or put claude-computer on your PATH", file=sys.stderr)
     sys.exit(5)
 
 
@@ -77,13 +77,13 @@ IMPORTS_PRODUCT = "import argparse\nimport json\nimport sys\nfrom pathlib import
 # The PEP 723 block, written so that this file does not hold a second one: uv rejects two.
 HEADER = "\n".join(["#!/usr/bin/env -S uv run --script", "# /" + "// script", '# requires-python = ">=3.11"', "# dependencies = []", "# /" + "//"])
 
-TOOL = '''@HEADER@
-"""@NAME@ — TODO: one line saying what this tool does.
+TOOL = '''{{HEADER}}
+"""{{NAME}} — TODO: one line saying what this tool does.
 
 What it reads, what it changes (nothing unless it says so), and what it needs.
 
 Usage:
-  @NAME@ [--json]
+  {{NAME}} [--json]
 
   --json    print the result as JSON
 
@@ -92,7 +92,7 @@ Exit codes: 0 ok · 1 it ran and found a problem · 2 usage · 3 a dependency is
 
 from __future__ import annotations
 
-@IMPORTS@@BOOT@import cc  # noqa: E402
+{{IMPORTS}}{{BOOT}}import cc  # noqa: E402
 
 
 def run(args: argparse.Namespace) -> int:
@@ -109,7 +109,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(prog="@NAME@", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(prog="{{NAME}}", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--json", action="store_true", help="print the result as JSON")
     return run(ap.parse_args())
 
@@ -119,12 +119,12 @@ if __name__ == "__main__":
 '''
 
 HOME_INSTANCE = '''# A throwaway instance, so the test never reads or writes yours.
-CC_HOME="$(mktemp -d "${TMPDIR:-/tmp}/@NAME@-test.XXXXXX")" || exit 1
+CC_HOME="$(mktemp -d "${TMPDIR:-/tmp}/{{NAME}}-test.XXXXXX")" || exit 1
 export CC_HOME
 trap 'rm -rf "$CC_HOME"' EXIT
-command -v uv > /dev/null || { echo "@NAME@ test: not checked: uv is required" >&2; exit 1; }
+command -v uv > /dev/null || { echo "{{NAME}} test: not checked: uv is required" >&2; exit 1; }
 if [ -z "${CC_PRODUCT:-}" ] && ! command -v claude-computer > /dev/null; then
-  echo "@NAME@ test: not checked: no product to load lib/cc.py from; set CC_PRODUCT or put claude-computer on PATH" >&2
+  echo "{{NAME}} test: not checked: no product to load lib/cc.py from; set CC_PRODUCT or put claude-computer on PATH" >&2
   exit 1
 fi
 '''
@@ -133,9 +133,9 @@ command -v uv > /dev/null || { echo "uv is required" >&2; exit 1; }
 '''
 
 TEST = '''#!/usr/bin/env bash
-# tests/@NAME@.sh — bin/@NAME@: --help, --json and a usage error.
+# tests/{{NAME}}.sh — bin/{{NAME}}: --help, --json and a usage error.
 #
-# Usage: ./tests/@NAME@.sh
+# Usage: ./tests/{{NAME}}.sh
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -143,8 +143,8 @@ TEST = '''#!/usr/bin/env bash
 set -uo pipefail
 
 cd -P "$(dirname "$0")/.." || exit 1
-@HOME@
-TOOL="$PWD/bin/@NAME@"
+{{HOME}}
+TOOL="$PWD/bin/{{NAME}}"
 
 PASS=0
 FAIL=0
@@ -174,18 +174,18 @@ printf '\\n%s passed, %s failed\\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
 '''
 
-CI_STEP = """      # bin/@NAME@: --help, --json and a usage error.
-      - name: @NAME@ matrix
-        run: ./tests/@NAME@.sh
+CI_STEP = """      # bin/{{NAME}}: --help, --json and a usage error.
+      - name: {{NAME}} matrix
+        run: ./tests/{{NAME}}.sh
 
 """
 
 
 def render(template: str, name: str, **parts: str) -> str:
-    template = template.replace("@HEADER@", HEADER)
+    template = template.replace("{{HEADER}}", HEADER)
     for key, value in parts.items():
-        template = template.replace(f"@{key}@", value)
-    return template.replace("@NAME@", name)
+        template = template.replace("{{" + key + "}}", value)
+    return template.replace("{{NAME}}", name)
 
 
 def is_product(repo: Path) -> bool:
