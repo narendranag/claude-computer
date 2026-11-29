@@ -20,12 +20,11 @@ SCRIPT="$PWD/bin/analytics"
 command -v uv > /dev/null || { echo "uv is required" >&2; exit 1; }
 
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-analytics-test.XXXXXX")" && pwd -P)"
-trap 'rm -rf "$WORK"' EXIT
+. tests/home.sh
+trap 'rm -rf "$WORK" "$CC_HOME"' EXIT
 export ANALYTICS_OFFLINE=1
-# Account defaults come from a throwaway root, so the test needs no real analytics.defaults.yaml.
-mkdir -p "$WORK/root"
-cp analytics.defaults.example.yaml "$WORK/root/analytics.defaults.yaml"
-export CC_ROOT="$WORK/root"
+# Account defaults come from the throwaway CC_HOME, so the test needs no real analytics.defaults.yaml.
+cp templates/instance/analytics.defaults.example.yaml "$CC_HOME/analytics.defaults.yaml"
 
 PASS=0
 FAIL=0

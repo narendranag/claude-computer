@@ -34,7 +34,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
           CI_SKIP: "TASKS.md README.md CONTRIBUTING.md SECURITY.md docs/*"
-          CI_KEEP: ".claude/* .claude-plugin/* claude/* settings/* templates/* tests/* lib/* bin/* docs/FIRST-PROMPT.md docs/machines/_example.md docs/diagrams/*"
+          CI_KEEP: ".claude/* .claude-plugin/* claude/* settings/* templates/* tests/* lib/* bin/* docs/FIRST-PROMPT.md docs/diagrams/*"
         run: lib/ci/ci-changes.sh
 
   # The one check that always runs, including when only notes changed. The scope is the notes
@@ -181,6 +181,11 @@ jobs:
       - name: plugin-layout checks
         run: ./tests/plugin-layout.sh
 
+      # The two roots: CC_PRODUCT from the lib's own location (links resolved), CC_HOME from the env,
+      # and no script finding a root of its own.
+      - name: paths checks
+        run: ./tests/paths.sh
+
       # bin/analytics, offline: plans only, no Google call.
       - name: analytics matrix
         run: ./tests/analytics.sh
@@ -234,7 +239,7 @@ jobs:
         run: |
           set -euo pipefail
           jq -e . settings/base.json > /dev/null
-          jq -e . settings/overlay.example.json > /dev/null
+          jq -e . templates/instance/settings.overlay.example.json > /dev/null
           jq -e . claude/.claude-plugin/plugin.json > /dev/null
           jq -e . claude/hooks/hooks.json > /dev/null
           jq -e . .claude-plugin/marketplace.json > /dev/null

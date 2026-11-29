@@ -30,7 +30,8 @@ SCRIPT="$ROOT/bin/template-pull"
 [ -x "$SCRIPT" ] || { echo "bin/template-pull is not executable" >&2; exit 1; }
 
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-template-pull-test.XXXXXX")" && pwd -P)"
-trap 'rm -rf "$WORK"' EXIT
+. tests/home.sh
+trap 'rm -rf "$WORK" "$CC_HOME"' EXIT
 
 PASS=0
 FAIL=0
@@ -47,10 +48,10 @@ mkdir -p "$HOME"
 git config --global init.defaultBranch main
 git config --global advice.detachedHead false
 
-# The script under test, in a copy of bin/ + lib/ whose CC_ROOT is the instance.
+# The script under test, in a copy of bin/ + lib/ whose CC_HOME is the instance.
 run() { # run <instance dir> <args…> → stdout in $WORK/out, stderr in $WORK/err, exit in $RC
   local dir="$1"; shift
-  CC_ROOT="$dir" "$SCRIPT" "$@" > "$WORK/out" 2> "$WORK/err"; RC=$?
+  CC_HOME="$dir" "$SCRIPT" "$@" > "$WORK/out" 2> "$WORK/err"; RC=$?
 }
 
 # --------------------------------------------------------------------------

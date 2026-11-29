@@ -1,0 +1,12 @@
+# packs.toml — which optional packs of the product this instance has turned on.
+# A pack is a set of tools (bin/) and Claude's side (skills, commands) the core leaves out until
+# you ask for it. The product's own are under packs/ in the release; yours go in bin/ and skills/
+# of this instance.
+#
+# Turn one on by listing it here:
+#
+#   enabled = ["research", "google"]
+#
+# Nothing is on by default.
+
+enabled = []

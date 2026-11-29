@@ -32,7 +32,7 @@ case "$type" in web|mobile|cli|desktop) ;; *) cc_usage >&2; exit "$EX_USAGE" ;; 
 [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || cc_die "$EX_USAGE" "name must be lowercase letters, digits, dashes"
 
 dir="$parent/$name"
-tpl="$CC_ROOT/templates/$type"
+tpl="$(cc_product_path "templates/$type")"
 [ -e "$dir" ] && cc_die "$EX_USAGE" "$dir already exists"
 [ -d "$tpl" ] || cc_die "$EX_CONFIG" "no template at $tpl"
 
@@ -46,7 +46,7 @@ case "$type" in
            # End-to-end tests: Playwright pinned to the fleet's version, so its Chromium is the one already in the
            # machine's cache (config and smoke test come from the overlay). Workers: OpenNext's adapter and wrangler
            # (wrangler.jsonc and open-next.config.ts come from the overlay); plain `wrangler deploy` can't run Next.js.
-           pw="$(sed -n 's/^PLAYWRIGHT_VERSION="\([^"]*\)".*/\1/p' "$CC_ROOT/setup-tools.sh")"
+           pw="$(sed -n 's/^PLAYWRIGHT_VERSION="\([^"]*\)".*/\1/p' "$(cc_product_path setup-tools.sh)")"
            [ -n "$pw" ] || cc_die "$EX_CONFIG" "no PLAYWRIGHT_VERSION in setup-tools.sh"
            web_deps() {
              pnpm add -D -E "@playwright/test@$pw" && pnpm add -D vitest @opennextjs/cloudflare wrangler \
@@ -101,7 +101,7 @@ if [ "$dry" -eq 0 ]; then
   if [ -e "$dir/docs" ]; then
     cc_info "  docs/ already exists; left as it is"
   elif command -v uv >/dev/null && command -v pandoc >/dev/null; then
-    "$CC_ROOT/bin/docs-build" --init "$dir/docs" --title "$name" >/dev/null || cc_die "$EX_FAIL" "docs-build --init failed in $dir/docs"
+    "$(cc_product_path bin/docs-build)" --init "$dir/docs" --title "$name" >/dev/null || cc_die "$EX_FAIL" "docs-build --init failed in $dir/docs"
   else
     cc_info "  skipped: docs-build needs uv and pandoc; later, run: docs-build --init docs --title $name"
   fi
@@ -122,7 +122,7 @@ step "git init + secret-scan hook + first commit"
 if [ "$dry" -eq 0 ]; then
   cd "$dir"
   [ -d .git ] || git init -q -b main
-  cp "$CC_ROOT/.githooks/pre-commit" .git/hooks/pre-commit
+  cp "$(cc_product_path .githooks/pre-commit)" .git/hooks/pre-commit
   git add -A
   git commit -q -m "chore: scaffold $type app from claude-computer template" || exit "$EX_FAIL"
 fi

@@ -7,13 +7,13 @@
 
   base     settings/base.json                   the template's. An instance never edits it, so
                                                 `template-pull` applies to it cleanly
-  overlay  settings.overlay.json                the owner's: what this instance adds, changes and
-                                                removes. The template never ships or touches it
-                                                (it ships settings/overlay.example.json)
+  overlay  $CC_HOME/settings.overlay.json       the owner's, in your instance: what it adds, changes and
+                                                removes. The product never ships or touches it (it
+                                                ships templates/instance/settings.overlay.example.json)
   out      ~/.claude/settings.json              what Claude Code reads: a file this script writes,
                                                 not a link into the repo
 
-The build also declares Claude's side: `extraKnownMarketplaces.<marketplace>` (the repo root, whose
+The build also declares Claude's side: `extraKnownMarketplaces.<marketplace>` (the product root, whose
 .claude-plugin/marketplace.json lists the plugin in claude/) and `enabledPlugins` for `<plugin>@<marketplace>`,
 both names read from that manifest. Both are in the base before the overlay applies, so the overlay can
 still change or unset them.
@@ -53,7 +53,7 @@ Usage:
   --replace-link                     replace a ~/.claude/settings.json that is still a link (the layout
                                      before this script) with the built file
   --base F / --overlay F / --out F   other paths (tests)
-  --marketplace DIR                  the folder to declare as the marketplace (default: the repo root)
+  --marketplace DIR                  the folder to declare as the marketplace (default: the product root)
 
 Exit codes: 0 ok, or in step · 1 differences (--check), or refused: edits in the output, a link in
 its place, an overlay rule that may not be removed · 2 usage, or an overlay that isn't valid ·
@@ -71,13 +71,15 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import cc  # noqa: E402
+
 EX_OK, EX_FAIL, EX_USAGE, EX_CONFIG = 0, 1, 2, 5
-ROOT = Path(os.environ.get("CC_ROOT") or Path(__file__).resolve().parent.parent)
 LISTS = ("allow", "ask", "deny")
 PROTECTED = re.compile(r"\b(secrets|sops)\b")
 PLACEHOLDER = "adopted {date}: say why"
 HOME = str(Path.home())
-MANIFEST = ROOT / ".claude-plugin" / "marketplace.json"  # the one place the marketplace and plugin names live
+MANIFEST = cc.product_path(".claude-plugin", "marketplace.json")  # the one place the marketplace and plugin names live
 
 
 class Refused(Exception):
@@ -95,7 +97,7 @@ def plugin_names() -> tuple[str, str]:
         raise Refused(EX_CONFIG, f"no usable marketplace at {tilde(MANIFEST)}: {e}") from e
 
 
-def wire_plugin(base: dict, root: Path = ROOT) -> dict:
+def wire_plugin(base: dict, root: Path = cc.PRODUCT) -> dict:
     """The base plus the product's marketplace and plugin, as Claude Code writes them in user settings."""
     marketplace, plugin = plugin_names()
     out = copy.deepcopy(base)
@@ -381,9 +383,9 @@ def main() -> int:
     ap.add_argument("--from", dest="src")
     ap.add_argument("--force", action="store_true")
     ap.add_argument("--replace-link", action="store_true")
-    ap.add_argument("--base", default=str(ROOT / "settings" / "base.json"))
-    ap.add_argument("--overlay", default=str(ROOT / "settings.overlay.json"))
-    ap.add_argument("--marketplace", default=str(ROOT))
+    ap.add_argument("--base", default=str(cc.product_path("settings", "base.json")))
+    ap.add_argument("--overlay", default=str(cc.home_path("settings.overlay.json")))
+    ap.add_argument("--marketplace", default=str(cc.PRODUCT))
     ap.add_argument("--out", default=str(Path.home() / ".claude" / "settings.json"))
     try:
         args = ap.parse_args()

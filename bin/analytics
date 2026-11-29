@@ -45,7 +45,7 @@ Usage:
   analytics snippet [DIR]                     the GTM snippets (and the Next.js one-liner) for the site
 
 DIR defaults to the current folder. --dry-run reads but writes nothing and prints the plan.
-Defaults (GA account, GTM account, time zone, currency) come from $CC_ROOT/analytics.defaults.yaml.
+Defaults (GA account, GTM account, time zone, currency) come from analytics.defaults.yaml in your instance ($CC_HOME).
 ANALYTICS_OFFLINE=1 plans without any network call (tests).
 Exit codes: 0 ok · 1 API error · 2 usage · 5 no analytics.yaml or no Google credentials
 """
@@ -102,7 +102,7 @@ def load(d: str | None) -> tuple[Path, dict]:
 
 
 def load_defaults() -> dict:
-    f = cc.ROOT / "analytics.defaults.yaml"
+    f = cc.home_path("analytics.defaults.yaml")
     return dict(yaml.load(f.read_text()) or {}) if f.is_file() else {}
 
 
@@ -252,7 +252,7 @@ def cmd_setup(a) -> int:
     ga, gtm = spec["ga"], spec["gtm"]
     if not ga.get("account") or not gtm.get("account"):
         die(cc.EX_USAGE, "no GA or GTM account: set ga.account / gtm.account, or ga_account / gtm_account in "
-                         f"{cc.ROOT / 'analytics.defaults.yaml'} (`analytics accounts` lists them)")
+                         f"{cc.home_path('analytics.defaults.yaml')} (`analytics accounts` lists them)")
     d = load_defaults()
     print(f"{name} ({domain})")
 

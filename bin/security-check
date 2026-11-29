@@ -14,7 +14,9 @@
 #         every value in the secrets store encrypted · this instance's own remote private ·
 #         Tailscale up.
 #
-# Self-contained on purpose (no lib/ sourcing) so it can be piped to a box over SSH.
+# Self-contained on purpose (no lib/ sourcing) so it can be piped to a box over SSH. It reads the
+# instance ($CC_HOME, default ~/claude-computer: the lib's default, repeated here); it needs nothing
+# from the product.
 # Output: one line per check, "PASS|FAIL|SKIP <check> — <detail>", prefixed with [<host>].
 # Exit codes: 0 all pass · 1 at least one FAIL · 2 usage
 set -uo pipefail
@@ -30,12 +32,13 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+repo="${CC_HOME:-$HOME/claude-computer}"
 os="$(uname -s)"
 if [ "$os" = "Darwin" ]; then host="$(scutil --get LocalHostName 2>/dev/null || hostname -s)"; else host="$(hostname -s)"; fi
 
-# Default the expectation from the map when run inside the repo.
+# Default the expectation from the map, in your instance.
 if [ -z "$expect_ssh" ]; then
-  map="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)/docs/machines/$host.md"
+  map="$repo/machines/$host.md"
   if [ -f "$map" ]; then
     v="$(awk '/^---$/{n++; next} n==1 && /^ssh:/ {sub(/^ssh:[ ]*/, ""); sub(/[ ]*#.*/, ""); print; exit}' "$map")"
     case "$v" in off|"") expect_ssh="off" ;; *) expect_ssh="on" ;; esac
@@ -214,7 +217,6 @@ fi
 # --- The age key: private, outside any repo, and only this machine's ---------
 # The key file is the credential for every secret, unencrypted at rest except by FileVault.
 # The paper backup key's private half belongs on paper: on disk it is one more copy to lose.
-repo="$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)"
 agekey="${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}"
 fmode() { if [ "$os" = "Darwin" ]; then stat -f '%Lp' "$1"; else stat -c '%a' "$1"; fi; }
 if [ ! -f "$agekey" ]; then

@@ -16,8 +16,15 @@ import sys
 from pathlib import Path
 
 EX_OK, EX_FAIL, EX_USAGE, EX_DEPS, EX_LOCKED, EX_CONFIG = 0, 1, 2, 3, 4, 5
-ROOT = Path(os.environ.get("CC_ROOT") or Path(__file__).resolve().parent.parent)
-SECRETS_FILE = Path(os.environ.get("CC_SECRETS_FILE") or ROOT / "secrets" / "secrets.yaml")
+# Two roots, never one (see docs/DEV-GUIDELINES.md, "Two roots"):
+#   PRODUCT  the release a tool runs from: bin/, lib/, templates/, claude/, packs/. Found from this
+#            file's own location with symlinks resolved; $CC_PRODUCT is a development override.
+#   HOME     your instance, the repo of your own data and config: machines/, secrets/, the
+#            registry, the overlay. From $CC_HOME; default ~/claude-computer.
+# A script reads a product file with product_path and an instance file with home_path.
+PRODUCT = Path(os.environ.get("CC_PRODUCT") or Path(__file__).resolve().parent.parent)
+HOME = Path(os.environ.get("CC_HOME") or Path.home() / "claude-computer")
+SECRETS_FILE = Path(os.environ.get("CC_SECRETS_FILE") or HOME / "secrets" / "secrets.yaml")
 # sops's macOS default is ~/Library/Application Support/sops/age/keys.txt; launchd jobs and
 # hooks never read ~/.zshenv, so the one path is set here too (as lib/common.sh does).
 os.environ.setdefault("SOPS_AGE_KEY_FILE", str(Path.home() / ".config" / "sops" / "age" / "keys.txt"))
@@ -30,12 +37,27 @@ class CCError(Exception):
         self.code = code
 
 
+def product_path(*parts: str) -> Path:
+    """A path under the product root: product_path("templates", "vault")."""
+    return PRODUCT.joinpath(*parts)
+
+
+def home_path(*parts: str) -> Path:
+    """A path under the instance root: home_path("secrets", "secrets.yaml")."""
+    return HOME.joinpath(*parts)
+
+
 def host() -> str:
     if shutil.which("scutil"):
         r = subprocess.run(["scutil", "--get", "LocalHostName"], capture_output=True, text=True, check=False)
         if r.returncode == 0 and r.stdout.strip():
             return r.stdout.strip()
     return socket.gethostname().split(".")[0]
+
+
+def machine_file(name: str | None = None) -> Path:
+    """The instance's file for a machine (default: this one): machines/<host>.md."""
+    return home_path("machines", f"{name or host()}.md")
 
 
 def _state(name: str, field: str) -> str:
@@ -94,7 +116,7 @@ def set_secret(name: str, field: str, value: str) -> None:
     if not (_NAME.match(name) and _NAME.match(field)):
         raise CCError(EX_USAGE, f"not a secret name: {name}.{field}")
     r = subprocess.run(
-        [str(ROOT / "bin" / "secrets"), "set", f"{name}.{field}", "--stdin"],
+        [str(product_path("bin", "secrets")), "set", f"{name}.{field}", "--stdin"],
         input=value, capture_output=True, text=True, check=False,
     )
     if r.returncode != 0:

@@ -40,7 +40,8 @@ INSTALL="$PWD/install.sh"
 [ -x "$INSTALL" ] || { echo "install.sh is not executable" >&2; exit 1; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cc-install-test.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+. tests/home.sh
+trap 'rm -rf "$WORK" "$CC_HOME"' EXIT
 
 PASS=0
 FAIL=0

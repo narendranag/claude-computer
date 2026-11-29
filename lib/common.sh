@@ -10,8 +10,32 @@ readonly EX_DEPS=3        # a required tool is missing
 readonly EX_LOCKED=4      # no age key, or this machine's key can't open the secrets store
 readonly EX_CONFIG=5      # missing config / map / secret item
 
-CC_ROOT="${CC_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
-export CC_ROOT
+# Two roots, never one (see docs/DEV-GUIDELINES.md, "Two roots"):
+#   CC_PRODUCT  the release a tool runs from: bin/, lib/, templates/, claude/, packs/. Found from
+#               this file's own location with symlinks resolved; the env value is a development override.
+#   CC_HOME     your instance, the repo of your own data and config: machines/, secrets/, the
+#               registry, the overlay. From the env; default ~/claude-computer.
+# A script reads a product file with cc_product_path and an instance file with cc_home_path,
+# and never joins a root and a name by hand.
+if [ -z "${CC_PRODUCT:-}" ]; then
+  _cc_src="${BASH_SOURCE[0]}"
+  while [ -L "$_cc_src" ]; do
+    _cc_dir="$(cd -P "$(dirname "$_cc_src")" && pwd)"
+    _cc_src="$(readlink "$_cc_src")"
+    case "$_cc_src" in /*) ;; *) _cc_src="$_cc_dir/$_cc_src" ;; esac
+  done
+  CC_PRODUCT="$(cd -P "$(dirname "$_cc_src")/.." && pwd)"
+  unset _cc_src _cc_dir
+fi
+CC_HOME="${CC_HOME:-$HOME/claude-computer}"
+export CC_PRODUCT CC_HOME
+
+# cc_product_path [rel] — the product root, or a path under it: cc_product_path templates/vault
+cc_product_path() { printf '%s\n' "$CC_PRODUCT${1:+/$1}"; }
+# cc_home_path [rel] — the instance root, or a path under it: cc_home_path secrets/secrets.yaml
+cc_home_path() { printf '%s\n' "$CC_HOME${1:+/$1}"; }
+# cc_machine_file [host] — this instance's file for a machine (default: this one).
+cc_machine_file() { cc_home_path "machines/${1:-$(cc_host)}.md"; }
 
 cc_host() {
   if command -v scutil >/dev/null 2>&1; then
@@ -53,8 +77,8 @@ cc_wants_help() {
 # <name>.<field> (`tavily.api_key`), the sops path ["name"]["field"].
 # Values never become a process argument: reads come back on stdout into a variable, writes
 # go to `sops set --value-stdin` through a pipe. Claude never decrypts; only these helpers do.
-CC_SECRETS_FILE="${CC_SECRETS_FILE:-$CC_ROOT/secrets/secrets.yaml}"
-CC_SOPS_CONFIG="${CC_SOPS_CONFIG:-$CC_ROOT/.sops.yaml}"
+CC_SECRETS_FILE="${CC_SECRETS_FILE:-$CC_HOME/secrets/secrets.yaml}"
+CC_SOPS_CONFIG="${CC_SOPS_CONFIG:-$CC_HOME/.sops.yaml}"
 # sops's own default on macOS is ~/Library/Application Support/sops/age/keys.txt. One path on
 # every OS, set here because launchd jobs and hooks never read ~/.zshenv.
 SOPS_AGE_KEY_FILE="${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}"

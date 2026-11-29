@@ -6,20 +6,19 @@
 *.zip
 _private/
 
-# Machine files: only the example ships. Real ones belong in the private instance.
-docs/machines/*
-!docs/machines/_example.md
+# Instance data never belongs in the product. If CC_HOME points at a checkout while developing,
+# these stay out of the repo; the skeleton that ships is under templates/instance/.
+/machines/
+/secrets/
+/.sops.yaml
+/settings.overlay.json
+/instance.toml
+/packs.toml
+/brains.toml
+/analytics.defaults.yaml
+# end of the instance block
 
-# The secrets store: only its README and example ship in the template. /setup deletes this
-# block in an instance, where secrets/secrets.yaml (sops-encrypted), secrets/backup.pub and
-# .sops.yaml are committed. See secrets/README.md.
-secrets/*
-!secrets/README.md
-!secrets/secrets.example.yaml
-.sops.yaml
-# end of the secrets-store block
-
-# Secrets — plaintext never on disk in a repo. The store above is the one encrypted exception.
+# Secrets — plaintext never on disk in a repo. An instance's sops-encrypted store is the one exception.
 .env
 .env.*
 !.env.example

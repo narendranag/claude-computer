@@ -21,7 +21,8 @@ GREEN="$ROOT/lib/ci/ci-green.sh"
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cc-ci-changes-test.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+. "$(dirname "$0")/home.sh"
+trap 'rm -rf "$WORK" "$CC_HOME"' EXIT
 STUBS="$WORK/stubs"
 mkdir -p "$STUBS"
 export STUB_RUNS="$WORK/runs" STUB_LOG="$WORK/gh.log"

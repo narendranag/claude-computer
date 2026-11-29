@@ -17,7 +17,8 @@ HOOK="$(cd "$(dirname "$0")/.." && pwd)/.githooks/pre-push"
 [ -x "$HOOK" ] || { echo "pre-push is not executable" >&2; exit 1; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cc-pre-push-test.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+. "$(dirname "$0")/home.sh"
+trap 'rm -rf "$WORK" "$CC_HOME"' EXIT
 STUBS="$WORK/stubs"
 mkdir -p "$STUBS"
 export STUB_LOG="$WORK/log"

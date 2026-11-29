@@ -6,7 +6,7 @@
 #   schedule install <job>|--all    write ~/Library/LaunchAgents/local.claude-computer.<job>.plist and load it
 #   schedule remove <job>           unload and delete it
 #
-# Jobs (edit the table below to add one; then record it in docs/machines/<host>.md):
+# Jobs (edit the table below to add one; then record it in machines/<host>.md):
 #   tasks-sync       hourly           vault task copies
 #   capture          every 5 min      your Telegram messages to the bot + Gmail label `vault` → vault inbox/
 #                                     (one machine only: Telegram gives each message to the first that asks)
@@ -46,7 +46,7 @@ check_table() {
 # job → "<schedule>|<command>"; schedule is "interval:<seconds>", "daily:<HH>:<MM>",
 # "weekly:<0-6, Sunday=0>:<HH>:<MM>" or "watch:<path>"
 job_def() {
-  local b="$CC_ROOT/bin"
+  local b; b="$(cc_product_path bin)"
   case "$1" in
     tasks-sync)     echo "interval:3600|$b/tasks-sync" ;;
     capture)        echo "interval:300|$b/capture" ;;
@@ -104,14 +104,14 @@ install_job() {
   <key>StandardErrorPath</key><string>$LOGS/$job.log</string>
   <key>ProcessType</key><string>Background</string>
   <key>EnvironmentVariables</key>
-  <dict><key>PATH</key><string>$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+  <dict><key>PATH</key><string>$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string><key>CC_HOME</key><string>$CC_HOME</string></dict>
 </dict>
 </plist>
 PLIST
   plutil -lint -s "$plist" || cc_die "$EX_FAIL" "invalid plist: $plist"
   launchctl bootout "gui/$(id -u)/$PREFIX.$job" 2>/dev/null || true
   launchctl bootstrap "gui/$(id -u)" "$plist" || cc_die "$EX_FAIL" "launchctl bootstrap failed for $job"
-  cc_info "[$(cc_host)] installed $PREFIX.$job ($sched) — record it in docs/machines/$(cc_host).md"
+  cc_info "[$(cc_host)] installed $PREFIX.$job ($sched) — record it in machines/$(cc_host).md"
 }
 
 case "${1:-}" in

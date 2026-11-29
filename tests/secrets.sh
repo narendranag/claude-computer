@@ -4,7 +4,7 @@
 #
 # Usage: ./tests/secrets.sh
 #
-# Every run builds a fake instance under `mktemp -d` (CC_ROOT points at it) and gives each
+# Every run builds a fake instance under `mktemp -d` (CC_HOME points at it; the product is a copy of bin/ and lib/ beside it) and gives each
 # machine its own temporary HOME, so the age keys are created there and nothing reads or
 # writes ~/.config/sops, a real key, or a real repo. Commands run under `env -i` with a
 # hermetic PATH: sops, age-keygen, jq and git are the real tools, `scutil`/`hostname` are stubs
@@ -34,7 +34,8 @@ for t in sops age-keygen jq yq git; do
 done
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cc-secrets-test.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+. tests/home.sh
+trap 'rm -rf "$WORK" "$CC_HOME"' EXIT
 
 PASS=0
 FAIL=0
@@ -58,16 +59,18 @@ done
 # git needs its helpers next to it on some systems; let it find them through its exec-path.
 GIT_EXEC_PATH="$(git --exec-path)"
 
-# A fake instance: the real bin/secrets and lib/, an example file, one machine file per host.
+# A fake product (the real bin/secrets and lib/, the example store) and a fake instance (the
+# machines and the store): CC_PRODUCT is found from the product's own location, CC_HOME is the env.
+PROD="$WORK/product"
 INST="$WORK/instance"
-mkdir -p "$INST/bin" "$INST/lib" "$INST/secrets" "$INST/docs/machines"
-cp "$REPO/bin/secrets" "$INST/bin/"
-cp "$REPO/lib/common.sh" "$INST/lib/"
-cp "$REPO/secrets/secrets.example.yaml" "$INST/secrets/"
+mkdir -p "$PROD/bin" "$PROD/lib" "$PROD/templates/instance/secrets" "$INST/secrets" "$INST/machines"
+cp "$REPO/bin/secrets" "$PROD/bin/"
+cp "$REPO/lib/common.sh" "$PROD/lib/"
+cp "$REPO/templates/instance/secrets/secrets.example.yaml" "$PROD/templates/instance/secrets/"
 for h in alpha beta; do
-  sed -e "s/^host: .*/host: $h/" "$REPO/docs/machines/_example.md" > "$INST/docs/machines/$h.md"
+  sed -e "s/^host: .*/host: $h/" "$REPO/templates/instance/machines/_example.md" > "$INST/machines/$h.md"
 done
-cp "$REPO/docs/machines/_example.md" "$INST/docs/machines/"
+cp "$REPO/templates/instance/machines/_example.md" "$INST/machines/"
 STORE="$INST/secrets/secrets.yaml"
 
 # per-machine stubs: scutil and hostname answer the host's name
@@ -85,7 +88,7 @@ OUT="$WORK/out.txt"
 # on <host> <cmd…> — run in that machine's world; output in $OUT, status in $rc
 on() {
   local h="$1"; shift
-  env -i PATH="$WORK/bin-$h:$SYSBIN" HOME="$WORK/home-$h" TMPDIR="$WORK" CC_ROOT="$INST" \
+  env -i PATH="$WORK/bin-$h:$SYSBIN" HOME="$WORK/home-$h" TMPDIR="$WORK" CC_HOME="$INST" \
     GIT_EXEC_PATH="$GIT_EXEC_PATH" GIT_CONFIG_NOSYSTEM=1 \
     GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com \
     GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com \
@@ -93,8 +96,8 @@ on() {
   rc=$?
 }
 # get <host> <name> <field> — read one value through cc_sops_get; value in $OUT
-get() { on "$1" bash -c '. "$CC_ROOT/lib/common.sh"; cc_sops_get "$1" "$2"' _ "$2" "$3"; }
-S="$INST/bin/secrets"
+get() { on "$1" bash -c '. "$1/lib/common.sh"; cc_sops_get "$2" "$3"' _ "$PROD" "$2" "$3"; }
+S="$PROD/bin/secrets"
 mode_of() { if [ "$(uname -s)" = Darwin ]; then stat -f '%Lp' "$1"; else stat -c '%a' "$1"; fi; }
 
 git -C "$INST" init -q
@@ -112,10 +115,10 @@ check_exit 2 "$rc"
 
 # =========================================================================
 case_new "init --first on a machine with no machine file is refused"
-mv "$INST/docs/machines/alpha.md" "$WORK/alpha.md"
+mv "$INST/machines/alpha.md" "$WORK/alpha.md"
 on alpha "$S" init --first
 check_exit 5 "$rc"
-mv "$WORK/alpha.md" "$INST/docs/machines/alpha.md"
+mv "$WORK/alpha.md" "$INST/machines/alpha.md"
 
 case_new "init --first: key, age_recipient, .sops.yaml, an encrypted empty store, one commit"
 on alpha "$S" init --first
@@ -124,7 +127,7 @@ KA="$WORK/home-alpha/.config/sops/age/keys.txt"
 [ "$(mode_of "$KA")" = 600 ] && ok "key mode 600" || bad "key mode $(mode_of "$KA")"
 [ "$(mode_of "$(dirname "$KA")")" = 700 ] && ok "key dir mode 700" || bad "key dir mode"
 PA="$(age-keygen -y "$KA")"
-grep -qx "age_recipient: $PA" "$INST/docs/machines/alpha.md" && ok "age_recipient recorded" || bad "age_recipient missing"
+grep -qx "age_recipient: $PA" "$INST/machines/alpha.md" && ok "age_recipient recorded" || bad "age_recipient missing"
 grep -qF "$PA" "$INST/.sops.yaml" && ok ".sops.yaml names alpha's key" || bad ".sops.yaml"
 grep -q '^sops:' "$STORE" && ok "store is a sops file" || bad "store not encrypted"
 git -C "$INST" log -1 --format=%s | grep -qx '\[alpha\] secrets: init alpha' && ok "commit [alpha] secrets: init alpha" || bad "commit subject: $(git -C "$INST" log -1 --format=%s)"
@@ -150,17 +153,17 @@ check_exit 0 "$rc"
 [ "$(cat "$OUT")" = "fake-tavily-0001" ] && ok "reads back exactly" || bad "read back: $(cat "$OUT")"
 get alpha telegram chat_id
 [ "$(od -c < "$OUT" | head -1)" = "$(printf 'fake-chat-42' | od -c | head -1)" ] && ok "trailing newline from the file dropped" || bad "file value: $(od -c < "$OUT" | head -2)"
-on alpha bash -c '. "$CC_ROOT/lib/common.sh"; cc_secret tavily api_key'
+on alpha bash -c '. "$1/lib/common.sh"; cc_secret tavily api_key' _ "$PROD"
 [ "$(cat "$OUT")" = "fake-tavily-0001" ] && ok "cc_secret (the wrappers' reader) reads it" || bad "cc_secret: $(cat "$OUT")"
-on alpha bash -c '. "$CC_ROOT/lib/common.sh"; cc_secret tavily'
+on alpha bash -c '. "$1/lib/common.sh"; cc_secret tavily' _ "$PROD"
 check_exit 2 "$rc"
 if PY="$(command -v python3)"; then
-  cp "$REPO/lib/cc.py" "$INST/lib/"
-  on alpha "$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); import cc; sys.stdout.write(cc.secret("telegram", "chat_id"))' "$INST/lib"
+  cp "$REPO/lib/cc.py" "$PROD/lib/"
+  on alpha "$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); import cc; sys.stdout.write(cc.secret("telegram", "chat_id"))' "$PROD/lib"
   [ "$(cat "$OUT")" = "fake-chat-42" ] && ok "cc.secret (the Python reader) reads it" || bad "cc.secret: $(cat "$OUT")"
   on alpha "$PY" -c 'import sys; sys.path.insert(0, sys.argv[1]); import cc
 try: cc.secret("exa", "api_key")
-except cc.CCError as e: sys.exit(e.code)' "$INST/lib"
+except cc.CCError as e: sys.exit(e.code)' "$PROD/lib"
   check_exit 5 "$rc"
 fi
 on alpha sh -c 'printf "fake-typed" | "$0" set tavily.api_key' "$S"
@@ -306,7 +309,7 @@ on alpha "$S" revoke beta
 check_exit 0 "$rc"
 contains "$OUT" "tavily.api_key"
 contains "$OUT" "env.stripe_secret_key"
-grep -q '^age_recipient:' "$INST/docs/machines/beta.md" && bad "beta still has age_recipient" || ok "age_recipient removed from beta.md"
+grep -q '^age_recipient:' "$INST/machines/beta.md" && bad "beta still has age_recipient" || ok "age_recipient removed from beta.md"
 get beta tavily api_key
 check_exit 4 "$rc"
 get alpha exa api_key
@@ -335,12 +338,12 @@ class Credentials:
     def refresh(self, request): self.refresh_token = os.environ.get("FAKE_NEW_REFRESH") or self.refresh_token
     def to_json(self): return json.dumps({**self.info, "refresh_token": self.refresh_token})
 PY
-  cp "$REPO/lib/google_auth.py" "$INST/lib/"
+  cp "$REPO/lib/google_auth.py" "$PROD/lib/"
   # The stored token must list every scope in google_auth.SCOPES, or credentials() asks for consent again.
-  "$PY" -c 'import json, sys; sys.path[:0] = sys.argv[1:3]; import google_auth; print(json.dumps({"refresh_token": "fake-refresh-1", "scopes": google_auth.SCOPES}))' "$INST/lib" "$F" > "$WORK/tok.json"
+  "$PY" -c 'import json, sys; sys.path[:0] = sys.argv[1:3]; import google_auth; print(json.dumps({"refresh_token": "fake-refresh-1", "scopes": google_auth.SCOPES}))' "$PROD/lib" "$F" > "$WORK/tok.json"
   on alpha "$S" set google.token --from-file "$WORK/tok.json"
   c0="$(git -C "$INST" rev-list --count HEAD)"
-  gauth() { on alpha env ${1:+FAKE_NEW_REFRESH="$1"} "$PY" -c 'import sys; sys.path[:0] = sys.argv[1:3]; import google_auth; google_auth.credentials()' "$INST/lib" "$F"; }
+  gauth() { on alpha env ${1:+FAKE_NEW_REFRESH="$1"} "$PY" -c 'import sys; sys.path[:0] = sys.argv[1:3]; import google_auth; google_auth.credentials()' "$PROD/lib" "$F"; }
   gauth ""
   check_exit 0 "$rc"
   [ "$(git -C "$INST" rev-list --count HEAD)" = "$c0" ] && ok "same refresh token: nothing written, nothing committed" || bad "a refresh with no new token committed"
@@ -374,8 +377,8 @@ lacks "$WORK/argv.log" "fake-argv-0005"
 
 # =========================================================================
 case_new "security-check: age-key, secrets-encrypted, instance-remote"
-cp "$REPO/bin/security-check" "$INST/bin/"
-sec() { on alpha "$INST/bin/security-check"; grep -E " (age-key|secrets-encrypted|instance-remote) " "$OUT" > "$WORK/sec.txt"; }
+cp "$REPO/bin/security-check" "$PROD/bin/"
+sec() { on alpha "$PROD/bin/security-check"; grep -E " (age-key|secrets-encrypted|instance-remote) " "$OUT" > "$WORK/sec.txt"; }
 sec
 contains "$WORK/sec.txt" "PASS age-key"
 contains "$WORK/sec.txt" "PASS secrets-encrypted"
@@ -401,17 +404,17 @@ rm "$INST/.template"
 
 if [ -n "${PY:-}" ]; then
   case_new "map-check secrets: recipient, .sops.yaml and the store agree"
-  cp "$REPO/bin/map-check" "$INST/bin/"
-  on alpha "$PY" "$INST/bin/map-check" --only secrets
+  cp "$REPO/bin/map-check" "$PROD/bin/"
+  on alpha "$PY" "$PROD/bin/map-check" --only secrets
   check_exit 0 "$rc"
   contains "$OUT" "## secrets: ok"
-  cp "$INST/docs/machines/alpha.md" "$WORK/alpha.bak"
-  sed -e 's/^age_recipient: .*/age_recipient: age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq/' "$WORK/alpha.bak" > "$INST/docs/machines/alpha.md"
-  on alpha "$PY" "$INST/bin/map-check" --only secrets
+  cp "$INST/machines/alpha.md" "$WORK/alpha.bak"
+  sed -e 's/^age_recipient: .*/age_recipient: age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq/' "$WORK/alpha.bak" > "$INST/machines/alpha.md"
+  on alpha "$PY" "$PROD/bin/map-check" --only secrets
   check_exit 1 "$rc"
   contains "$OUT" "not this machine's key"
   contains "$OUT" ".sops.yaml: out of date"
-  cp "$WORK/alpha.bak" "$INST/docs/machines/alpha.md"
+  cp "$WORK/alpha.bak" "$INST/machines/alpha.md"
 fi
 
 # =========================================================================
@@ -447,30 +450,31 @@ check_exit 1 "$rc"
 contains "$OUT" "belong in your private instance"
 contains "$OUT" "secrets/backup.pub"
 unstage; cp "$WORK/sops.bak" "$INST/.sops.yaml"; rm -f "$INST/secrets/backup.pub"
-printf 'tavily:\n  api_key: "filled-in"\n' > "$INST/secrets/secrets.example.yaml"; git -C "$INST" add secrets/secrets.example.yaml
+EX=templates/instance/secrets/secrets.example.yaml
+mkdir -p "$INST/templates/instance/secrets"
+printf 'tavily:\n  api_key: "filled-in"\n' > "$INST/$EX"; git -C "$INST" add "$EX"
 hook
 check_exit 1 "$rc"
 contains "$OUT" "must keep every value empty: tavily.api_key"
-git -C "$INST" checkout -q -- secrets/secrets.example.yaml 2>/dev/null || cp "$REPO/secrets/secrets.example.yaml" "$INST/secrets/"
-unstage; rm "$INST/.template"
+unstage; rm "$INST/.template"; rm -rf "$INST/templates"
 
-case_new "stop hook commits secrets/ with docs/ only when every value is encrypted"
+case_new "stop hook commits secrets/ with machines/ only when every value is encrypted"
 SH="$REPO/claude/hooks/stop.sh"
 stop() { on alpha env CC_HOME="$INST" "$SH" < /dev/null; }
 git -C "$INST" add -A >/dev/null 2>&1; on alpha git -C "$INST" commit -q -m "test: settle"
 printf '"fake-stop"' | SOPS_AGE_KEY_FILE="$KA" sops set --value-stdin "$STORE" '["jina"]["api_key"]'
-echo "note" >> "$INST/docs/machines/alpha.md"
+echo "note" >> "$INST/machines/alpha.md"
 c0="$(git -C "$INST" rev-list --count HEAD)"
 stop
 [ "$(git -C "$INST" rev-list --count HEAD)" = "$((c0 + 1))" ] && ok "one commit" || bad "stop hook did not commit"
-[ -z "$(git -C "$INST" status --porcelain -- secrets docs)" ] && ok "docs/ and secrets/ both committed" || bad "left uncommitted: $(git -C "$INST" status --porcelain | head -3)"
+[ -z "$(git -C "$INST" status --porcelain -- secrets machines)" ] && ok "machines/ and secrets/ both committed" || bad "left uncommitted: $(git -C "$INST" status --porcelain | head -3)"
 cat "$WORK/plain.yaml" "$STORE" > "$WORK/mixed.yaml"; cp "$WORK/mixed.yaml" "$STORE"
-echo "note 2" >> "$INST/docs/machines/alpha.md"
+echo "note 2" >> "$INST/machines/alpha.md"
 stop
 contains "$OUT" "NOT committing secrets/"
 lacks "$OUT" "plaintext-value"
 [ -n "$(git -C "$INST" status --porcelain -- secrets)" ] && ok "plaintext store left uncommitted" || bad "plaintext store was committed"
-[ -z "$(git -C "$INST" status --porcelain -- docs)" ] && ok "docs/ still committed" || bad "docs/ not committed"
+[ -z "$(git -C "$INST" status --porcelain -- machines)" ] && ok "machines/ still committed" || bad "machines/ not committed"
 git -C "$INST" checkout -q -- secrets/secrets.yaml
 
 case_new "session-start hook reports secrets status in a line"
@@ -483,15 +487,15 @@ mv "$WORK/ka.moved" "$KA"
 
 # =========================================================================
 case_new "a machine file with a broken age_recipient stops every write"
-cp "$INST/docs/machines/beta.md" "$WORK/beta.bak"
-sed -e 's/^age_recipient:.*/age_recipient: not-a-key/' "$WORK/beta.bak" > "$INST/docs/machines/beta.md"
-grep -q '^age_recipient: not-a-key' "$INST/docs/machines/beta.md" || printf -- '---\nhost: beta\nage_recipient: not-a-key\n---\n' > "$INST/docs/machines/beta.md"
+cp "$INST/machines/beta.md" "$WORK/beta.bak"
+sed -e 's/^age_recipient:.*/age_recipient: not-a-key/' "$WORK/beta.bak" > "$INST/machines/beta.md"
+grep -q '^age_recipient: not-a-key' "$INST/machines/beta.md" || printf -- '---\nhost: beta\nage_recipient: not-a-key\n---\n' > "$INST/machines/beta.md"
 cp "$INST/.sops.yaml" "$WORK/sops.bak"
 on alpha "$S" recipients --no-commit
 check_exit 5 "$rc"
 contains "$OUT" "beta.md: age_recipient is not an age public key"
 cmp -s "$INST/.sops.yaml" "$WORK/sops.bak" && ok ".sops.yaml untouched" || bad ".sops.yaml rewritten"
-cp "$WORK/beta.bak" "$INST/docs/machines/beta.md"
+cp "$WORK/beta.bak" "$INST/machines/beta.md"
 
 # =========================================================================
 case_new "push is designed, not built"
@@ -526,7 +530,7 @@ pty() { # pty <input file> <cmd…>
 if command -v script >/dev/null 2>&1; then
   case_new "paper key through a pty: backup-key, then backup-verify with the written-down key"
   printf '\n' > "$WORK/enter"
-  pty "$WORK/enter" env -i PATH="$WORK/bin-alpha:$SYSBIN" HOME="$WORK/home-alpha" TMPDIR="$WORK" CC_ROOT="$INST" \
+  pty "$WORK/enter" env -i PATH="$WORK/bin-alpha:$SYSBIN" HOME="$WORK/home-alpha" TMPDIR="$WORK" CC_HOME="$INST" \
     GIT_EXEC_PATH="$GIT_EXEC_PATH" GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com \
     GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com "$S" backup-key > "$WORK/paper.txt" 2>&1; cp "$WORK/paper.txt" "$OUT"
   rc=$?
@@ -536,15 +540,15 @@ if command -v script >/dev/null 2>&1; then
   [ -s "$WORK/written.txt" ] && ok "key printed in groups" || bad "no grouped key in output"
   grep -q '^age1' "$INST/secrets/backup.pub" && ok "backup.pub written" || bad "no backup.pub"
   grep -qF "$(grep '^age1' "$INST/secrets/backup.pub")" "$STORE" && ok "store encrypted to the backup key" || bad "backup not a recipient"
-  grep -rq "AGE-SECRET-KEY-1" "$INST/secrets" "$INST/docs" "$INST/.sops.yaml" && bad "private paper key on disk in the instance" || ok "private paper key not on disk"
+  grep -rq "AGE-SECRET-KEY-1" "$INST/secrets" "$INST/machines" "$INST/.sops.yaml" && bad "private paper key on disk in the instance" || ok "private paper key not on disk"
   { tr '\n' ' ' < "$WORK/written.txt" | tr '[:upper:]' '[:lower:]'; echo; } > "$WORK/typed"
-  pty "$WORK/typed" env -i PATH="$WORK/bin-alpha:$SYSBIN" HOME="$WORK/home-alpha" TMPDIR="$WORK" CC_ROOT="$INST" "$S" backup-verify > "$OUT" 2>&1
+  pty "$WORK/typed" env -i PATH="$WORK/bin-alpha:$SYSBIN" HOME="$WORK/home-alpha" TMPDIR="$WORK" CC_HOME="$INST" "$S" backup-verify > "$OUT" 2>&1
   rc=$?
   check_exit 0 "$rc"
   contains "$OUT" "the paper key opens"
   # a well-formed key that isn't the paper key, split so gitleaks doesn't flag the test itself
   printf '%s%s\n' 'AGE-SECRET-' 'KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ' > "$WORK/wrong"
-  pty "$WORK/wrong" env -i PATH="$WORK/bin-alpha:$SYSBIN" HOME="$WORK/home-alpha" TMPDIR="$WORK" CC_ROOT="$INST" "$S" backup-verify > "$OUT" 2>&1
+  pty "$WORK/wrong" env -i PATH="$WORK/bin-alpha:$SYSBIN" HOME="$WORK/home-alpha" TMPDIR="$WORK" CC_HOME="$INST" "$S" backup-verify > "$OUT" 2>&1
   rc=$?
   check_exit 1 "$rc"
   on alpha "$S" recipients --check
