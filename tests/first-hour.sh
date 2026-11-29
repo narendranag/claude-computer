@@ -299,7 +299,21 @@ inzsh 'secrets status'; check_exit 0 $?
 banner "(6) doctor, version, map-check"
 inzsh 'brains-audit claude-computer --json'
 is "$(jq -r '.[0].checks.hook.state' "$WORK/out")" pass "brains-audit: the new instance's secret-scan hook meets the standard"
-echo "    (brains-audit findings besides the hook: $(jq -c '[.[0].findings[] | select(.check != "hook") | .check]' "$WORK/out"))"
+is "$(jq -c '[.[0].findings[] | select(.check != "hook") | .check]' "$WORK/out")" "[]" "brains-audit: the new instance, workflow and all, has no other finding"
+# the instance's CI: it names the product's repository, from the release's UPSTREAM file
+[ -f "$CC_HOME/.github/workflows/ci.yml" ] && ok "instance: .github/workflows/ci.yml" || bad "instance: no .github/workflows/ci.yml"
+want="$(sed -En 's#^https://github\.com/([^/]+/[^/]+)\.git$#\1#p' "$ROOT/UPSTREAM")"
+is "$(sed -En 's/^  PRODUCT_REPO: "(.*)"$/\1/p' "$CC_HOME/.github/workflows/ci.yml")" "$want" "the instance's CI names the product's repository, from UPSTREAM"
+# your own tool: made in the instance, run by name, listed as yours, its test passes (no CC_PRODUCT here: it finds the product through claude-computer)
+inzsh 'new-tool hello'; check_exit 0 $?
+inzsh 'hello --json'; check_exit 0 $?
+is "$(jq -r .ok "$WORK/out")" true "your own tool runs by name from the instance"
+inzsh 'claude-computer tools --json'; check_exit 0 $?
+is "$(jq -r '[.tools[] | select(.name == "hello")] | map(.origin) | join(",")' "$WORK/out")" yours "claude-computer tools lists it as yours"
+is "$(jq -r '[.tools[] | select(.name == "new-tool")] | map(.origin) | join(",")' "$WORK/out")" product "and new-tool as the product's"
+inzsh 'cd "$CC_HOME" && ./tests/hello.sh'; check_exit 0 $?
+rm -rf "${CC_HOME:?}/bin" "${CC_HOME:?}/tests"
+is "$(git -C "$CC_HOME" status --porcelain | wc -l | tr -d ' ')" 0 "the instance is clean again"
 doctor_clean "after setup"
 inzsh 'claude-computer version --json'; check_exit 0 $?
 is "$(jq -r '[.product, .plugin] | join(" ")' "$WORK/out")" "v1.0.0-hour.1 1.0.0-hour.1" "version: the release and the plugin"

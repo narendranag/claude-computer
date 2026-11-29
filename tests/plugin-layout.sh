@@ -11,7 +11,8 @@
 # (5) the working-rules skill points at RULES.md instead of copying it · (6) nothing tracked still names
 # claude-global, outside the changelog · (7) the agents: front matter, a model alias, a DECISION NEEDED
 # block, the scout read-only, and RULES.md names each · (8) the compact-restore hook: wired on
-# SessionStart with the matcher `compact`, silent without a TASKS.md, capped at 60 lines and 4,000 bytes
+# SessionStart with the matcher `compact`, silent without a TASKS.md, capped at 60 lines and 4,000 bytes ·
+# (9) the cli-tool skill: front matter that names it, and the two commands RULES.md points to exist
 #
 # Exit codes: 0 every check passed · 1 a check failed
 #
@@ -164,6 +165,16 @@ if [ "$bytes" -le 4000 ] && [ "$bytes" -gt 500 ]; then ok "a long TASKS.md: $byt
 } > "$crwork/brain/TASKS.md"
 lines="$(printf '{"cwd":"%s"}' "$crwork/brain" | "$cr" | wc -l | tr -d ' ')"
 if [ "$lines" -eq 60 ]; then ok "200 short tasks: cut at 60 lines"; else bad "200 short tasks: $lines lines, want 60"; fi
+
+banner "(9) the cli-tool skill"
+sk=claude/skills/cli-tool/SKILL.md
+is "skill name" "$(sed -n 's/^name: //p' "$sk" | head -1)" "cli-tool"
+if sed -n '2,6p' "$sk" | grep -q '^description: .'; then ok "the skill has a description"; else bad "the skill has no description"; fi
+for w in 'new-tool' 'claude-computer tools' 'cc.secret' 'not checked' 'tests/<name>.sh' '--json'; do
+  if grep -qiF -- "$w" "$sk"; then ok "the skill covers $w"; else bad "the skill does not mention $w"; fi
+done
+# shellcheck disable=SC2016
+if grep -qF '`cli-tool`' claude/RULES.md && grep -qF '`claude-computer tools`' claude/RULES.md && [ -x bin/new-tool ]; then ok "RULES.md points to the skill and the tool list, and new-tool exists"; else bad "RULES.md does not point to cli-tool and claude-computer tools, or bin/new-tool is missing"; fi
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

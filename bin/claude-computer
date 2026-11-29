@@ -64,6 +64,12 @@ Usage:
                       every offer. Then the instance is committed and pushed, and doctor runs.
         What only you can do (sign-ins, the paper backup key, FileVault) is listed at the end.
         --json prints {ok, steps: [{name, status, detail}], needs_you: [...], brain_suggestions: [...]}.
+  claude-computer tools [--json | --markdown] [--product-only]
+        Every tool you can run and what it is for: the product's (its bin/) and yours (bin/ in your
+        instance), each with the first line of its own description, marked product or yours. A tool of
+        yours with a product tool's name comes first on the PATH and hides it, and the list says so.
+        --markdown prints it as Markdown; --product-only leaves yours out, which is how docs/TOOLS.md
+        is made (tests/tools-list.sh keeps it current). `new-tool <name>` makes one of yours.
   claude-computer pack
         Coming in a later 1.0 step (exit 2).
 
@@ -711,6 +717,14 @@ def cmd_setup(a: argparse.Namespace) -> int:
     return cc_setup.run(a, sys.modules[__name__])
 
 
+def cmd_tools(a: argparse.Namespace) -> int:
+    import cc_tools
+
+    if a.json and a.markdown:
+        raise cc.CCError(EX_USAGE, "tools: --json and --markdown are two ways to print the same list; pick one")
+    return cc_tools.run(a)
+
+
 def cmd_later(a: argparse.Namespace) -> int:
     print(f"claude-computer {a.cmd}: coming in a later 1.0 step", file=sys.stderr)
     return EX_USAGE
@@ -739,6 +753,7 @@ def build_parser() -> argparse.ArgumentParser:
     add("version", cmd_version, (("--json",), flag))
     add("setup", cmd_setup, (("--non-interactive",), flag), (("--host",), {}), (("--repo",), {}), (("--no-remote",), flag),
         (("--no-dotfiles",), flag), (("--yes", "-y"), flag), (("--json",), flag))
+    add("tools", cmd_tools, (("--json",), flag), (("--markdown",), flag), (("--product-only",), flag))
     add("pack", cmd_later)
     return ap
 
