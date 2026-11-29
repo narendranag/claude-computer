@@ -1,0 +1,124 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""notify — tell the owner something: log it first, then deliver it.
+
+Every message is appended to notify.jsonl in $CC_STATE before any channel is tried, so the Feed is
+complete even when a channel fails (docs/CONTRACTS.md). The log keeps its last 2,000 lines. The core
+channel is a macOS banner, for urgent messages only; packs add channels. Without osascript (not a Mac)
+the banner is skipped silently. CC_NOTIFY_BANNER=off turns it off.
+
+Usage:
+  notify "text" [--urgent] [--href URL] [--brain NAME] [--from NAME]
+  notify tail [-n N] [--json]
+
+  --urgent   also deliver now (the banner), not only to the log
+  --href     a link the message points at (an http(s) URL or a file path)
+  --brain    the brain it is about (default: the registered brain whose folder you are in)
+  --from     who is speaking (default: $CC_NOTIFY_FROM, else `cli`)
+  tail       the last N log lines (default 20), newest last; --json prints them with the log's status
+
+Exit codes: 0 ok · 1 the log could not be written · 2 usage
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import cc  # noqa: E402
+import contracts  # noqa: E402
+
+
+def die(code: int, msg: str):
+    raise cc.CCError(code, msg)
+
+
+def current_brain() -> str:
+    """The registered brain (or the instance) whose folder holds the current directory."""
+    here = Path.cwd().resolve()
+    best, best_len = "", -1
+    for b in contracts.all_brains()[0]:
+        folder = Path(b["dir"]).resolve()
+        if (here == folder or folder in here.parents) and len(folder.parts) > best_len:
+            best, best_len = b["name"], len(folder.parts)
+    return best
+
+
+def applescript_quote(s: str) -> str:
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def banner(entry: dict) -> None:
+    """The core channel: a macOS banner. Skipped silently when osascript is missing or the channel is off."""
+    if os.environ.get("CC_NOTIFY_BANNER") == "off":
+        return
+    osa = shutil.which("osascript")
+    if not osa:
+        return
+    title = entry["brain"] or "claude-computer"
+    script = f"display notification {applescript_quote(entry['text'])} with title {applescript_quote(title)}"
+    r = subprocess.run([osa, "-e", script], capture_output=True, text=True, check=False)
+    if r.returncode != 0:
+        print(f"notify: the banner failed ({r.stderr.strip() or r.returncode}); the message is in the log", file=sys.stderr)
+
+
+def cmd_send(a) -> int:
+    text = " ".join(a.text).strip()
+    if not text:
+        die(cc.EX_USAGE, 'give the message: notify "text"')
+    brain = a.brain if a.brain is not None else current_brain()
+    sender = a.sender or os.environ.get("CC_NOTIFY_FROM") or "cli"
+    try:
+        entry = contracts.append_notify(text, urgent=a.urgent, href=a.href, brain=brain, from_=sender)
+    except OSError as e:
+        die(cc.EX_FAIL, f"cannot write the log {contracts.notify_path()}: {e}")
+    if a.urgent:
+        banner(entry)
+    return 0
+
+
+def cmd_tail(a) -> int:
+    r = contracts.read_notify()
+    entries = r.data[-a.n:] if a.n > 0 else []
+    if a.json:
+        print(json.dumps({"status": r.status, "reason": r.reason, "entries": entries}, indent=2, ensure_ascii=False))
+        return 0
+    for e in entries:
+        flag = " URGENT" if e["urgent"] else ""
+        who = "/".join(x for x in (e["from"], e["brain"]) if x) or "-"
+        link = f" <{e['href']}>" if e["href"] else ""
+        print(f"{e['at']}{flag} [{who}] {e['text']}{link}")
+    if r.status not in (contracts.OK, contracts.MISSING):
+        print(f"notify: the log is {r.status}: {r.reason}", file=sys.stderr)
+    return 0
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    if argv and argv[0] == "tail":
+        ap = argparse.ArgumentParser(prog="notify tail", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+        ap.add_argument("-n", type=int, default=20)
+        ap.add_argument("--json", action="store_true")
+        return cmd_tail(ap.parse_args(argv[1:]))
+    ap = argparse.ArgumentParser(prog="notify", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("text", nargs="+")
+    ap.add_argument("--urgent", action="store_true")
+    ap.add_argument("--href")
+    ap.add_argument("--brain")
+    ap.add_argument("--from", dest="sender")
+    # `notify send tail` sends the word; the first word `send` is otherwise dropped
+    args = ap.parse_args(argv[1:] if argv and argv[0] == "send" else argv)
+    return cmd_send(args)
+
+
+if __name__ == "__main__":
+    cc.run_main(main)

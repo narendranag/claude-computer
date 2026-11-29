@@ -405,6 +405,7 @@ rm "$INST/.template"
 if [ -n "${PY:-}" ]; then
   case_new "map-check secrets: recipient, .sops.yaml and the store agree"
   cp "$REPO/bin/map-check" "$PROD/bin/"
+  cp "$REPO/lib/cc.py" "$REPO/lib/contracts.py" "$PROD/lib/"
   on alpha "$PY" "$PROD/bin/map-check" --only secrets
   check_exit 0 "$rc"
   contains "$OUT" "## secrets: ok"

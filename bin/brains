@@ -1,0 +1,246 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""brains — the one registry of your brains: every folder with its own CLAUDE.md and TASKS.md.
+
+The registry is brains.toml in your instance (docs/CONTRACTS.md). The instance itself is always the
+brain `claude-computer` and is never listed there. add and remove edit the file as text, so your
+comments and layout stay; suggest only reads the disk and never writes.
+
+Usage:
+  brains list [--json]
+  brains add PATH [--name NAME] [--kind KIND] [--note TEXT]
+  brains remove NAME
+  brains suggest [--root DIR]... [--json]
+
+  list      each brain with its path, whether the folder exists, and its open and Now task counts
+            (from its TASKS.md); the instance comes first
+  add       register a folder. NAME defaults to the folder's name, KIND to `project`. A name or path
+            already registered is refused; a folder without a CLAUDE.md is added with a warning
+  remove    take a brain out of brains.toml (the folder is not touched)
+  suggest   folders that have a CLAUDE.md and are not registered: at most three levels under each
+            --root (default: your home folder), skipping dot folders, node_modules and git worktrees
+
+Exit codes: 0 ok · 1 brains.toml is broken (list) · 2 usage, a duplicate, or an unknown name
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import cc  # noqa: E402
+import contracts  # noqa: E402
+
+SKIP = {"node_modules", "Library", "__pycache__"}
+MAX_DEPTH = 3
+HEADER = re.compile(r"^\[(\[)?\s*([A-Za-z0-9_.-]+)\s*\]\]?\s*(#.*)?$")
+
+
+def die(code: int, msg: str):
+    raise cc.CCError(code, msg)
+
+
+def toml_str(s: str) -> str:
+    return json.dumps(s, ensure_ascii=False)
+
+
+def short_path(p: Path) -> str:
+    """Written with ~ when under the home folder, so the file moves between Macs."""
+    try:
+        return "~/" + p.relative_to(Path.home()).as_posix()
+    except ValueError:
+        return str(p)
+
+
+def registry_file() -> Path:
+    return cc.home_path("brains.toml")
+
+
+def load_text() -> str:
+    f = registry_file()
+    return f.read_text(encoding="utf-8") if f.is_file() else ""
+
+
+def save_text(text: str) -> None:
+    try:
+        tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:  # never write a registry that can't be read back
+        die(cc.EX_FAIL, f"refusing to write a broken brains.toml: {e}")
+    contracts.atomic_write(registry_file(), text)
+
+
+def need_readable() -> list[dict]:
+    r = contracts.read_brains()
+    if r.status in (contracts.BROKEN, contracts.NEWER):
+        die(cc.EX_FAIL, f"brains.toml is {r.status}: {r.reason}. Fix it by hand first")
+    return r.data
+
+
+# ---------------------------------------------------------------- list
+
+
+def brain_row(b: dict) -> dict:
+    folder = Path(b["dir"])
+    row = {"name": b["name"], "path": b["path"], "kind": b["kind"], "note": b["note"], "exists": folder.is_dir(),
+           "tasks": contracts.MISSING, "open": None, "now": None}
+    if row["exists"]:
+        t = contracts.read_tasks(folder / "TASKS.md")
+        row["tasks"] = t.status
+        if t.ok:
+            c = contracts.tasks_counts(t.data)
+            row["open"], row["now"] = c["open"], c["now"]
+    return row
+
+
+def cmd_list(a) -> int:
+    brains, reg = contracts.all_brains()
+    rows = [brain_row(b) for b in brains]
+    if a.json:
+        print(json.dumps({"registry": {"status": reg.status, "reason": reg.reason}, "brains": rows}, indent=2, ensure_ascii=False))
+    else:
+        w = max(len(r["name"]) for r in rows)
+        for r in rows:
+            counts = f"{r['open']} open, {r['now']} now" if r["open"] is not None else f"tasks {r['tasks']}"
+            where = r["path"] if r["exists"] else f"{r['path']} (folder missing)"
+            print(f"{r['name']:<{w}}  {counts:<18}  {where}")
+    if reg.status in (contracts.BROKEN, contracts.NEWER):
+        print(f"brains: brains.toml is {reg.status}: {reg.reason}", file=sys.stderr)
+        return cc.EX_FAIL
+    return 0
+
+
+# ---------------------------------------------------------------- add and remove
+
+
+def cmd_add(a) -> int:
+    folder = Path(a.path).expanduser().resolve()
+    if not folder.is_dir():
+        die(cc.EX_USAGE, f"{a.path}: not a folder")
+    name = a.name or re.sub(r"[^A-Za-z0-9._-]+", "-", folder.name).strip("-.")
+    if not contracts.SLUG.match(name):
+        die(cc.EX_USAGE, f"name {name!r}: use letters, digits, '.', '_' or '-' (give one with --name)")
+    existing = need_readable()
+    if name == contracts.INSTANCE or folder == cc.HOME.resolve():
+        die(cc.EX_USAGE, "the instance is always the brain claude-computer and is never listed")
+    for b in existing:
+        if b["name"] == name:
+            die(cc.EX_USAGE, f"a brain called {name!r} is already registered ({b['path']})")
+        if Path(b["dir"]).resolve() == folder:
+            die(cc.EX_USAGE, f"{folder} is already registered as {b['name']!r}")
+    if not (folder / "CLAUDE.md").is_file():
+        print(f"brains: warning: {folder} has no CLAUDE.md; a brain is a folder with its own", file=sys.stderr)
+    block = ["[[brain]]", f"name = {toml_str(name)}", f"path = {toml_str(short_path(folder))}", f"kind = {toml_str(a.kind)}"]
+    if a.note:
+        block.append(f"note = {toml_str(a.note)}")
+    text = load_text()
+    if text and not text.endswith("\n"):
+        text += "\n"
+    if text.strip():
+        text += "\n"
+    save_text(text + "\n".join(block) + "\n")
+    print(f"added {name} ({short_path(folder)})")
+    return 0
+
+
+def split_blocks(text: str) -> list[tuple[int, int, str | None]]:
+    """(start, end, name) line ranges of each [[brain]] entry, with its [brain.links] subtable."""
+    lines = text.splitlines()
+    heads = []
+    for i, line in enumerate(lines):
+        m = HEADER.match(line.strip())
+        if m:
+            heads.append((i, bool(m.group(1)), m.group(2)))
+    blocks = []
+    for n, (i, is_array, key) in enumerate(heads):
+        if not (is_array and key == "brain"):
+            continue
+        end = len(lines)
+        for j, arr, k in heads[n + 1:]:
+            if arr or not k.startswith("brain."):
+                end = j
+                break
+        body = "\n".join(lines[i:end])
+        try:
+            name = tomllib.loads(body)["brain"][0].get("name")
+        except (tomllib.TOMLDecodeError, KeyError, IndexError):
+            name = None
+        blocks.append((i, end, name))
+    return blocks
+
+
+def cmd_remove(a) -> int:
+    need_readable()
+    text = load_text()
+    for start, end, name in split_blocks(text):
+        if name == a.name:
+            lines = text.splitlines()
+            rest = "\n".join(lines[:start] + lines[end:]).rstrip("\n")
+            save_text(rest + "\n" if rest.strip() else "")
+            print(f"removed {a.name}")
+            return 0
+    die(cc.EX_USAGE, f"no brain called {a.name!r}; `brains list` shows them")
+
+
+# ---------------------------------------------------------------- suggest
+
+
+def scan(folder: Path, depth: int, out: list[Path]) -> None:
+    try:
+        children = sorted(p for p in folder.iterdir() if p.is_dir() and not p.is_symlink())
+    except OSError:
+        return
+    for p in children:
+        if p.name.startswith(".") or p.name in SKIP or (p / ".git").is_file():
+            continue  # dot folders, node_modules and git worktrees (their .git is a file)
+        if (p / "CLAUDE.md").is_file():
+            out.append(p)
+        if depth < MAX_DEPTH:
+            scan(p, depth + 1, out)
+
+
+def cmd_suggest(a) -> int:
+    known = {Path(b["dir"]).resolve() for b in need_readable()} | {cc.HOME.resolve()}
+    found: list[Path] = []
+    for root in a.root or [str(Path.home())]:
+        r = Path(root).expanduser()
+        if not r.is_dir():
+            die(cc.EX_USAGE, f"--root {root}: not a folder")
+        scan(r.resolve(), 1, found)
+    new = sorted({p for p in found if p.resolve() not in known})
+    if a.json:
+        print(json.dumps([{"path": short_path(p), "name": p.name} for p in new], indent=2, ensure_ascii=False))
+    else:
+        for p in new:
+            print(f"{short_path(p)}\tbrains add {short_path(p)}")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="brains", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("list")
+    p.add_argument("--json", action="store_true")
+    p = sub.add_parser("add")
+    p.add_argument("path")
+    p.add_argument("--name")
+    p.add_argument("--kind", default="project")
+    p.add_argument("--note")
+    p = sub.add_parser("remove")
+    p.add_argument("name")
+    p = sub.add_parser("suggest")
+    p.add_argument("--root", action="append")
+    p.add_argument("--json", action="store_true")
+    a = ap.parse_args()
+    return {"list": cmd_list, "add": cmd_add, "remove": cmd_remove, "suggest": cmd_suggest}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    cc.run_main(main)
