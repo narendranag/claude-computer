@@ -321,3 +321,29 @@ jobs:
           echo "$files" | tr ' ' '\n'
           # shellcheck disable=SC2086
           uvx ruff@0.14.0 check $files
+
+  # The first hour, end to end, on a real Mac in a throwaway HOME: install.sh's product phase, a new zsh,
+  # `claude-computer setup`, doctor and map-check, then an update to a second release and a rollback,
+  # with the real Claude Code (plugin commands work signed out), age and sops. install.sh's phases 1-4
+  # (Command Line Tools, Homebrew, gh, Claude Code) are not run: phase 3 ends in a sign-in, a person's
+  # step, and phase 4's cask is installed here, the way it installs it. gh stays signed out, so nothing
+  # can reach GitHub. See tests/first-hour.sh.
+  first-hour:
+    name: first-hour
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      # claude-computer is a uv script that needs Python 3.11 or newer; the test hands uv this one.
+      - name: Install Python for uv, age, sops and Claude Code
+        run: |
+          set -euo pipefail
+          uv python install 3.12
+          brew install age sops
+          brew install --cask claude-code
+          claude --version && age --version && sops --version
+      - name: The first hour
+        run: ./tests/first-hour.sh
