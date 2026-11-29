@@ -35,7 +35,7 @@ CI (`.github/workflows/ci.yml`) does exactly this on every push. The `pre-push` 
 
 **bash 3.2.** macOS ships bash 3.2 and a new machine has nothing newer when setup starts. No associative arrays, no `mapfile`, no `${x^^}`. Process substitution and `[[ ]]` are fine. Anything that wants more should be Python with a `uv run --script` header.
 
-**`lib/common.sh`.** Source it; use `cc_die`, `cc_need`, `cc_info`, `cc_confirm`, `cc_secret`, `cc_curl` and the `EX_*` exit codes rather than rolling your own. Consistent exit codes are what lets slash commands and hooks react to failures.
+**`lib/common.sh`.** Source it; use `cc_die`, `cc_need`, `cc_info`, `cc_confirm`, `cc_secret`, `cc_curl` and the `EX_*` exit codes rather than rolling your own. Consistent exit codes are what lets slash commands and hooks react to failures: `EX_FAIL` 1, `EX_USAGE` 2, `EX_DEPS` 3, `EX_LOCKED` 4, `EX_CONFIG` 5, and `EX_TEMPFAIL` 75 for "try later" (offline, a service busy), which a scheduled job can retry without alarming anyone. A script that commits or pushes into a repo other than its own calls `cc_refuse_public_repo <dir>` (`cc.refuse_public_repo(dir)` in Python) first.
 
 **No secret on a command line, ever.** Not in `curl`, not in `security`, not in a URL. `ps` is readable by every process on the machine. `cc_curl` and `cc_sops_set` show the pattern.
 

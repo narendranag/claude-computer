@@ -142,6 +142,10 @@ jobs:
       - name: google-account matrix
         run: ./tests/google-account.sh
 
+      # The public-repo guard (cc_refuse_public_repo, cc.refuse_public_repo) and EX_TEMPFAIL, on a stand-in gh.
+      - name: public-repo guard
+        run: ./tests/public-repo-guard.sh
+
       # The rm-guard hook: rm without a prompt only inside temporary folders; every other rm asks.
       - name: rm-guard hook
         run: ./tests/rm-guard.sh
