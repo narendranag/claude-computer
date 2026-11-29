@@ -8,8 +8,8 @@
 # tool finds the product's lib through CC_PRODUCT, a wrapper `claude-computer install` would write, a link
 # to the command, and says so (exit 5) when it can find none · (4) refused, exit 2, nothing written: bad
 # names, a tool or test that exists, a product tool's name, a folder that is not there · (5) --repo at a
-# product checkout: the tool loads the lib beside it, its test passes, the CI step is inserted once, a
-# workflow that already runs the test is left alone, one with no place for a step says so · (6) --json.
+# product checkout: the tool loads the lib beside it, its test passes, the workflow is left alone and the
+# message says the shards pick the test up, --dry-run writes nothing · (6) --json.
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -115,48 +115,25 @@ mkdir -p "$FAKE/.claude-plugin" "$FAKE/.github/workflows" "$FAKE/tests"
 echo '{}' > "$FAKE/.claude-plugin/marketplace.json"
 ln -s "$REPO/lib" "$FAKE/lib"
 cp "$REPO/tests/home.sh" "$FAKE/tests/home.sh"
-cat > "$FAKE/.github/workflows/ci.yml" << 'EOF'
-jobs:
-  shell:
-    steps:
-      - name: other matrix
-        run: ./tests/other.sh
-
-      - name: --help works
-        run: |
-          echo hi
-EOF
+printf 'jobs:\n  shard:\n    steps:\n      - run: echo hi\n' > "$FAKE/.github/workflows/ci.yml"
+before="$(cat "$FAKE/.github/workflows/ci.yml")"
 out="$("$NT" demo-prod --repo "$FAKE" 2>&1)"; rc=$?
 is "$rc" 0 "exit 0"
-case "$out" in *"ci: the step that runs the test to .github/workflows/ci.yml"*"claude-computer tools --markdown --product-only"*) ok "it says the step was added, and to regenerate docs/TOOLS.md" ;; *) bad "output: $out" ;; esac
-is "$(grep -c 'run: ./tests/demo-prod.sh' "$FAKE/.github/workflows/ci.yml")" 1 "one CI step"
-awk '/name: other matrix/ {a=NR} /name: demo-prod matrix/ {b=NR} /name: --help works/ {c=NR} END {exit !(a < b && b < c)}' "$FAKE/.github/workflows/ci.yml" && ok "placed before the --help step" || bad "step in the wrong place: $(cat "$FAKE/.github/workflows/ci.yml")"
+case "$out" in *"CI: the shards pick up tests/demo-prod.sh on their own (lib/ci/shard.sh)"*"claude-computer tools --markdown --product-only"*) ok "it says CI needs no step, and to regenerate docs/TOOLS.md" ;; *) bad "output: $out" ;; esac
+is "$(cat "$FAKE/.github/workflows/ci.yml")" "$before" "the workflow is untouched"
 grep -q '^sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))$' "$FAKE/bin/demo-prod" && ok "the tool loads the lib beside it, the product's own line" || bad "wrong bootstrap"
 ! grep -q 'CC_PRODUCT' "$FAKE/bin/demo-prod" && ok "and does not look for another product" || bad "the product tool looks for a product"
 out="$(env -u CC_PRODUCT "$FAKE/tests/demo-prod.sh" 2>&1)"; rc=$?
 is "$rc" 0 "its test passes, with no CC_PRODUCT"
 case "$out" in *"7 passed, 0 failed"*) ok "7 cases" ;; *) bad "test said: $out" ;; esac
 grep -q '^\. tests/home.sh$' "$FAKE/tests/demo-prod.sh" && ok "it uses the product's tests/home.sh" || bad "no home.sh"
-before="$(cat "$FAKE/.github/workflows/ci.yml")"
 "$NT" demo-prod --repo "$FAKE" > /dev/null 2>&1; is "$?" 2 "again: refused"
 is "$(cat "$FAKE/.github/workflows/ci.yml")" "$before" "and the workflow is as it was"
-rm "$FAKE/bin/demo-prod" "$FAKE/tests/demo-prod.sh"
-out="$("$NT" demo-prod --repo "$FAKE" 2>&1)"
-is "$(grep -c 'run: ./tests/demo-prod.sh' "$FAKE/.github/workflows/ci.yml")" 1 "a workflow that already runs the test gets no second step"
-case "$out" in *"ci: no new step: ci.yml already runs the test"*) ok "and it says so" ;; *) bad "output: $out" ;; esac
 "$NT" demo-two-prod --repo "$FAKE" --dry-run > /dev/null
-is "$(grep -c 'demo-two-prod' "$FAKE/.github/workflows/ci.yml")" 0 "--dry-run leaves the workflow alone"
-printf 'jobs:\n  x:\n    steps:\n      - run: echo hi\n' > "$FAKE/.github/workflows/ci.yml"
-out="$("$NT" demo-late --repo "$FAKE" 2>&1)"; rc=$?
-is "$rc" 0 "a workflow with no place for a step: still exit 0"
-case "$out" in *"ci: no place"*"by hand"*) ok "and it says to add the step by hand" ;; *) bad "output: $out" ;; esac
+is "$(find "$FAKE/bin" -name "demo-two-prod*" | wc -l | tr -d " ")" 0 "--dry-run writes nothing"
+is "$(cat "$FAKE/.github/workflows/ci.yml")" "$before" "and leaves the workflow alone"
 rm "$FAKE/.github/workflows/ci.yml"
-out="$("$NT" demo-none --repo "$FAKE" 2>&1)"
-case "$out" in *"ci: no workflow"*) ok "no workflow: it says so" ;; *) bad "no message for a missing workflow: $out" ;; esac
-mkdir -p "$FAKE/.github/workflows"
-printf 'jobs:\n  s:\n    steps:\n      - name: a matrix\n        run: ./tests/a.sh\n' > "$FAKE/.github/workflows/ci.yml"
-"$NT" demo-tail --repo "$FAKE" > /dev/null 2>&1
-awk '/tests\/a.sh/ {a=NR} /tests\/demo-tail.sh/ {b=NR} END {exit !(a && b > a)}' "$FAKE/.github/workflows/ci.yml" && ok "no --help step: the step goes after the last test step" || bad "tail insert: $(cat "$FAKE/.github/workflows/ci.yml")"
+"$NT" demo-none --repo "$FAKE" > /dev/null 2>&1; is "$?" 0 "no workflow at all: still exit 0"
 
 banner "(6) --json"
 out="$("$NT" demo-json --json 2>&1)"
