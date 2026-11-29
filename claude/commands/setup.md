@@ -46,16 +46,16 @@ This comes before secrets so the deny rules (no `sops decrypt`, no reading `~/.c
 
 Claude's side is a **plugin**: `claude/` (`.claude-plugin/plugin.json`, `RULES.md`, `commands/`, `agents/`, `hooks/hooks.json`, `skills/`), listed by the marketplace at this repo's root (`.claude-plugin/marketplace.json`). Nothing is linked into `~/.claude`, which also holds session transcripts and state that must never enter a repo, so there is no `~/.claude/CLAUDE.md`, `commands` or `hooks` link to make. If I have a link of that kind from an earlier version (`ls -l ~/.claude`), show it to me and, once I agree, move it to `~/.claude/backup-<date>/`; my own `~/.claude/CLAUDE.md`, commands and hooks stay mine, and the plugin's work beside them. The working rules reach every session from the plugin's SessionStart hook (`claude/RULES.md`), not from a `CLAUDE.md`.
 
-`~/.claude/settings.json` is **built, not linked**: `./bin/settings-build` writes it from `settings/base.json` (the template's; never edit it here) and `settings.overlay.json` at the repo root (mine: what I add, change or take out, each removal with a reason). It also declares this repo as the `claude-computer` marketplace and enables `claude-computer@claude-computer`. If I already have a `~/.claude/settings.json` with permissions or preferences of my own, copy it to `~/.claude/backup-<date>/` first, then `./bin/settings-build --adopt --from ~/.claude/backup-<date>/settings.json` folds the difference into the overlay; show me the overlay, have me give every removal a real `why`, and only then `./bin/settings-build --force` (or `--replace-link` if it was a link). Commit the overlay.
+`~/.claude/settings.json` is **built, not linked**: `./bin/settings-build` writes it from `settings/base.json` (the template's; never edit it here) and `settings.overlay.json` at the repo root (mine: what I add, change or take out, each removal with a reason). It also declares this repo as the `claude-computer` marketplace and enables `operator@operator`. If I already have a `~/.claude/settings.json` with permissions or preferences of my own, copy it to `~/.claude/backup-<date>/` first, then `./bin/settings-build --adopt --from ~/.claude/backup-<date>/settings.json` folds the difference into the overlay; show me the overlay, have me give every removal a real `why`, and only then `./bin/settings-build --force` (or `--replace-link` if it was a link). Commit the overlay.
 
 Then add the marketplace and install the plugin, with the CLI, not by hand:
 
 ```
 claude plugin marketplace add ~/claude-computer
-claude plugin install claude-computer@claude-computer --scope user
+claude plugin install operator@operator --scope user
 ```
 
-Neither asks anything. Claude Code copies the plugin into its cache for the version in `claude/.claude-plugin/plugin.json`, so after a `template-pull` run `claude plugin marketplace update claude-computer` and `claude plugin update claude-computer@claude-computer`, then restart Claude Code.
+Neither asks anything. Claude Code copies the plugin into its cache for the version in `claude/.claude-plugin/plugin.json`, so after a `template-pull` run `claude plugin marketplace update claude-computer` and `claude plugin update operator@operator`, then restart Claude Code.
 
 Write the resume line in `TASKS.md` (see top), commit, and tell me to restart Claude Code in `~/claude-computer`. After the restart, confirm the status line shows auto mode. If auto mode isn't available on this account or model, the session starts in Manual; tell me, and carry on — the ask and deny rules work the same.
 
