@@ -1,0 +1,154 @@
+name: ci
+
+# The CI of your instance: it checks the tools you made (`new-tool`) against the newest release of the
+# product, so a release that breaks one of them shows up here first. It runs only what a commit can
+# affect; a nightly or by-hand run checks everything.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+# actions: read lets the changes job ask which commits already have a green run.
+permissions:
+  contents: read
+  actions: read
+
+env:
+  # The product's repository, owner/name. `claude-computer setup` fills this in from the release's UPSTREAM
+  # file; a repository variable CC_PRODUCT_REPO overrides it.
+  PRODUCT_REPO: ""
+
+jobs:
+  # Which release of the product to test against, and whether a commit changed more than notes. The release
+  # is the newest tag of the product's repository, or the repository variable CC_PRODUCT_REF when you set
+  # one (to hold on a release, say). It does not follow the release you have installed: following it would
+  # mean a commit in your instance on every update.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+      repo: ${{ steps.product.outputs.repo }}
+      ref: ${{ steps.product.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: product
+        name: Find the product release
+        env:
+          REPO_VAR: ${{ vars.CC_PRODUCT_REPO }}
+          REF_VAR: ${{ vars.CC_PRODUCT_REF }}
+        run: |
+          set -euo pipefail
+          repo="${REPO_VAR:-$PRODUCT_REPO}"
+          [ -n "$repo" ] || { echo "no product repository: set the repository variable CC_PRODUCT_REPO to owner/name" >&2; exit 1; }
+          ref="$REF_VAR"
+          if [ -z "$ref" ]; then
+            tags="$(git ls-remote --tags --refs "https://github.com/$repo.git" 'refs/tags/v*' | sed 's|.*refs/tags/||')"
+            # The newest stable tag; prereleases count only while the repository has no stable one.
+            ref="$(printf '%s\n' "$tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+            [ -n "$ref" ] || ref="$(printf '%s\n' "$tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+' | sort -V | tail -n 1 || true)"
+          fi
+          [ -n "$ref" ] || { echo "no release tag in $repo: set the repository variable CC_PRODUCT_REF" >&2; exit 1; }
+          echo "product: $repo at $ref"
+          { echo "repo=$repo"; echo "ref=$ref"; } >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.product.outputs.repo }}
+          ref: ${{ steps.product.outputs.ref }}
+          path: .cc-product
+      - id: diff
+        name: Did more than notes change?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          # Notes and data a test cannot read are skipped; your tools, tests and skills are code.
+          CI_SKIP: "*.md machines/* secrets/* docs/* brains.toml packs.toml instance.toml"
+          CI_KEEP: "bin/* tests/* lib/* skills/* commands/* .github/* .githooks/*"
+        run: .cc-product/lib/ci/ci-changes.sh
+
+  check:
+    name: check
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ needs.changes.outputs.repo }}
+          ref: ${{ needs.changes.outputs.ref }}
+          path: .cc-product
+      - uses: astral-sh/setup-uv@v5
+
+      # Your bash tools and tests, by shebang, so a new script needs no wiring here.
+      - name: shellcheck
+        run: |
+          set -euo pipefail
+          : > shell-scripts.txt
+          for f in bin/* tests/*.sh .githooks/*; do
+            [ -f "$f" ] || continue
+            case "$(head -n 1 -- "$f")" in *bash* | *' sh' | */sh) echo "$f" >> shell-scripts.txt ;; esac
+          done
+          xargs -r -a shell-scripts.txt shellcheck --exclude=SC1091 --
+
+      # Your Python tools: the `uv run --script` files in bin/.
+      - name: ruff
+        run: |
+          set -euo pipefail
+          : > python-scripts.txt
+          for f in bin/*; do
+            [ -f "$f" ] || continue
+            case "$(head -n 1 -- "$f")" in *python* | *'uv run'*) echo "$f" >> python-scripts.txt ;; esac
+          done
+          if [ -s python-scripts.txt ]; then xargs -a python-scripts.txt uvx ruff@0.14.0 check --; fi
+
+      # The tests a change affects: the test of each tool whose file changed, or all of them when anything
+      # else changed or there is nothing to compare with. Each test makes its own throwaway CC_HOME; the
+      # tools find the product's lib through CC_PRODUCT.
+      - name: tests
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          export CC_PRODUCT="$PWD/.cc-product"
+          base=""
+          case "$EVENT" in
+            pull_request) base="$PR_BASE" ;;
+            push) base="$PUSH_BEFORE" ;;
+          esac
+          all=true
+          names=""
+          if printf '%s' "$base" | grep -qE '^[0-9a-f]{40}$' && ! printf '%s' "$base" | grep -qE '^0+$' && git cat-file -e "$base^{commit}" 2> /dev/null; then
+            all=false
+            while IFS= read -r f; do
+              case "$f" in
+                bin/*) n="${f#bin/}"; names="$names ${n%%/*}" ;;
+                tests/*.sh) n="${f#tests/}"; names="$names ${n%.sh}" ;;
+                *) all=true ;;
+              esac
+            done < <(git diff --name-only --no-renames "$base" HEAD)
+          fi
+          ran=0
+          failed=0
+          for t in tests/*.sh; do
+            [ -f "$t" ] || continue
+            n="$(basename "$t" .sh)"
+            if [ "$all" = false ]; then
+              case " $names " in *" $n "*) ;; *) continue ;; esac
+            fi
+            echo "== $t"
+            bash "$t" || failed=$((failed + 1))
+            ran=$((ran + 1))
+          done
+          echo "$ran test(s) run, $failed failed"
+          [ "$failed" -eq 0 ]

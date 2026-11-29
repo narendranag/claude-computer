@@ -151,6 +151,9 @@ grep -q '^schema = 1$' "$CC_HOME/instance.toml" && ok "the instance marker" || b
 grep -q '^host = "testmac"$' "$CC_HOME/instance.toml" && grep -q '^github = "tester"$' "$CC_HOME/instance.toml" && grep -qE '^created = "[0-9]{4}-[0-9]{2}-[0-9]{2}"$' "$CC_HOME/instance.toml" && ok "instance.toml filled: host, github, created" || bad "instance.toml not filled"
 [ -w "$CC_HOME/instance.toml" ] && ok "copied files are writable (the release is read-only)" || bad "instance files not 644"
 [ -f "$CC_HOME/brains.toml" ] && [ -f "$CC_HOME/packs.toml" ] && [ -f "$CC_HOME/secrets/secrets.example.yaml" ] && ok "the rest of the skeleton" || bad "skeleton incomplete"
+CI="$CC_HOME/.github/workflows/ci.yml"
+[ -f "$CI" ] && grep -q 'lib/ci/ci-changes.sh' "$CI" && grep -q 'CC_PRODUCT' "$CI" && ok "the instance's CI is there: fast CI against the product" || bad "no instance CI at .github/workflows/ci.yml"
+grep -q '^  PRODUCT_REPO: ""$' "$CI" && ok "an UPSTREAM that is not on GitHub leaves PRODUCT_REPO for the repository variable" || bad "PRODUCT_REPO was filled from a non-GitHub UPSTREAM"
 LOG="$(git -C "$CC_HOME" log --format=%s)"
 case "$LOG" in *"[testmac] setup: the instance"*) ok "first commit" ;; *) bad "no first commit" ;; esac
 is "$(git -C "$CC_HOME" status --porcelain | wc -l | tr -d ' ')" 0 "the instance is clean after setup"

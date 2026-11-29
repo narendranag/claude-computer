@@ -213,6 +213,18 @@ class Setup:
             text = re.sub(rf'^{key} = ""$', f'{key} = "{value}"', text, count=1, flags=re.M)
         p.write_text(text)
 
+    def fill_ci_workflow(self) -> None:
+        """Name the product's repository in the instance's CI, from the release's UPSTREAM file. Only a GitHub
+        address is used; any other leaves the workflow asking for the repository variable CC_PRODUCT_REPO."""
+        p = self.home / ".github" / "workflows" / "ci.yml"
+        try:
+            url = cc.product_path("UPSTREAM").read_text().strip()
+        except OSError:
+            return
+        m = re.match(r"^(?:https://|ssh://git@|git@)github\.com[/:]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", url)
+        if m and p.is_file():
+            p.write_text(re.sub(r'^(\s*PRODUCT_REPO: )""$', lambda x: f'{x.group(1)}"{m.group(1)}"', p.read_text(), count=1, flags=re.M))
+
     def ensure_identity(self) -> None:
         """git refuses to commit with no name and email; a new Mac has none until the dotfiles are linked."""
         if os.environ.get("GIT_AUTHOR_EMAIL") and os.environ.get("GIT_COMMITTER_EMAIL"):
@@ -298,6 +310,7 @@ class Setup:
         home.mkdir(parents=True, exist_ok=True)
         n = self.copy_templates()
         self.fill_instance_toml()
+        self.fill_ci_workflow()
         if not (home / ".git").exists():
             r = self.git("init", "-q", "-b", "main")
             if r.returncode != 0:
