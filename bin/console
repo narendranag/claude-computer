@@ -1,0 +1,906 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""console — local pages over the six files (docs/CONTRACTS.md), read-only, on this Mac only.
+
+One small server, standard library only, that reads brains.toml, each brain's TASKS.md and dashboard,
+the summaries and the notify log, and draws them in the one fixed design (claude/DESIGN.md). It owns no
+data: if it is down, nothing is lost, and every file is still there. Pages: Home (/), Dashboards
+(/dashboards, /dashboards/<brain>), Tasks (/tasks, /tasks/<brain>), This Mac (/mac) and /state.json.
+Every block shows its reader's status (missing, stale, broken, newer) in place of data when it is not ok.
+
+Usage:
+  console serve [--port N]
+  console open [PAGE]
+  console state [--json]
+  console stop
+
+  serve   run the server in the foreground on 127.0.0.1. The port is --port, else $CC_CONSOLE_PORT, else 8790
+  open    start a detached server if nothing answers on the port, wait until it does, then open PAGE in the
+          browser: home (default), dashboards, tasks, mac, dashboards/<brain> or tasks/<brain>. The first
+          time it also prints one line on how to make Home the browser's start page, by hand
+  state   print what the pages are built from, with no server; --json prints all of it
+  stop    stop the server that serve or open started (its pid is in $CC_STATE/console.pid)
+
+Safety: loopback only; a Host other than 127.0.0.1:<port> or localhost:<port> gets 421 (DNS rebinding);
+every method but GET and HEAD gets 405; no CORS headers; a strict Content-Security-Policy; a brain is found
+only by its name in the registry, never by a path from a URL. docs/CONSOLE.md has the rest.
+
+Environment: CC_CONSOLE_PORT (the port) · CC_CONSOLE_OPENER (the command `open` runs with the URL, for
+tests) · CC_CONSOLE_NOW (an ISO time that replaces the clock, for tests).
+
+Exit codes: 0 ok · 1 failed (the port is busy, the server did not start) · 2 usage · 3 no browser opener
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import datetime as dt
+import hashlib
+import html
+import functools
+import http.client
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import tomllib
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import cc  # noqa: E402
+import contracts  # noqa: E402
+
+DEFAULT_PORT = 8790
+LIVE_FOR = 36 * 3600  # a dashboard updated within this many seconds is live
+MAX_ITEMS = 200  # tasks listed per section; the rest are counted
+MAX_PAGE = 8 * 1024 * 1024  # the largest dashboard page served
+NOTES = 10  # notify lines on Home
+SERVER = "cc-console"
+PAGES = ("home", "dashboards", "tasks", "mac")
+NAV = (("Home", "/", "home"), ("Dashboards", "/dashboards", "dashboards"), ("Tasks", "/tasks", "tasks"), ("This Mac", "/mac", "mac"))
+WORD = {"ok": "ok", "missing": "missing", "stale": "stale", "broken": "broken", "newer": "newer version"}
+
+
+def die(code: int, msg: str):
+    raise cc.CCError(code, msg)
+
+
+# ---------------------------------------------------------------- clock and small helpers
+
+
+def parse_iso(value) -> dt.datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        d = dt.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=dt.timezone.utc)
+
+
+def now() -> dt.datetime:
+    """The clock: $CC_CONSOLE_NOW if it is an ISO time (tests), else this computer's."""
+    return parse_iso(os.environ.get("CC_CONSOLE_NOW")) or contracts.utc_now()
+
+
+def safe(fn, *args, empty=None, label: str = "file") -> contracts.Read:
+    """A reader's answer, and never an exception: whatever goes wrong becomes `broken`."""
+    try:
+        return fn(*args)
+    except Exception as e:  # noqa: BLE001 - a page must still draw
+        return contracts.Read(contracts.BROKEN, empty, f"{label}: could not be read ({type(e).__name__})")
+
+
+def get_port() -> int:
+    raw = os.environ.get("CC_CONSOLE_PORT", "")
+    if not raw:
+        return DEFAULT_PORT
+    if not raw.isdigit() or not 1 <= int(raw) <= 65535:
+        die(cc.EX_USAGE, f"CC_CONSOLE_PORT={raw!r}: a port from 1 to 65535")
+    return int(raw)
+
+
+# ---------------------------------------------------------------- the collection
+
+
+def read_links() -> contracts.Read:
+    """[[console.link]] tables in the instance's instance.toml: a name and an http or https URL."""
+    p = cc.home_path("instance.toml")
+    if not p.is_file():
+        return contracts.Read(contracts.MISSING, [], f"no instance.toml in {cc.HOME.name}")
+    try:
+        doc = tomllib.loads(p.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        return contracts.Read(contracts.BROKEN, [], f"instance.toml: {e}")
+    section = doc.get("console", {})
+    rows = section.get("link", []) if isinstance(section, dict) else None
+    if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+        return contracts.Read(contracts.BROKEN, [], "instance.toml: console.link must be a list of [[console.link]] tables")
+    out: list[dict] = []
+    problems: list[str] = []
+    for i, r in enumerate(rows, 1):
+        name, url = r.get("name"), r.get("url")
+        if not isinstance(name, str) or not name.strip() or len(name) > 80:
+            problems.append(f"link #{i}: name must be text, up to 80 characters")
+            continue
+        if not isinstance(url, str) or not web_url(url):
+            problems.append(f"link {name!r}: url must be an http or https address")
+            continue
+        out.append({"name": name.strip(), "url": url})
+    return contracts.Read(contracts.BROKEN if problems else contracts.OK, out, "; ".join(problems))
+
+
+def web_url(url: str) -> bool:
+    if not url or len(url) > 2000 or re.search(r"[\s\x00-\x1f\x7f]", url):
+        return False
+    try:
+        u = urlsplit(url)
+        return u.scheme in ("http", "https") and bool(u.hostname)
+    except ValueError:
+        return False
+
+
+def tasks_view(folder: Path) -> dict:
+    r = safe(contracts.read_tasks, folder / "TASKS.md", label="TASKS.md")
+    v: dict = {"status": r.status, "reason": r.reason}
+    if not r.data:
+        return v
+    parsed = r.data
+    sections: dict[str, list] = {s: [] for s in contracts.SECTIONS}
+    hidden: dict[str, int] = {s: 0 for s in contracts.SECTIONS}
+    for it in parsed["items"]:
+        if not it["known"] or it["section"] not in sections:
+            continue
+        if len(sections[it["section"]]) >= MAX_ITEMS:
+            hidden[it["section"]] += 1
+            continue
+        sections[it["section"]].append({"text": it["text"], "done": it["done"], "due": it["due"],
+                                        "done_on": it["done_on"], "tags": it["tags"]})
+    v.update({"sha256": parsed["sha256"], "problems": len(parsed["problems"]), "counts": contracts.tasks_counts(parsed),
+              "sections": sections, "hidden": hidden, "now": [i for i in sections["Now"] if not i["done"]]})
+    return v
+
+
+def dashboard_view(folder: Path, t: dt.datetime) -> dict:
+    r = safe(contracts.read_dashboard_state, folder / ".dashboard" / "state.json", label="state.json")
+    v: dict = {"status": r.status, "reason": r.reason, "page": (folder / ".dashboard" / "index.html").is_file(), "group": "none"}
+    if r.status == contracts.MISSING:
+        return v
+    if not r.ok:
+        v["group"] = "unreadable"
+        return v
+    s = r.data
+    updated = parse_iso(s["updated"])
+    age = (t - updated).total_seconds() if updated else None
+    live = [x for x in s["tasks"] if x["status"] != "cancelled"]
+    open_qs = [q for q in s["questions"] if contracts.question_is_open(q) and q.get("default_state") != "applied"]
+    waiting = [q for q in open_qs if q.get("resolution") != "parked"]
+    v.update({
+        "title": s["title"], "goal": s.get("goal") or "", "updated": s["updated"], "age_s": age,
+        "progress": {"done": sum(1 for x in live if x["status"] == "done"), "total": len(live)},
+        "questions": [{"id": q["id"], "text": q["text"], "default": q.get("default"),
+                       "default_state": q.get("default_state") or "proposed", "since": q["since"]} for q in waiting],
+        "parked": len(open_qs) - len(waiting),
+    })
+    v["group"] = "waiting" if waiting else "live" if age is not None and age <= LIVE_FOR else "earlier"
+    return v
+
+
+def mac_view(t: dt.datetime) -> dict:
+    m = safe(contracts.read_machine, label="the machine record")
+    data = m.data if isinstance(m.data, dict) else {}
+    s = safe(contracts.read_summary, "map-check", t, label="map-check.json")
+    d = s.data if isinstance(s.data, dict) else {}
+    generated = parse_iso(d.get("generated"))
+    return {
+        "machine": {"status": m.status, "reason": m.reason, "frontmatter": data.get("frontmatter", {}),
+                    "checked": data.get("checked", {})},
+        "map_check": {"status": s.status, "reason": s.reason, "generated": d.get("generated"),
+                      "age_s": (t - generated).total_seconds() if generated else None, "fresh_for": d.get("fresh_for"),
+                      "counts": d.get("counts", {}), "errors": d.get("errors", [])},
+    }
+
+
+def registry() -> tuple[list[dict], contracts.Read]:
+    try:
+        return contracts.all_brains()
+    except Exception as e:  # noqa: BLE001
+        return [contracts.instance_brain()], contracts.Read(contracts.BROKEN, [], f"brains.toml: could not be read ({type(e).__name__})")
+
+
+def collect() -> dict:
+    """Everything the pages show. Each part carries its reader's status; none is a bare number."""
+    t = now()
+    brains, reg = registry()
+    notes = safe(contracts.read_notify, empty=[], label="notify.jsonl")
+    links = safe(read_links, empty=[], label="instance.toml")
+    return {
+        "version": 1,
+        "generated": t.isoformat(),
+        "registry": {"status": reg.status, "reason": reg.reason},
+        "brains": [{"name": b["name"], "kind": b["kind"], "note": b["note"], "folder": Path(b["dir"]).is_dir(),
+                    "tasks": tasks_view(Path(b["dir"])), "dashboard": dashboard_view(Path(b["dir"]), t)} for b in brains],
+        "links": {"status": links.status, "reason": links.reason, "items": links.data or []},
+        "notify": {"status": notes.status, "reason": notes.reason, "entries": list(reversed((notes.data or [])[-NOTES:]))},
+        "mac": mac_view(t),
+    }
+
+
+# ---------------------------------------------------------------- html
+
+
+def e(x) -> str:
+    return html.escape("" if x is None else str(x), quote=True)
+
+
+def ago(seconds: float) -> str:
+    s = int(seconds)
+    if s < 0:
+        return "in the future"
+    if s < 60:
+        return f"{s} s ago"
+    if s < 3600:
+        return f"{s // 60} min ago"
+    if s < 86400:
+        return f"{s // 3600} h ago"
+    return f"{s // 86400} d ago"
+
+
+def when(iso, t: dt.datetime, cls: str = "row-time") -> str:
+    d = parse_iso(iso)
+    if not d:
+        return f'<span class="{cls}">{e(iso)}</span>'
+    return f'<time class="{cls}" datetime="{e(d.isoformat())}" title="{e(d.isoformat())}">{e(ago((t - d).total_seconds()))}</time>'
+
+
+def status(st: str, label: str | None = None) -> str:
+    return f'<span class="status" data-status="{e(st)}">{e(label or WORD.get(st, st))}</span>'
+
+
+def problem(what: str, st: str, reason: str) -> str:
+    reason = "" if st == contracts.MISSING else reason  # a missing file's reason is only its path
+    return f'<p class="problem">{status(st)} {e(what)}{": " + e(reason) if reason else ""}</p>'
+
+
+def brain_href(name: str) -> str:
+    return quote(name, safe="")
+
+
+def card(head: str, inner: str, extra: str = "") -> str:
+    return f'<section class="card"><h2 class="card-head">{e(head)}{extra}</h2>{inner}</section>'
+
+
+def count_word(n: int, one: str, many: str | None = None) -> str:
+    return f"{n} {one if n == 1 else many or one + 's'}"
+
+
+def link(url: str, text: str) -> str:
+    return f'<a class="dash-link" href="{e(url)}">{e(text)}</a>'
+
+
+# the stylesheet is the dashboard's, then the console's own components: inline, and allowed by its hash
+@functools.lru_cache(maxsize=1)
+def load_style() -> str:
+    parts = [cc.product_path("lib", "dashboard", "style.css"), cc.product_path("lib", "console", "style.css")]
+    return "\n".join(p.read_text(encoding="utf-8").strip() for p in parts)
+
+
+def csp_hash(text: str) -> str:
+    return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode() + "'"
+
+
+def policy(styles: list[str], scripts: list[str], img: str = "'none'") -> str:
+    """A Content-Security-Policy with no outside source: inline style and script only by their hash."""
+    style = " ".join(csp_hash(s) for s in styles) or "'none'"
+    script = " ".join(csp_hash(s) for s in scripts) or "'none'"
+    return (f"default-src 'none'; style-src {style}; script-src {script}; img-src {img}; "
+            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
+def layout(heading: str, current: str, sub: str, body: str) -> str:
+    style = load_style()
+    here = ' aria-current="page"'
+    nav = "".join(f'<a href="{href}"{here if key == current else ""}>{label}</a>' for label, href, key in NAV)
+    return (
+        '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f"<title>{e(heading)} — console</title>\n<style>{style}</style>\n</head>\n<body>\n<div class=\"page\">\n"
+        f'<nav class="nav" aria-label="Console"><span class="nav-brand">claude-computer</span>{nav}</nav>\n'
+        f'<header class="top"><div class="heading"><h1 class="title">{e(heading)}</h1><p class="goal">{sub}</p></div></header>\n'
+        f"<main>\n{body}\n</main>\n</div>\n</body>\n</html>\n"
+    )
+
+
+def page_csp() -> str:
+    return policy([load_style()], [])
+
+
+# ---- Home
+
+
+def waiting_card(c: dict, t: dt.datetime) -> str:
+    asks = []
+    broken, readable = [], 0
+    for b in c["brains"]:
+        d = b["dashboard"]
+        if d["status"] == contracts.OK:
+            readable += 1
+            asks += [(b["name"], q) for q in d["questions"]]
+        elif d["status"] != contracts.MISSING:
+            broken.append(b)
+    asks.sort(key=lambda a: (a[1]["default_state"] != "hold", a[1]["since"]))
+    parked = sum(b["dashboard"].get("parked", 0) for b in c["brains"])
+    inner = ""
+    for name, q in asks:
+        label = {"hold": "needs your answer"}.get(q["default_state"], "not applied")
+        default = (f'<span class="label">Proposed default:</span> {e(q["default"])}' if q["default"]
+                   else '<span class="label">No default proposed</span>')
+        inner += (f'<div class="ask"><div class="ask-head">{status("waiting", label)}'
+                  f'<span class="meta">{link("/dashboards/" + brain_href(name), name)} · {e(q["id"])}</span>{when(q["since"], t)}</div>'
+                  f'<p class="ask-text">{e(q["text"])}</p><p class="ask-default">{default}</p></div>')
+    if not asks:
+        if readable == 0:
+            inner += problem("no dashboard could be read, so no question was listed", contracts.MISSING, "")
+        elif broken:
+            inner += '<p class="empty">No open questions in the dashboards that could be read.</p>'
+        else:
+            inner += '<p class="empty">Nothing is waiting on you.</p>'
+    for b in broken:
+        inner += problem(f"{b['name']}: its questions were not read", b["dashboard"]["status"], b["dashboard"]["reason"])
+    if parked:
+        inner += f'<p class="note">{count_word(parked, "question")} parked, not listed.</p>'
+    inner += '<p class="note">Actions arrive in the next release; for now, answer in the brain\'s own session.</p>'
+    return card("Waiting on you", inner, f'<span class="count">{len(asks)}</span>' if asks else "")
+
+
+def tasks_block(tv: dict) -> str:
+    if tv["status"] in (contracts.MISSING, contracts.BROKEN, contracts.NEWER) and not tv.get("sections"):
+        return problem("TASKS.md", tv["status"], tv["reason"])
+    now_ = tv["now"]
+    if not now_:
+        return '<p class="empty">Nothing in Now.</p>'
+    rows = "".join(
+        f'<li class="row"><span class="row-main">{e(i["text"])}</span>'
+        + (f'<span class="row-sub">{" ".join("#" + e(x) for x in i["tags"])}</span>' if i["tags"] else "")
+        + (f'<span class="row-time">due {e(i["due"])}</span>' if i["due"] else "") + "</li>" for i in now_)
+    return f'<ul class="rows">{rows}</ul>'
+
+
+def dashboard_line(name: str, d: dict, t: dt.datetime) -> str:
+    if d["status"] == contracts.MISSING:
+        return f'<p class="row-sub">{status("missing")} no dashboard</p>'
+    if d["status"] not in (contracts.OK,):
+        return problem("dashboard", d["status"], d["reason"])
+    title = link("/dashboards/" + brain_href(name), d["title"]) if d["page"] else e(d["title"])
+    p = d["progress"]
+    bar = f'<progress class="bar" max="{p["total"]}" value="{p["done"]}"></progress> ' if p["total"] else ""
+    tasks = f'{bar}{p["done"]} of {count_word(p["total"], "task")} done' if p["total"] else "no tasks"
+    return f'<p class="row-sub">{title} · {tasks} · updated {when(d["updated"], t, "meta")}</p>'
+
+
+def now_card(c: dict, t: dt.datetime) -> str:
+    inner = "".join(
+        f'<div class="brain"><h3 class="brain-name"><a href="/tasks/{brain_href(b["name"])}">{e(b["name"])}</a></h3>'
+        f'{dashboard_line(b["name"], b["dashboard"], t)}{tasks_block(b["tasks"])}</div>' for b in c["brains"])
+    if c["registry"]["status"] != contracts.OK:
+        inner = problem("brains.toml", c["registry"]["status"], c["registry"]["reason"]) + inner
+    return card("Now", inner, f'<span class="count">{count_word(len(c["brains"]), "brain")}</span>')
+
+
+def map_headline(mc: dict) -> tuple[str, str]:
+    """(state for the dot, the sentence) from a map-check summary that could be read."""
+    n = mc["counts"]
+    drift, ran, total, sec = n.get("drift"), n.get("sections"), n.get("sections_total"), n.get("security_fail")
+    text = "No drift" if drift == 0 else f"{drift} drift {'item' if drift == 1 else 'items'}"
+    if ran is not None and total is not None and ran < total:
+        text += f" in {ran} of {total} sections"
+    text += "; security not checked" if sec is None else "; security ok" if sec == 0 else f"; security: {sec} FAIL"
+    if mc["errors"]:
+        text += f"; {count_word(len(mc['errors']), 'section')} could not be checked"
+    bad = bool(drift) or bool(sec) or bool(mc["errors"]) or drift is None
+    return ("fail" if bad else "ok"), text
+
+
+def mac_line(c: dict, t: dt.datetime) -> str:
+    mc = c["mac"]["map_check"]
+    if mc["status"] in (contracts.MISSING, contracts.BROKEN, contracts.NEWER):
+        what = "Not checked: map-check has not run on this Mac." if mc["status"] == contracts.MISSING else "map-check summary"
+        return f'<p class="problem">{status(mc["status"])} {e(what)}{"" if mc["status"] == contracts.MISSING else ": " + e(mc["reason"])}</p>'
+    st, text = map_headline(mc)
+    first = status(mc["status"] if mc["status"] != contracts.OK else st, "needs a look" if mc["status"] == contracts.OK and st == "fail" else None)
+    stale = f' {e(mc["reason"])}.' if mc["status"] == contracts.STALE else ""
+    return f'<p class="row-sub">{first} {e(text)} · checked {when(mc["generated"], t, "meta")}.{stale}</p>'
+
+
+def mac_card(c: dict, t: dt.datetime) -> str:
+    host = c["mac"]["machine"]["frontmatter"].get("host") if c["mac"]["machine"]["status"] != contracts.MISSING else None
+    inner = mac_line(c, t) + f'<p class="note">{link("/mac", "This Mac in detail")}</p>'
+    return card("This Mac", inner, f'<span class="count">{e(host)}</span>' if host else "")
+
+
+def links_card(c: dict) -> str:
+    ls = c["links"]
+    inner = ""
+    if ls["status"] in (contracts.MISSING, contracts.BROKEN):
+        inner += problem("instance.toml", ls["status"], ls["reason"])
+    if ls["items"]:
+        inner += '<ul class="rows">' + "".join(
+            f'<li class="row"><a class="dash-link row-main" href="{e(i["url"])}" rel="noopener noreferrer">{e(i["name"])}</a>'
+            f'<span class="row-time">{e(urlsplit(i["url"]).hostname)}</span></li>' for i in ls["items"]) + "</ul>"
+    elif ls["status"] == contracts.OK:
+        inner += '<p class="empty">No links yet. Add <span class="mono">[[console.link]]</span> tables to instance.toml; docs/CONSOLE.md shows how.</p>'
+    return card("Links", inner)
+
+
+def notes_card(c: dict, t: dt.datetime) -> str:
+    n = c["notify"]
+    inner = ""
+    if n["status"] != contracts.OK:
+        inner += problem("notify.jsonl" if n["status"] != contracts.MISSING else "the notify log: nothing has been sent yet", n["status"], n["reason"])
+    rows = ""
+    for en in n["entries"]:
+        who = " / ".join(x for x in (en["from"], en["brain"]) if x)
+        flag = f'{status("waiting", "urgent")} ' if en["urgent"] else ""
+        href = f' {link(en["href"], "link")}' if en.get("href") and web_url(en["href"]) else ""
+        rows += (f'<li class="row"><span class="row-main">{flag}{e(en["text"])}{href}</span>'
+                 + (f'<span class="row-sub">{e(who)}</span>' if who else "") + f'{when(en["at"], t)}</li>')
+    if rows:
+        inner += f'<ul class="rows">{rows}</ul>'
+    elif n["status"] == contracts.OK:
+        inner += '<p class="empty">No notes yet.</p>'
+    return card("Latest notes", inner)
+
+
+def page_home(c: dict, t: dt.datetime) -> str:
+    body = (waiting_card(c, t) + '\n<div class="split"><div>' + now_card(c, t) + "</div><div>"
+            + mac_card(c, t) + links_card(c) + notes_card(c, t) + "</div></div>")
+    sub = f"{count_word(len(c['brains']), 'brain')} · read {when(c['generated'], t, 'meta')}"
+    return layout("Home", "home", sub, f'<div class="stack">{body}</div>')
+
+
+# ---- Dashboards
+
+
+def page_dashboards(c: dict, t: dt.datetime) -> str:
+    groups = {"waiting": ("Waiting on you", []), "live": ("Live: updated in the last 36 h", []), "earlier": ("Earlier", []),
+              "unreadable": ("Could not be read", [])}
+    none = []
+    for b in c["brains"]:
+        d = b["dashboard"]
+        (none if d["group"] == "none" else groups[d["group"]][1]).append(b)
+    inner = ""
+    for key, (label, rows) in groups.items():
+        if not rows:
+            continue
+        inner += f'<h3 class="group-head">{e(label)}</h3><ul class="rows">'
+        for b in rows:
+            d, name = b["dashboard"], b["name"]
+            if d["group"] == "unreadable":
+                inner += f'<li class="row"><span class="row-main">{e(name)}</span><span class="row-sub">{status(d["status"])} {e(d["reason"])}</span></li>'
+                continue
+            title = link("/dashboards/" + brain_href(name), d["title"]) if d["page"] else f'{e(d["title"])} <span class="meta">(page not rendered)</span>'
+            p = d["progress"]
+            sub = f'{p["done"]} of {count_word(p["total"], "task")} done' if p["total"] else "no tasks"
+            if d["questions"]:
+                sub += f' · {count_word(len(d["questions"]), "question")} waiting'
+            inner += (f'<li class="row"><span class="row-main">{title} <span class="meta">{e(name)}</span></span>'
+                      f'<span class="row-sub">{sub}</span>{when(d["updated"], t)}</li>')
+        inner += "</ul>"
+    if not inner:
+        inner = problem("no brain has a dashboard yet", contracts.MISSING, "start one with `dashboard init`")
+    if none:
+        inner += ('<h3 class="group-head">No dashboard</h3><p class="row-sub">'
+                  + ", ".join(e(b["name"]) for b in none) + "</p>")
+    sub = f"{count_word(len(c['brains']), 'brain')}, each with the dashboard in its own folder"
+    return layout("Dashboards", "dashboards", sub, card("Every brain's dashboard", inner))
+
+
+# ---- Tasks
+
+
+def page_tasks_index(c: dict) -> str:
+    rows = ""
+    for b in c["brains"]:
+        tv = b["tasks"]
+        if tv.get("counts"):
+            n = tv["counts"]
+            line = f'{n["now"]} now · {n["open"]} open · {n["due"]} with a date · {n["done"]} done'
+            if tv["status"] != contracts.OK:
+                line = f"{status(tv['status'])} {e(line)}"
+            else:
+                line = e(line)
+        else:
+            line = f'{status(tv["status"])} {e(tv["reason"])}'
+        note = f' <span class="meta">{e(b["note"])}</span>' if b["note"] else ""
+        rows += (f'<li class="row"><span class="row-main"><a class="dash-link" href="/tasks/{brain_href(b["name"])}">{e(b["name"])}</a>'
+                 f'{note}</span><span class="row-sub">{line}</span></li>')
+    inner = f'<ul class="rows">{rows}</ul>'
+    if c["registry"]["status"] != contracts.OK:
+        inner = problem("brains.toml", c["registry"]["status"], c["registry"]["reason"]) + inner
+    return layout("Tasks", "tasks", "Each brain's TASKS.md, read only", card("Brains", inner))
+
+
+def page_tasks(c: dict, name: str) -> str | None:
+    b = next((x for x in c["brains"] if x["name"] == name), None)
+    if b is None:
+        return None
+    tv = b["tasks"]
+    if not tv.get("sections"):
+        body = card("TASKS.md", problem("TASKS.md", tv["status"], tv["reason"]))
+        return layout(name, "tasks", e(b["kind"]), body)
+    cols = ""
+    for s in contracts.SECTIONS:
+        items = tv["sections"][s]
+        inner = ""
+        for i in items:
+            meta = " ".join(x for x in (
+                f"due {e(i['due'])}" if i["due"] else "", f"done {e(i['done_on'])}" if i["done_on"] else "",
+                " ".join("#" + e(x) for x in i["tags"])) if x)
+            inner += (f'<div class="task" data-done="{"true" if i["done"] else "false"}"><span class="task-text">{e(i["text"])}</span>'
+                      + (f'<span class="task-meta">{meta}</span>' if meta else "") + "</div>")
+        if not items:
+            inner = f'<p class="empty">Nothing in {e(s)}.</p>'
+        if tv["hidden"][s]:
+            inner += f'<p class="note">{tv["hidden"][s]} more not shown.</p>'
+        cols += card(s, inner, f'<span class="count">{len(items) + tv["hidden"][s]}</span>')
+    foot = f'<p class="note">File checksum <span class="sha">{e(tv["sha256"])}</span></p>'
+    if tv["problems"]:
+        foot += f'<p class="note">{count_word(tv["problems"], "line")} the parser did not understand; run <span class="mono">tasks check</span>.</p>'
+    sub = e(b["note"] or b["kind"])
+    return layout(name, "tasks", sub, f'<div class="cols">{cols}</div>{foot}')
+
+
+# ---- This Mac
+
+
+def page_mac(c: dict, t: dt.datetime) -> str:
+    m, mc = c["mac"]["machine"], c["mac"]["map_check"]
+    # map-check
+    inner = mac_line(c, t)
+    if mc["status"] in (contracts.OK, contracts.STALE):
+        n = mc["counts"]
+        facts = "".join(f"<dt>{e(k[6:])}</dt><dd>{n[k]} drift</dd>" for k in sorted(n) if k.startswith("drift_"))
+        if "security_fail" in n:
+            facts += f"<dt>security</dt><dd>{n['security_fail']} FAIL</dd>"
+        inner += f'<dl class="facts">{facts}</dl>' if facts else ""
+        for err in mc["errors"]:
+            inner += problem("could not be checked", contracts.BROKEN, err)
+        if mc["fresh_for"]:
+            inner += f'<p class="note">Fresh for {mc["fresh_for"] // 3600} h after a run; run <span class="mono">map-check</span> to refresh.</p>'
+    mapcard = card("map-check", inner)
+    # the record
+    rec = ""
+    if m["status"] in (contracts.MISSING, contracts.NEWER):
+        rec += problem("the machine record", m["status"], m["reason"])
+    else:
+        if m["status"] != contracts.OK:
+            rec += problem("the machine record", m["status"], m["reason"])
+        fm = "".join(f"<dt>{e(k)}</dt><dd>{e(', '.join(v) if isinstance(v, list) else v)[:300]}</dd>" for k, v in list(m["frontmatter"].items())[:20])
+        rec += f'<dl class="facts">{fm}</dl>' if fm else ""
+        for heading, items in m["checked"].items():
+            lis = "".join(f"<li>{e(i)}</li>" for i in items[:MAX_ITEMS])
+            more = f"<li>… {len(items) - MAX_ITEMS} more</li>" if len(items) > MAX_ITEMS else ""
+            rec += f"<details><summary>{e(heading)} <span class=\"meta\">{len(items)} recorded</span></summary><ul>{lis}{more}</ul></details>"
+        if not m["checked"] and m["status"] == contracts.OK:
+            rec += '<p class="empty">The record has no (checked) sections.</p>'
+    return layout("This Mac", "mac", "The machine record and the last map-check",
+                  f'<div class="stack">{mapcard}{card("Machine record", rec)}</div>')
+
+
+def page_error(code: int, title: str, text: str) -> str:
+    return layout(title, "", f"{code}", card(title, f'<p class="empty">{e(text)}</p><p class="note">{link("/", "Back to Home")}</p>'))
+
+
+# ---------------------------------------------------------------- the server
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = SERVER
+    sys_version = ""
+    protocol_version = "HTTP/1.0"
+    timeout = 15
+
+    def log_request(self, code="-", size="-"):
+        if str(code).isdigit() and int(code) >= 400:
+            super().log_request(code, size)
+
+    def respond(self, code: int, body: bytes, ctype: str = "text/html; charset=utf-8", csp: str | None = None, extra=()):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", csp or page_csp())
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        for k, v in extra:
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def page(self, code: int, text: str, **kw):
+        self.respond(code, text.encode("utf-8"), **kw)
+
+    def error_page(self, code: int, title: str, text: str, extra=()):
+        self.respond(code, page_error(code, title, text).encode("utf-8"), extra=extra)
+
+    def send_error(self, code, message=None, explain=None):
+        self.close_connection = True
+        self.log_error("code %d, message %s", code, message)
+        self.error_page(code, "Request not understood" if code < 500 else "Server error", "The console could not use that request.")
+
+    def host_ok(self) -> bool:
+        hosts = self.headers.get_all("Host") or []
+        port = self.server.server_address[1]
+        return len(hosts) == 1 and hosts[0].lower() in (f"127.0.0.1:{port}", f"localhost:{port}")
+
+    def dispatch(self):
+        try:
+            if not self.host_ok():
+                return self.error_page(421, "Misdirected request", "This console answers only to 127.0.0.1 and localhost on its own port.")
+            if self.command not in ("GET", "HEAD"):
+                return self.error_page(405, "Read only", "This release of the console only reads.", extra=(("Allow", "GET, HEAD"),))
+            self.route()
+        except (BrokenPipeError, ConnectionResetError, TimeoutError):
+            self.close_connection = True
+        except Exception:  # noqa: BLE001 - one bad request must not stop the server
+            traceback.print_exc(file=sys.stderr)
+            try:
+                self.error_page(500, "Something went wrong", "The page could not be drawn. The details are in the console's log.")
+            except OSError:
+                self.close_connection = True
+
+    do_GET = do_HEAD = do_POST = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_TRACE = dispatch
+
+    def not_found(self, text: str = "There is nothing at this address."):
+        self.error_page(404, "Not found", text)
+
+    def route(self):
+        raw = self.path.split("?", 1)[0].split("#", 1)[0]
+        if not raw.startswith("/") or raw.startswith("//"):
+            return self.not_found()
+        inner = raw.strip("/")
+        parts = [unquote(p) for p in inner.split("/")] if inner else []
+        t = now()
+        if parts == [] or parts == ["dashboards"] or parts == ["tasks"] or parts == ["mac"] or parts == ["state.json"]:
+            c = collect()
+            if not parts:
+                return self.page(200, page_home(c, t))
+            if parts == ["state.json"]:
+                return self.respond(200, (json.dumps(c, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
+                                    "application/json; charset=utf-8")
+            return self.page(200, {"dashboards": lambda: page_dashboards(c, t), "tasks": lambda: page_tasks_index(c),
+                                   "mac": lambda: page_mac(c, t)}[parts[0]]())
+        if parts == ["favicon.ico"]:
+            return self.respond(204, b"")
+        if len(parts) == 2 and parts[0] == "tasks":
+            text = page_tasks(collect(), parts[1])
+            return self.page(200, text) if text is not None else self.not_found("There is no brain by that name.")
+        if len(parts) == 2 and parts[0] == "dashboards":
+            return self.serve_dashboard(parts[1])
+        self.not_found()
+
+    def serve_dashboard(self, name: str):
+        brain = next((b for b in registry()[0] if b["name"] == name), None)
+        if brain is None:
+            return self.not_found("There is no brain by that name.")
+        folder = Path(brain["dir"])
+        try:
+            page = (folder / ".dashboard" / "index.html").resolve(strict=True)
+            if folder.resolve(strict=True) not in page.parents or not page.is_file() or page.stat().st_size > MAX_PAGE:
+                raise OSError("not servable")
+            text = page.read_bytes().decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            return self.not_found("This brain has no dashboard page to show.")
+        # the page keeps its own Content-Security-Policy; this one says the same, by hash, in the header
+        styles = re.findall(r"<style(?:\s[^>]*)?>(.*?)</style>", text, re.S | re.I)
+        scripts = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", text, re.S | re.I)
+        self.page(200, text, csp=policy(styles, scripts, img="data:"))
+
+
+def make_server(port: int) -> ThreadingHTTPServer:
+    srv = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    srv.daemon_threads = True
+    return srv
+
+
+# ---------------------------------------------------------------- commands
+
+
+def pid_file() -> Path:
+    return cc.state_path("console.pid")
+
+
+def probe(port: int) -> str:
+    """console: this tool answers · none: nothing listens · other: something else does."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+    try:
+        conn.request("GET", "/state.json", headers={"Host": f"127.0.0.1:{port}"})
+        r = conn.getresponse()
+        r.read()
+        return "console" if (r.getheader("Server") or "").startswith(SERVER) else "other"
+    except ConnectionRefusedError:
+        return "none"
+    except (OSError, http.client.HTTPException):
+        return "other"
+    finally:
+        conn.close()
+
+
+def cmd_serve(a) -> int:
+    port = a.port if a.port is not None else get_port()
+    try:
+        srv = make_server(port)
+    except OSError as e_:
+        die(cc.EX_FAIL, f"cannot listen on 127.0.0.1:{port}: {e_.strerror or e_}")
+    actual = srv.server_address[1]
+    f = pid_file()
+    try:
+        contracts.atomic_write(f, f"{os.getpid()} {actual}\n")
+    except OSError as e_:
+        print(f"console: could not write {f}: {e_}; `console stop` will not find this server", file=sys.stderr)
+
+    def term(_sig, _frame):
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, term)
+    print(f"console: serving http://127.0.0.1:{actual}/ (Ctrl-C stops it)", flush=True)
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        srv.server_close()
+        try:
+            if f.read_text().split()[:1] == [str(os.getpid())]:
+                f.unlink()
+        except OSError:
+            pass
+    return 0
+
+
+def page_path(page: str | None) -> str:
+    if not page or page == "home":
+        return "/"
+    m = re.fullmatch(r"([a-z]+)(?:/([A-Za-z0-9][A-Za-z0-9._-]{0,63}))?", page.strip("/"))
+    if not m or m.group(1) not in PAGES or m.group(1) == "home" or (m.group(2) and m.group(1) not in ("dashboards", "tasks")):
+        die(cc.EX_USAGE, f"PAGE {page!r}: one of {', '.join(PAGES)}, dashboards/<brain> or tasks/<brain>")
+    return "/" + m.group(0)
+
+
+def start_detached(port: int) -> None:
+    cc.STATE.mkdir(parents=True, exist_ok=True)
+    log = cc.state_path("console.log")
+    with open(log, "wb") as out:
+        proc = subprocess.Popen([sys.executable, str(Path(sys.argv[0]).resolve()), "serve", "--port", str(port)],
+                                stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True, close_fds=True)
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            tail = log.read_text(errors="replace").strip().splitlines()[-3:]
+            die(cc.EX_FAIL, f"the server stopped at once: {' | '.join(tail) or 'no output'} (log: {log})")
+        if probe(port) == "console":
+            return
+        time.sleep(0.1)
+    die(cc.EX_FAIL, f"the server did not answer on port {port} within 15 s (log: {log})")
+
+
+def cmd_open(a) -> int:
+    port = get_port()
+    path = page_path(a.page)
+    url = f"http://127.0.0.1:{port}{path}"
+    st = probe(port)
+    if st == "other":
+        die(cc.EX_FAIL, f"port {port} answers, but not as the console: stop what uses it, or set CC_CONSOLE_PORT")
+    if st == "none":
+        start_detached(port)
+    argv = shlex.split(os.environ.get("CC_CONSOLE_OPENER") or ("open" if sys.platform == "darwin" else "xdg-open"))
+    if not argv or not shutil.which(argv[0]):
+        print(f"console: running at {url}")
+        die(cc.EX_DEPS, f"no browser opener ({argv[0] if argv else 'none'}): open that address by hand")
+    rc = subprocess.run([*argv, url], check=False).returncode
+    print(f"console: {'started and ' if st == 'none' else ''}opened {url}" if rc == 0 else f"console: the opener exited {rc}; open {url} by hand")
+    marker = cc.state_path("console-start-page-hint")
+    if not marker.exists():
+        print(f"To make Home your browser's start page, set its home page to http://127.0.0.1:{port}/ by hand; docs/CONSOLE.md shows how.")
+        try:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("shown\n")
+        except OSError:
+            pass
+    return 0 if rc == 0 else cc.EX_FAIL
+
+
+def cmd_state(a) -> int:
+    c = collect()
+    if a.json:
+        print(json.dumps(c, indent=2, ensure_ascii=False))
+        return 0
+    print(f"{c['generated']}  registry {c['registry']['status']}")
+    for b in c["brains"]:
+        d, tv = b["dashboard"], b["tasks"]
+        dash = f"{d['status']}" + (f", {d['group']}, {len(d['questions'])} waiting" if d["status"] == contracts.OK else "")
+        n = tv.get("counts")
+        print(f"  {b['name']}: tasks {tv['status']}" + (f" ({n['now']} now, {n['open']} open)" if n else "") + f"; dashboard {dash}")
+    mc = c["mac"]["map_check"]
+    print(f"  links {c['links']['status']} ({len(c['links']['items'])}); notify {c['notify']['status']} ({len(c['notify']['entries'])} shown)")
+    print(f"  this Mac: record {c['mac']['machine']['status']}; map-check {mc['status']}" + (f" ({map_headline(mc)[1]})" if mc["status"] in ("ok", "stale") else ""))
+    return 0
+
+
+def pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def is_console(pid: int, port: int) -> bool:
+    """Is that pid this tool's server? Its command line says so; with no `ps`, the port has to answer as the console."""
+    ps = shutil.which("ps")
+    if ps:
+        out = subprocess.run([ps, "-p", str(pid), "-o", "command="], capture_output=True, text=True, check=False).stdout
+        if out.strip():
+            return "console" in out and " serve" in out
+    return probe(port) == "console"
+
+
+def cmd_stop(a) -> int:
+    f = pid_file()
+    try:
+        pid, port = (int(x) for x in f.read_text().split()[:2])
+    except (OSError, ValueError):
+        port = get_port()
+        if probe(port) == "none":
+            print("console: not running")
+            return 0
+        die(cc.EX_FAIL, f"something answers on port {port}, but no pid file in {cc.STATE} says the console started it; not touching it")
+    if not pid_alive(pid) or not is_console(pid, port):
+        f.unlink(missing_ok=True)
+        print("console: not running (removed a stale pid file)")
+        return 0
+    os.kill(pid, signal.SIGTERM)
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and pid_alive(pid):
+        time.sleep(0.1)
+    if pid_alive(pid):
+        die(cc.EX_FAIL, f"pid {pid} did not stop within 5 s")
+    f.unlink(missing_ok=True)
+    print(f"console: stopped (pid {pid}, port {port})")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="console", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("serve")
+    p.add_argument("--port", type=int)
+    p = sub.add_parser("open")
+    p.add_argument("page", nargs="?")
+    p = sub.add_parser("state")
+    p.add_argument("--json", action="store_true")
+    sub.add_parser("stop")
+    a = ap.parse_args()
+    if a.cmd == "serve" and a.port is not None and not 1 <= a.port <= 65535:
+        die(cc.EX_USAGE, f"--port {a.port}: a port from 1 to 65535")
+    return {"serve": cmd_serve, "open": cmd_open, "state": cmd_state, "stop": cmd_stop}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    cc.run_main(main)

@@ -157,6 +157,12 @@ jobs:
       - name: contracts
         run: ./tests/contracts.sh
 
+      # bin/console on a random loopback port with a stub browser opener and a fixed clock: every page,
+      # the Host and method rules, the headers, path traversal, blocks that are missing, stale, broken
+      # or newer, `open` and `stop`, and the map-check summary it reads. Needs curl, jq and uv.
+      - name: console
+        run: ./tests/console.sh
+
       # bin/questions: the owner's answer, accept, park, drop and reopen, the inbox, and the
       # SessionStart hook's line, in a throwaway HOME, CC_HOME and CC_STATE with two fake brains.
       - name: questions
