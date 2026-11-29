@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# pre-push — run the CI checks that cover what is being pushed, so a broken push stops here
+# instead of failing CI on main. Enabled with the pre-commit hook:
+#   git config core.hooksPath .githooks
+#
+# For the refs pushed, the commits not yet on the remote are checked out into a temporary
+# worktree at the last ref's tip (what is pushed, not the working tree with its uncommitted
+# edits), and on the files they change it runs:
+#   shell scripts (by shebang, as CI sorts them)  shellcheck --exclude=SC1091, bash -n
+#   Python (*.py, uv-script shebangs)              uvx ruff@0.14.0 check (CI's pin)
+#   bin/<x>, tests/<x>.sh, tests/fixtures/<x>*     tests/<x>.sh, and tests/<x>-dry-run.sh
+#   install.sh, setup-tools.sh, .githooks/<x>, claude-global/hooks/<x>.sh
+#                                                  the same rule on the basename
+#   lib/*                                          every tests/*.sh (sourced by every script)
+#   claude-global/settings.json                    jq parses it
+# A push that only touches docs runs nothing. The full matrix takes minutes; one script's test
+# takes seconds. Bypass, when you mean to: git push --no-verify.
+# bash 3.2: no arrays, no mapfile.
+set -euo pipefail
+
+zero=0000000000000000000000000000000000000000
+remote="${1:-origin}"
+changed=""
+sha=""
+while read -r _lref lsha _rref rsha; do
+  [ "$lsha" = "$zero" ] && continue            # deleting a remote branch
+  if [ "$rsha" = "$zero" ]; then               # new branch: what isn't on the remote yet
+    base="$(git merge-base "$lsha" "refs/remotes/$remote/main" 2>/dev/null || true)"
+  else
+    base="$rsha"
+  fi
+  if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+    changed="$changed$(git diff --name-only --diff-filter=ACMR "$base" "$lsha")"$'\n'
+  else
+    changed="$changed$(git ls-tree -r --name-only "$lsha")"$'\n'
+  fi
+  sha="$lsha"
+done
+changed="$(printf '%s' "$changed" | sed '/^$/d' | sort -u)"
+[ -n "$changed" ] || exit 0
+
+# Map each changed file to the tests that cover it.
+tests=""
+add_test() { [ -f "$tree/tests/$1.sh" ] && tests="$tests tests/$1.sh"; [ -f "$tree/tests/$1-dry-run.sh" ] && tests="$tests tests/$1-dry-run.sh"; return 0; }
+
+tree="$(mktemp -d "${TMPDIR:-/tmp}/pre-push.XXXXXX")"
+cleanup() { git worktree remove --force "$tree" >/dev/null 2>&1 || rm -rf "$tree"; }
+trap cleanup EXIT
+git worktree add --quiet --detach "$tree" "$sha"
+
+shell="" python="" all=0 settings=0
+while IFS= read -r f; do
+  [ -f "$tree/$f" ] || continue
+  case "$f" in
+    bin/* | lib/*.sh | *.sh | .githooks/*)
+      case "$(head -1 -- "$tree/$f")" in
+        *python* | *'uv run'*) python="$python $f" ;;
+        *bash* | *' sh' | */sh) shell="$shell $f" ;;
+        *) case "$f" in *.sh) shell="$shell $f" ;; esac ;;
+      esac ;;
+    *.py) python="$python $f" ;;
+  esac
+  case "$f" in
+    lib/*) all=1 ;;
+    claude-global/settings.json) settings=1 ;;
+    bin/* | tests/*.sh | install.sh | setup-tools.sh | .githooks/* | claude-global/hooks/*.sh)
+      n="$(basename "$f" .sh)"; add_test "${n%-dry-run}" ;;
+    tests/fixtures/*)
+      n="${f#tests/fixtures/}"; n="${n%%/*}"; add_test "${n%.expected}" ;;
+  esac
+done <<EOF
+$changed
+EOF
+case "$shell" in *lib/common.sh*) ;; *) [ "$all" -eq 1 ] && shell="$shell lib/common.sh" ;; esac
+
+cd "$tree"
+fail=0
+say() { printf 'pre-push: %s\n' "$*" >&2; }
+
+if [ -n "$shell" ]; then
+  # shellcheck disable=SC2086
+  shellcheck --exclude=SC1091 -- $shell || { say "shellcheck failed"; fail=1; }
+  for f in $shell; do bash -n "$f" || { say "bash -n failed: $f"; fail=1; }; done
+fi
+if [ -n "$python" ]; then
+  # shellcheck disable=SC2086
+  uvx --quiet ruff@0.14.0 check $python || { say "ruff failed"; fail=1; }
+fi
+if [ "$settings" -eq 1 ]; then
+  jq -e . claude-global/settings.json >/dev/null || { say "claude-global/settings.json is not valid JSON"; fail=1; }
+fi
+if [ "$all" -eq 1 ]; then
+  tests="$(ls tests/*.sh)"
+fi
+# git exports GIT_DIR (and friends) to hooks: a test that runs git in its own temp repo would
+# otherwise act on this repo.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+# shellcheck disable=SC2086
+for t in $(printf '%s\n' $tests | sort -u); do
+  say "running $t"
+  if ! out="$(bash "$t" 2>&1)"; then
+    printf '%s\n' "$out" | grep -E 'FAIL|rror:' | head -20 >&2
+    say "$t failed"; fail=1
+  fi
+done
+
+[ "$fail" -eq 0 ] || { say "push refused — fix the above, commit, push again"; exit 1; }
