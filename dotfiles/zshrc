@@ -13,9 +13,19 @@ fi
 if [ -x /opt/homebrew/bin/brew ]; then eval "$(/opt/homebrew/bin/brew shellenv)"; fi
 HOMEBREW_PREFIX="${HOMEBREW_PREFIX:-/usr/local}"
 
-# --- PATH: the fleet brain's scripts ---------------------------------------
+# --- PATH: your instance's tools, then the product's -------------------------
+# The same lines as the block the installer puts in ~/.zshrc, so linking this file over it loses
+# nothing; and each folder is added only when it is not on PATH already, so a shell that has both
+# (a copy of this file with the installer's block still in it) gets each folder once.
 export CC_HOME="${CC_HOME:-$HOME/claude-computer}"
-export PATH="$CC_HOME/bin:$HOME/.local/bin:$PATH"
+for _cc_dir in "$HOME/.local/bin" "${CC_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/claude-computer}/bin" "$CC_HOME/bin"; do
+  case ":$PATH:" in
+    *":$_cc_dir:"*) ;;
+    *) [ -d "$_cc_dir" ] && PATH="$_cc_dir:$PATH" ;;
+  esac
+done
+unset _cc_dir
+export PATH
 
 # --- History -----------------------------------------------------------------
 HISTSIZE=100000
