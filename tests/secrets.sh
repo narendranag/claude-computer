@@ -338,7 +338,7 @@ class Credentials:
     def refresh(self, request): self.refresh_token = os.environ.get("FAKE_NEW_REFRESH") or self.refresh_token
     def to_json(self): return json.dumps({**self.info, "refresh_token": self.refresh_token})
 PY
-  cp "$REPO/lib/google_auth.py" "$PROD/lib/"
+  cp "$REPO/packs/google/lib/google_auth.py" "$PROD/lib/"
   # The stored token must list every scope in google_auth.SCOPES, or credentials() asks for consent again.
   "$PY" -c 'import json, sys; sys.path[:0] = sys.argv[1:3]; import google_auth; print(json.dumps({"refresh_token": "fake-refresh-1", "scopes": google_auth.SCOPES}))' "$PROD/lib" "$F" > "$WORK/tok.json"
   on alpha "$S" set google.token --from-file "$WORK/tok.json"

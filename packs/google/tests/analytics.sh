@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# tests/analytics.sh — drive bin/analytics offline (ANALYTICS_OFFLINE=1): no Google call is made.
+# packs/google/tests/analytics.sh — drive the google pack's analytics offline (ANALYTICS_OFFLINE=1): no Google call is made.
 #
-# Usage: ./tests/analytics.sh
+# Usage: ./packs/google/tests/analytics.sh
 #
 # Cases: (1) init writes a starter analytics.yaml and refuses to overwrite it · (2) setup and sync plan
 # the right GA and GTM objects, write nothing, and never publish · (3) the spec is validated: event
@@ -14,9 +14,9 @@
 # bash 3.2: no arrays, no mapfile, no ${x^^}.
 set -uo pipefail
 
-cd -P "$(dirname "$0")/.." || exit 1
-SCRIPT="$PWD/bin/analytics"
-[ -x "$SCRIPT" ] || { echo "bin/analytics is not executable" >&2; exit 1; }
+cd -P "$(dirname "$0")/../../.." || exit 1
+SCRIPT="$PWD/packs/google/bin/analytics"
+[ -x "$SCRIPT" ] || { echo "packs/google/bin/analytics is not executable" >&2; exit 1; }
 command -v uv > /dev/null || { echo "uv is required" >&2; exit 1; }
 
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-analytics-test.XXXXXX")" && pwd -P)"
@@ -24,7 +24,7 @@ WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-analytics-test.XXXXXX")" && pwd -P)"
 trap 'rm -rf "$WORK" "$CC_HOME"' EXIT
 export ANALYTICS_OFFLINE=1
 # Account defaults come from the throwaway CC_HOME, so the test needs no real analytics.defaults.yaml.
-cp templates/instance/analytics.defaults.example.yaml "$CC_HOME/analytics.defaults.yaml"
+cp packs/google/templates/analytics.defaults.example.yaml "$CC_HOME/analytics.defaults.yaml"
 
 PASS=0
 FAIL=0
@@ -121,7 +121,7 @@ contains "$OUT" "window.dataLayer.push({ event: 'sign_up', method: … })"
 contains "$OUT" "window.dataLayer.push({ event: 'generate_lead' })"
 
 case_new "workspace choice: a stale or consumed workspace is replaced (stand-in GTM, no network)"
-uv run --quiet --with ruamel.yaml python3 -I "$PWD/tests/analytics_workspace.py" "$PWD" > "$OUT" 2>&1
+uv run --quiet --with ruamel.yaml python3 -I "$PWD/packs/google/tests/analytics_workspace.py" "$PWD" > "$OUT" 2>&1
 check_exit 0 $?
 contains "$OUT" "a fresh workspace is created"
 sed 's/^/  /' "$OUT"

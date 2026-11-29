@@ -26,7 +26,7 @@ Usage:
 --account NAME  act as a second Google account (before the command: `gmail --account work …`);
                 its own token, google.token_acct_NAME; the first run opens a browser to sign in
 
-Auth: OAuth token shared with gcal/gdrive/gtasks, kept in the secrets store (see lib/google_auth.py).
+Auth: OAuth token shared with gcal/gdrive/gtasks, kept in the secrets store (see packs/google/lib/google_auth.py).
 Exit codes: 0 ok · 1 API error · 2 usage · 3 sops missing · 4 no key / not admitted · 5 credentials not set
 """
 
@@ -40,7 +40,8 @@ import re
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent / "lib"))  # the product: cc.py
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))  # this pack: google_auth.py
 import google_auth  # noqa: E402
 import cc  # noqa: E402
 

@@ -1,0 +1,13 @@
+{
+  "name": "operator-google",
+  "version": "1.0.0",
+  "description": "Claude's side of the google pack: Calendar, Gmail, Drive, Tasks and Analytics from the shell.",
+  "license": "MIT",
+  "keywords": [
+    "google",
+    "gmail",
+    "calendar",
+    "drive",
+    "analytics"
+  ]
+}

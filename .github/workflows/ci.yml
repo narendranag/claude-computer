@@ -245,15 +245,6 @@ jobs:
       - name: paths checks
         run: ./tests/paths.sh
 
-      # bin/analytics, offline: plans only, no Google call.
-      - name: analytics matrix
-        run: ./tests/analytics.sh
-
-      # lib/google_auth.py's second-account plumbing (--account, ACCOUNT_SCOPES), on fake Google
-      # libraries and a fake secrets store: no sign-in, no network.
-      - name: google-account matrix
-        run: ./tests/google-account.sh
-
       # The public-repo guard (cc_refuse_public_repo, cc.refuse_public_repo) and EX_TEMPFAIL, on a stand-in gh.
       - name: public-repo guard
         run: ./tests/public-repo-guard.sh

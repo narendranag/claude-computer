@@ -78,9 +78,7 @@
       "Bash(vault-lint *)",
       "Bash(~/claude-computer/bin/vault-lint *)",
       "Bash(gmail search *)",
-      "Bash(~/claude-computer/bin/gmail search *)",
       "Bash(gmail get *)",
-      "Bash(~/claude-computer/bin/gmail get *)",
       "Bash(shellcheck *)",
       "Bash(launchctl list *)",
       "Bash(defaults read *)"

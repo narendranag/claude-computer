@@ -48,7 +48,7 @@ packs/research/
     commands/<command>.md
 ```
 
-Its tools follow the same contract as the core's (`docs/DEV-GUIDELINES.md`, "CLI tools"): one file, `--help` first, `--json` where there is data to give, the shared exit codes, secrets only through `cc.secret` or `cc_secret`. A tool in `packs/<name>/bin/` finds the shared `lib/` of the product three folders up, which is the one bootstrap line `tests/paths.sh` allows there.
+Its tools follow the same contract as the core's (`docs/DEV-GUIDELINES.md`, "CLI tools"): one file, `--help` first, `--json` where there is data to give, the shared exit codes, secrets only through `cc.secret` or `cc_secret`. A tool in `packs/<name>/bin/` finds the shared `lib/` of the product three folders up, which is the bootstrap line `tests/paths.sh` allows there. A pack with a `lib/` of its own (the google pack's `google_auth.py`) adds the line the core's tools use, for the folder beside its `bin/`: `sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))`, after the product's.
 
 The plugin is named `operator-<name>`, is listed in the root `.claude-plugin/marketplace.json` with `"source": "./packs/<name>/plugin"`, and carries the pack's version, so Claude Code sees an update when you change the pack. It has `skills/` or `commands/` or both. One plugin per pack means turning a pack off really removes its skills.
 
@@ -112,9 +112,10 @@ Each pack's `tests/*.sh` run offline in the product's CI, in the same job as the
 
 ## The packs
 
-| Pack       | What it adds                                                              |
-| ---------- | ------------------------------------------------------------------------- |
-| `research` | `tavily`, `exa`, `firecrawl` and `browse`, and a skill that picks one.    |
-| `telegram` | `tg-send`, and the channel that makes `notify --urgent` reach your phone. |
+| Pack       | What it adds                                                                                  |
+| ---------- | --------------------------------------------------------------------------------------------- |
+| `research` | `tavily`, `exa`, `firecrawl` and `browse`, and a skill that picks one.                        |
+| `google`   | `gcal`, `gmail`, `gdrive`, `gtasks` and `analytics` (GA4, Tag Manager), and a skill for them. |
+| `telegram` | `tg-send`, and the channel that makes `notify --urgent` reach your phone.                     |
 
 More packs move out of the core one at a time; `claude-computer pack list` shows what your release has.

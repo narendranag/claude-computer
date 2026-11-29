@@ -44,7 +44,7 @@ A tool in `bin/` works with two folders, never one. `CC_PRODUCT` is the release 
 
 - A script reads a product file with `cc_product_path <rel>` (bash) or `cc.product_path(...)` (Python), and an instance file with `cc_home_path <rel>` or `cc.home_path(...)`; `cc_machine_file [host]` and `cc.machine_file(host)` name a machine's file. It never joins a root and a name by hand, and never works a root out from `$0` or `__file__`: the one line that loads the lib (`. "$(dirname "$0")/../lib/common.sh"`, or `sys.path.insert(…/"lib")`) is the only exception. `tests/paths.sh` checks it.
 - Every test sets `CC_HOME` to a temp dir (`. tests/home.sh`), so none reads or writes a real instance.
-- What an instance starts from is under `templates/instance/`: the machine-file example, the secrets README and example, the overlay and analytics-defaults examples, and stubs for `instance.toml`, `packs.toml` and `brains.toml`.
+- What an instance starts from is under `templates/instance/`: the machine-file example, the secrets README and example, the overlay example, and stubs for `instance.toml`, `packs.toml` and `brains.toml`.
 
 ## Secrets
 
@@ -102,7 +102,7 @@ One Claude session per git worktree. Never two sessions in one working tree. `bi
 
 Two tools, two jobs. **PostHog** is product analytics: what people do inside the app — features, retention, sessions, flags. **GA4, through Google Tag Manager**, is marketing analytics: where visitors come from, which campaigns and pages bring them, and which of them convert — the numbers ad platforms and marketing reports use. An event belongs in one of them, not both: in-app behaviour goes to PostHog; GA gets the marketing events below.
 
-**`analytics.yaml` in the project root is the source of truth**, and `analytics` (in `~/claude-computer/bin`) applies it. The IDs it creates are written back into the file, so it is committed with the project.
+**`analytics.yaml` in the project root is the source of truth**, and `analytics` (the google pack) applies it. The IDs it creates are written back into the file, so it is committed with the project.
 
 1. **Set up** (once per site): `analytics init --project "<Name>" --domain <domain>`, then `analytics setup`. It creates — or finds by name and reuses — the GA4 property and web data stream, and a GTM web container with the Google tag on all pages. Accounts default from `~/claude-computer/analytics.defaults.yaml` — copy `analytics.defaults.example.yaml` to that name and fill in your IDs (`analytics accounts` lists them); the file is optional, and an instance commits it. Then add the container to the site: `analytics snippet` prints the tag, or the `@next/third-parties` one-liner for Next.js. **GA loads only through GTM**: if the site has its own `gtag.js` snippet, remove it, or every page view counts twice.
 2. **Define events** in `analytics.yaml`. Use GA4's recommended names where one fits (`sign_up`, `login`, `generate_lead`, `begin_checkout`, `purchase`, `share`, `search`); otherwise `verb_object` in snake_case, at most 40 characters. List each event's parameters, and mark the ones that are conversions `key_event: true`. Parameters you want to break reports down by go under `custom_dimensions`. The site sends each event with `window.dataLayer.push({event: '<name>', <param>: …})` at the moment it happens — never from a page load that merely shows a form.

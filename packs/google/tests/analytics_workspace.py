@@ -1,6 +1,6 @@
-"""Workspace choice in bin/analytics, against stand-in GTM service objects (no network).
+"""Workspace choice in the google pack's analytics, against stand-in GTM service objects (no network).
 
-Run by tests/analytics.sh with the repo root as its one argument; exits 1 on the first failed check.
+Run by packs/google/tests/analytics.sh with the repo root as its one argument; exits 1 on the first failed check.
 """
 import importlib.machinery
 import importlib.util
@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 root = Path(sys.argv[1])
-loader = importlib.machinery.SourceFileLoader("analytics", str(root / "bin" / "analytics"))
+loader = importlib.machinery.SourceFileLoader("analytics", str(root / "packs" / "google" / "bin" / "analytics"))
 spec = importlib.util.spec_from_loader("analytics", loader)
 an = importlib.util.module_from_spec(spec)
 loader.exec_module(an)

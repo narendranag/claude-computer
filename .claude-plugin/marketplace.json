@@ -24,6 +24,12 @@
       "source": "./packs/telegram/plugin",
       "description": "Claude's side of the telegram pack: how to tell the user something now.",
       "category": "productivity"
+    },
+    {
+      "name": "operator-google",
+      "source": "./packs/google/plugin",
+      "description": "Claude's side of the google pack: Calendar, Gmail, Drive, Tasks and Analytics from the shell.",
+      "category": "productivity"
     }
   ]
 }

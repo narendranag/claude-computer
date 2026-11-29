@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# tests/google-account.sh — the second-account plumbing in lib/google_auth.py, offline.
+# packs/google/tests/google-account.sh — the second-account plumbing in packs/google/lib/google_auth.py, offline.
 #
-# Usage: ./tests/google-account.sh
+# Usage: ./packs/google/tests/google-account.sh
 #
 # Cases: (1) no account: google.token and SCOPES · (2) --account NAME: google.token_acct_NAME, the same
 # SCOPES, plus that account's ACCOUNT_SCOPES and nobody else's · (3) a bad account name is a usage error
@@ -14,7 +14,7 @@
 # bash 3.2: no arrays, no mapfile.
 set -uo pipefail
 
-cd -P "$(dirname "$0")/.." || exit 1
+cd -P "$(dirname "$0")/../../.." || exit 1
 command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
 
 PASS=0
@@ -22,7 +22,7 @@ FAIL=0
 ok() { printf '    ok   %s\n' "$1"; PASS=$((PASS + 1)); }
 bad() { printf '    FAIL %s\n' "$1" >&2; FAIL=$((FAIL + 1)); }
 
-printf '\nlib/google_auth.py\n'
+printf '\npacks/google/lib/google_auth.py\n'
 ERR="$(mktemp "${TMPDIR:-/tmp}/cc-google-account.XXXXXX")"
 . tests/home.sh
 trap 'rm -rf "$ERR" "$CC_HOME"' EXIT
@@ -31,6 +31,7 @@ import sys
 import types
 
 sys.path.insert(0, "lib")
+sys.path.insert(0, "packs/google/lib")
 import cc
 import google_auth as g
 
@@ -170,9 +171,9 @@ FAIL=$((FAIL + $(printf '%s\n' "$out" | grep -vc '^ok\|^$')))
 
 printf '\nthe wrappers\n'
 for w in gcal gmail gdrive gtasks; do
-  if grep -q 'ap.add_argument("--account")' "bin/$w"; then ok "$w takes --account"; else bad "$w has no --account"; fi
-  if grep -q 'google_auth.use_account(a.account)' "bin/$w"; then ok "$w hands it to use_account()"; else bad "$w never calls use_account()"; fi
-  if grep -q -- "--account NAME  act as a second Google account" "bin/$w"; then ok "$w documents --account"; else bad "$w does not document --account"; fi
+  if grep -q 'ap.add_argument("--account")' "packs/google/bin/$w"; then ok "$w takes --account"; else bad "$w has no --account"; fi
+  if grep -q 'google_auth.use_account(a.account)' "packs/google/bin/$w"; then ok "$w hands it to use_account()"; else bad "$w never calls use_account()"; fi
+  if grep -q -- "--account NAME  act as a second Google account" "packs/google/bin/$w"; then ok "$w documents --account"; else bad "$w does not document --account"; fi
 done
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"

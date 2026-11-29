@@ -15,7 +15,7 @@ brew install gitleaks shellcheck jq sops age   # what the checks need
 Before opening a pull request, run what CI runs:
 
 ```bash
-shellcheck bin/* lib/*.sh lib/ci/*.sh *.sh tests/*.sh .githooks/* claude/hooks/*.sh
+shellcheck bin/* lib/*.sh lib/ci/*.sh *.sh tests/*.sh .githooks/* claude/hooks/*.sh packs/*/bin/* packs/*/tests/*.sh
 bash -n <each of those>
 ./tests/install-dry-run.sh          # install.sh's tool phases and its plan, through simulated machines, on stubs
 ./tests/install-product.sh          # install.sh's product phase for real: the product, the ~/.zshrc block, the handover, in a throwaway HOME
@@ -26,7 +26,7 @@ bash -n <each of those>
 ./tests/bye-check.sh                # bin/bye-check on throwaway repos: clean, dirty, unpushed, stash, no upstream, nested, the Resume line
 ./tests/pre-push.sh                 # the pre-push hook, on a throwaway repo with stubbed shellcheck and uvx
 ./tests/ci-changes.sh               # lib/ci: which commits need the code jobs, and the deploy gate, on stubbed gh
-./tests/google-account.sh           # lib/google_auth.py's --account and ACCOUNT_SCOPES, on fake Google libraries
+for t in packs/*/tests/*.sh; do "$t"; done  # each pack's own tests (packs/<name>/tests/), offline
 ./tests/design.sh                   # claude/DESIGN.md and the dashboard's stylesheet: same tokens, text at 4.5:1
 ./tests/paths.sh                    # CC_PRODUCT and CC_HOME: found through symlinks, overridable, no script finding a root itself
 ./tests/claude-computer.sh          # bin/claude-computer: install, update, rollback, doctor on a throwaway data folder and a stub claude

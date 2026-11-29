@@ -6,7 +6,7 @@
 # Usage: ./tests/packs.sh
 #
 # The "product" is a small synthetic one in a local repo: the real bin/claude-computer, settings-build and
-# schedule and notify, the libs they need, the real packs (research, telegram), and three toy packs: notes (needs research, a
+# schedule and notify, the libs they need, the real packs (google, research, telegram), and three toy packs: notes (needs research, a
 # Homebrew package, a secret, an account and a job), loopa and loopb (each needs the other). Release
 # v1.0.0-p1 has them all; v1.0.0-p2 has no notes.
 #
@@ -126,7 +126,7 @@ cp -p "$ROOT/lib/cc.py" "$ROOT/lib/cc_setup.py" "$ROOT/lib/cc_packs.py" "$ROOT/l
 cp "$ROOT/settings/base.json" "$SRC/settings/"
 cp "$ROOT/claude/.claude-plugin/plugin.json" "$SRC/claude/.claude-plugin/"
 cp "$ROOT/templates/instance/packs.toml" "$SRC/templates/instance/"
-for p in research telegram; do cp -R "$ROOT/packs/$p" "$SRC/packs/$p"; done
+for p in google research telegram; do cp -R "$ROOT/packs/$p" "$SRC/packs/$p"; done
 # the channel's tool is a stand-in that logs what notify gave it and fails when asked to; nothing reaches Telegram
 cat > "$SRC/packs/telegram/bin/tg-send" <<'EOF2'
 #!/bin/sh
@@ -221,7 +221,7 @@ says "off"
 silent " on "
 cc pack list --json; check_exit 0 $?
 is "$(jq -r '[.packs[] | select(.enabled)] | length' "$WORK/out")" 0 "json: none on"
-is "$(jq -r '[.packs[].name] | join(",")' "$WORK/out")" "loopa,loopb,notes,research,telegram" "json: the packs of the release"
+is "$(jq -r '[.packs[].name] | join(",")' "$WORK/out")" "google,loopa,loopb,notes,research,telegram" "json: the packs of the release"
 is "$(jq -r '.release' "$WORK/out")" "v1.0.0-p1" "json: the release"
 cc pack list research; check_exit 2 $?
 

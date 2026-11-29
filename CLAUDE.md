@@ -40,7 +40,7 @@ You are the operator for this user's machines. This repo is the shared brain for
 | `lib/common.sh`                               | the `cc_*` helpers and `EX_*` exit codes every bash script sources                                                |
 | `lib/contracts.py`, `docs/CONTRACTS.md`       | readers and writers for the six files the console reads, and what each one is                                     |
 | `docs/CONSOLE.md`, `lib/sessions.py`          | the local console's pages and buttons; the herdr and tmux backends that open sessions                             |
-| `lib/cc.py`, `lib/google_auth.py`             | the same for the `uv run --script` scripts; Google OAuth                                                          |
+| `lib/cc.py`                                   | the same for the `uv run --script` scripts                                                                        |
 | `claude/`                                     | the plugin Claude Code installs — `RULES.md`, hooks, slash commands, skills, three agents                         |
 | `settings/base.json`                          | the product's settings; `settings-build` adds your overlay and writes `~/.claude/settings.json`                   |
 | `.claude-plugin/marketplace.json`             | the marketplace that lists the plugin in `claude/`                                                                |
