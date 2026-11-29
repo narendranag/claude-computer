@@ -153,9 +153,11 @@ printf '# the pack, turned on\nenabled = [\n  "research",\n  "app-native",\n]\n'
 common() {
   t="$1"; name="$2"; d="$3"
   for f in README.md CLAUDE.md TASKS.md DECISIONS.md .gitignore .editorconfig .envrc justfile package.json biome.json \
-    tests .githooks/pre-commit .github/workflows/ci.yml .github/ci/ci-changes.sh docs; do
+    tests .githooks/pre-commit .github/workflows/ci.yml .github/ci/ci-changes.sh; do
     has "$d" "$f"
   done
+  # new-app makes docs/ with docs-build, which needs pandoc; without it, it skips docs/ and says how to add it later
+  if command -v pandoc > /dev/null; then has "$d" docs; else printf '    skip docs/: no pandoc here, so new-app skipped it\n'; fi
   for s in Now Next Later Done; do says "$d/TASKS.md" "## $s"; done
   says "$d/README.md" "# $name"
   left="$(grep -rIl -e '__NAME__' -e '__PKG__' -e '__CI_' -e '__PLAYWRIGHT_VERSION__' "$d" --exclude-dir=node_modules --exclude-dir=.git 2> /dev/null | tr '\n' ' ')"
