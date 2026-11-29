@@ -22,6 +22,7 @@ bash -n <each of those>
 ./tests/secrets.sh                  # bin/secrets on real sops and age, throwaway keys (brew install sops age)
 ./tests/settings-build.sh           # bin/settings-build: base + overlay into ~/.claude/settings.json, in a temp HOME
 ./tests/plugin-layout.sh            # claude/ as a plugin: one version, hooks.json, RULES.md under its size cap, the agents, compact-restore
+./tests/release.sh                  # the release markers: one version in install.sh, .template-version and plugin.json; the CHANGELOG headings and links; each fault caught
 ./tests/bye-check.sh                # bin/bye-check on throwaway repos: clean, dirty, unpushed, stash, no upstream, nested, the Resume line
 ./tests/pre-push.sh                 # the pre-push hook, on a throwaway repo with stubbed shellcheck and uvx
 ./tests/ci-changes.sh               # lib/ci: which commits need the code jobs, and the deploy gate, on stubbed gh
@@ -89,9 +90,11 @@ A release that needs something changed in an instance carries a script, `migrati
 
 ## Releasing
 
-For the maintainer. A release is one PR, then a tag:
+For the maintainer. A release is one PR, then a tag, then the website:
 
-1. `CHANGELOG.md`: `## [Unreleased]` becomes `## [X.Y.Z] — YYYY-MM-DD` above a fresh empty `## [Unreleased]`, with a `### Migrating from <previous>` section for anything an instance must do by hand; update the compare links at the bottom.
-2. `.template-version` → `vX.Y.Z`, `VERSION` in `install.sh` → `X.Y.Z`, and `version` in `claude/.claude-plugin/plugin.json` → `X.Y.Z` (Claude Code caches the plugin per version, so an update is only seen when it changes). `tests/template-pull.sh` and `tests/plugin-layout.sh` fail until they agree. The plugin's version is the release: `claude-computer update` moves Claude Code's plugin to it, and Claude Code only sees a new plugin when `version` changes.
-3. If an instance has to change, add `migrations/vX.Y.Z.sh` and say in the `### Migrating from <previous>` section what it does.
-4. After the merge: `git tag vX.Y.Z <merge commit> && git push origin vX.Y.Z`. Instances see it in `template-pull`, and `claude-computer update` installs it.
+1. `CHANGELOG.md`: `## [Unreleased]` becomes `## [X.Y.Z] — YYYY-MM-DD` above a fresh empty `## [Unreleased]`, with a `### Migrating from <previous>` section for anything an instance must do by hand; update the compare links at the bottom (`[Unreleased]` runs from `vX.Y.Z` to `HEAD`, and `[X.Y.Z]` is new).
+2. `.template-version` → `vX.Y.Z`, `VERSION` in `install.sh` → `X.Y.Z`, and `version` in `claude/.claude-plugin/plugin.json` → `X.Y.Z` (Claude Code caches the plugin per version, so an update is only seen when it changes). `tests/release.sh` and `tests/plugin-layout.sh` fail until they agree, and `tests/release.sh` also checks the CHANGELOG's headings and links. The plugin's version is the release: `claude-computer update` moves Claude Code's plugin to it. A pack's version is its own, in `PACK.toml` and its plugin's `plugin.json`, and moves only when the pack changes.
+3. If an instance has to change, add `migrations/vX.Y.Z.sh` and say in the `### Migrating from <previous>` section what it does. Most releases need none.
+4. Open the PR; CI must be green (`bash lib/ci/shard.sh --all` lists every test the shards run, and `tests/first-hour.sh` is its own job). Squash-merge it.
+5. After the merge, the maintainer tags it: `git tag vX.Y.Z <merge commit> && git push origin vX.Y.Z`. A tag is what makes a release: `claude-computer update` installs the newest `vMAJOR.MINOR.PATCH` tag, and `install.sh` does the same on a new Mac. Never tag before the PR is merged.
+6. The website follows: sync it to the release, preview it, and the maintainer deploys it.
