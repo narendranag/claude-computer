@@ -22,7 +22,7 @@
 # later install repairs it · (10) doctor finds a stale wrapper, a PATH without the wrappers, a tool
 # shadowed by another folder, a settings file that points elsewhere, a plugin at another version, no
 # instance; and says "not checked" for the plugin when there is no claude · (11) install without claude
-# · (12) version, setup, pack and usage errors
+# · (12) version, setup's usage errors (tests/setup.sh runs setup itself), pack and usage errors
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -104,7 +104,7 @@ with_claude
 # ------------------------------------------------------------------ a source repo
 mkdir -p "$SRC/bin" "$SRC/lib" "$SRC/settings" "$SRC/.claude-plugin" "$SRC/claude/.claude-plugin"
 cp -p "$ROOT/bin/claude-computer" "$ROOT/bin/settings-build" "$SRC/bin/"
-cp -p "$ROOT/lib/cc.py" "$SRC/lib/"
+cp -p "$ROOT/lib/cc.py" "$ROOT/lib/cc_setup.py" "$SRC/lib/"
 cp "$ROOT/settings/base.json" "$SRC/settings/"
 cp "$ROOT/.claude-plugin/marketplace.json" "$SRC/.claude-plugin/"
 cp "$ROOT/claude/.claude-plugin/plugin.json" "$SRC/claude/.claude-plugin/"
@@ -406,8 +406,9 @@ without_claude
 cc version --json
 is "$(jq -r .plugin "$WORK/out")" "not checked" "plugin not checked without claude"
 with_claude
-cc setup; check_exit 2 $?
-says "coming in a later 1.0 step"
+cc setup --repo not-a-slug; check_exit 2 $?
+says "OWNER/NAME"
+cc setup --repo a/b --no-remote; check_exit 2 $?
 cc pack; check_exit 2 $?
 says "coming in a later 1.0 step"
 cc; check_exit 2 $?

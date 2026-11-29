@@ -187,6 +187,11 @@ jobs:
       - name: claude-computer matrix
         run: ./tests/claude-computer.sh
 
+      # claude-computer setup against a throwaway HOME, data folder and instance: gh and claude are stubs
+      # (repo creation goes to a local bare repo), age and sops are the real ones installed above.
+      - name: setup matrix
+        run: ./tests/setup.sh
+
       # claude/ as a plugin: one version with the product, hooks.json paths, RULES.md under its cap,
       # the SessionStart hook's JSON.
       - name: plugin-layout checks
