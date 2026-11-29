@@ -1,0 +1,28 @@
+// The Worker that serves this app: the React app as static assets, /api/* handled by src/worker.
+// Secrets are never here: `wrangler secret put NAME`, values from your secrets store.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "__NAME__",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      // The all-zero id is a placeholder: `wrangler d1 create __NAME__`, then paste its database_id here.
+      // `just deploy` refuses while it is still zeros.
+      "database_name": "__NAME__",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "drizzle"
+    }
+  ],
+  // Errors go to any Sentry-compatible tracker once you set the secret:
+  //   wrangler secret put SENTRY_DSN
+  // With no SENTRY_DSN nothing is reported.
+  "observability": { "enabled": true }
+}

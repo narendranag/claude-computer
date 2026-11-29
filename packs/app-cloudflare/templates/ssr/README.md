@@ -1,0 +1,23 @@
+# __NAME__
+
+_One sentence: what this app does and who it is for._
+
+A server-rendered React app on one Cloudflare Worker, started with `new-app ssr` (the app-cloudflare pack): TanStack Start on Vite, and a D1 database through Drizzle.
+
+## Run
+
+```sh
+just setup     # install the packages; write and apply the first migration locally
+just run       # the app in workerd with a local D1, on http://localhost:3000
+just test      # vitest
+just e2e       # Playwright, in its own Chromium
+just lint      # Biome and the docs
+just migrate   # after a schema change
+just deploy    # refuses unless CI is green on this commit
+```
+
+## More
+
+- `CLAUDE.md` says how the project is built, run and shipped, and what to do before the first deploy.
+- `TASKS.md` has what is next; `DECISIONS.md` has what was decided and why.
+- `.github/workflows/ci.yml` is fast CI: a commit that changes only notes runs only the Markdown check.

@@ -226,7 +226,7 @@ Auto mode is only sane with guard rails. These are mine.
 
 | Target    | Stack                                                                             | Ships via                                    |
 | --------- | --------------------------------------------------------------------------------- | -------------------------------------------- |
-| Web       | Next.js + Tailwind + shadcn/ui; Hono on Workers for API-only; FastAPI when Python | Cloudflare, `wrangler`                       |
+| Web       | Vite + React + Hono on one Worker with D1; TanStack Start; Astro (app-cloudflare) | Cloudflare Workers, `just deploy`            |
 | Mobile    | Expo + Expo Router + NativeWind                                                   | EAS Build + Submit                           |
 | CLI / TUI | Typer + Rich, Textual                                                             | `uv tool install`, PyPI or a brew tap        |
 | Desktop   | Tauri v2 with a TypeScript front end                                              | signed, notarized `.dmg` from GitHub Actions |

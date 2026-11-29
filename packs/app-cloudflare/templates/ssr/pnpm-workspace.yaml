@@ -1,0 +1,6 @@
+# pnpm runs no install scripts unless they are allowed here. esbuild and workerd (Vite and wrangler)
+# fetch their native binaries that way, and sharp is the image library Astro and wrangler pull in.
+allowBuilds:
+  esbuild: true
+  workerd: true
+  sharp: true

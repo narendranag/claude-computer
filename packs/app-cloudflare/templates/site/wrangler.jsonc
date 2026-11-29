@@ -1,0 +1,14 @@
+// The Worker that serves this site: the built pages as static assets, and the few routes that run code.
+// The Astro adapter fills in the entry and the assets folder at build time.
+// Secrets are never here: `wrangler secret put NAME`, values from your secrets store.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "__NAME__",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "binding": "ASSETS" },
+  // Errors in the Worker's routes go to any Sentry-compatible tracker once you set the secret:
+  //   wrangler secret put SENTRY_DSN
+  // With no SENTRY_DSN nothing is reported.
+  "observability": { "enabled": true }
+}

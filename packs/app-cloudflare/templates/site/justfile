@@ -1,0 +1,54 @@
+# justfile — setup / test / lint / run / deploy are the contract every repo keeps.
+set shell := ["bash", "-euo", "pipefail", "-c"]
+
+setup:
+    pnpm install
+
+# The site in workerd: http://localhost:4321
+dev:
+    pnpm dev
+
+run: dev
+
+test:
+    pnpm test
+
+# Biome (installed by `just setup`) and the docs.
+lint:
+    pnpm lint
+    docs-build --check docs
+
+e2e:
+    pnpm exec playwright test
+
+# The production build under workerd.
+preview:
+    pnpm build
+    pnpm preview
+
+# Ship what CI checked: refuses unless CI is green on this exact commit and the tree is clean, then
+# build, deploy, and check /health. Never edit the gate out or deploy around it.
+deploy:
+    .github/ci/ci-green.sh --clean
+    pnpm build
+    mkdir -p .wrangler
+    pnpm exec wrangler deploy --var "GIT_SHA:$(git rev-parse HEAD)" 2>&1 | tee .wrangler/last-deploy.txt
+    just smoke
+
+# GET /health on the deployed site: it must answer ok. SMOKE_URL names the site; without it, the
+# workers.dev address the last deploy printed.
+smoke:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    url="${SMOKE_URL:-}"
+    if [ -z "$url" ] && [ -f .wrangler/last-deploy.txt ]; then
+      url="$(grep -Eo 'https://[A-Za-z0-9./-]+workers\.dev' .wrangler/last-deploy.txt | head -1 || true)"
+    fi
+    [ -n "$url" ] || { echo "smoke: set SMOKE_URL to the site's address" >&2; exit 1; }
+    for _ in 1 2 3 4 5; do
+      out="$(curl -sS "${url%/}/health" || true)"
+      if printf '%s' "$out" | grep -q '"ok":true'; then echo "smoke: ok ${url%/}/health"; exit 0; fi
+      sleep 3
+    done
+    echo "smoke: ${url%/}/health is not ok: $out" >&2
+    exit 1

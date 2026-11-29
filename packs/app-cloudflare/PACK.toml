@@ -1,0 +1,21 @@
+# app-cloudflare — web apps and sites on Cloudflare Workers and D1. See docs/PACKS.md for the format.
+schema = 1
+name = "app-cloudflare"
+summary = "Web apps and sites on Cloudflare Workers and D1: new-app web, ssr and site, deploys only on green CI, https-check."
+version = "1.0.0"
+
+[needs]
+packs = []
+# node runs the generated projects; wrangler comes per project, through pnpm, so there is no global one.
+# just runs each project's recipes. gh (the core's) is what the deploy gate asks about CI.
+brew = ["node", "pnpm", "just"]
+# Names in the secrets store, as name.field. Set each yourself: secrets set <name>.<field>
+# The token deploys and runs https-check --fix; the account id is for wrangler and CI.
+secrets = ["cloudflare.api_token", "cloudflare.account_id"]
+accounts = [
+  "A Cloudflare account (the free plan is enough to start) and an API token that can edit Workers and D1, for the first deploy and for CI",
+  "A GitHub account: the deploy gate asks GitHub whether CI is green on the commit",
+]
+
+[ci]
+keep = ["packs/app-cloudflare/*"]

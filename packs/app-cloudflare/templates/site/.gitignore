@@ -1,0 +1,16 @@
+
+# --- claude-computer template ---
+.DS_Store
+.envrc.local
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+backups/
+test-results/
+playwright-report/
+playwright/.cache/
+.astro/

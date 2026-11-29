@@ -1,0 +1,45 @@
+{
+  "name": "__NAME__",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite dev",
+    "build": "vite build && tsc --noEmit",
+    "preview": "vite preview",
+    "lint": "biome check .",
+    "test": "vitest run --passWithNoTests",
+    "e2e": "playwright test",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote"
+  },
+  "dependencies": {
+    "@sentry/cloudflare": "^11",
+    "@tanstack/react-router": "^1",
+    "@tanstack/react-start": "^1",
+    "drizzle-orm": "^0.45",
+    "react": "^19",
+    "react-dom": "^19"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2",
+    "@cloudflare/vite-plugin": "^1",
+    "@cloudflare/workers-types": "^5",
+    "@playwright/test": "__PLAYWRIGHT_VERSION__",
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6",
+    "drizzle-kit": "^0.31",
+    "typescript": "^5",
+    "vite": "^8",
+    "vitest": "^5",
+    "wrangler": "^4"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "workerd"
+    ]
+  }
+}

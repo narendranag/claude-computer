@@ -1,0 +1,32 @@
+{
+  "name": "__NAME__",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
+    "lint": "biome check .",
+    "test": "vitest run --passWithNoTests",
+    "e2e": "playwright test"
+  },
+  "dependencies": {
+    "@astrojs/cloudflare": "^14",
+    "astro": "^7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2",
+    "@cloudflare/workers-types": "^5",
+    "@playwright/test": "__PLAYWRIGHT_VERSION__",
+    "typescript": "^5",
+    "vitest": "^5",
+    "wrangler": "^4"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild",
+      "workerd",
+      "sharp"
+    ]
+  }
+}
