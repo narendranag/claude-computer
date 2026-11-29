@@ -6,6 +6,15 @@ One command, on a Mac you have just opened:
 /bin/bash -c "$(curl -fsSL https://claude-computer.com/install.sh)"
 ```
 
+## What you need
+
+- **A Mac.** The installer is macOS only; a Linux machine exits 3. Apple silicon or Intel, with about 15 GB free and an administrator account, because Homebrew needs one.
+- **A Claude Max subscription.** Claude Code in all-day sessions outruns anything smaller.
+- **A GitHub account.** Setup makes your private instance repo with `gh`, and asks first.
+- **Claude Code in auto mode**, with the template's ask and deny rules on top. You choose the mode yourself; see [`TRUST.md`](TRUST.md).
+
+## In short
+
 It puts the operator on the machine — Xcode's Command Line Tools, Homebrew, the GitHub CLI, Claude Code — then installs the product itself, `claude-computer`, and hands over to `claude-computer setup`, which makes your own instance. It checks what is already there and skips it, so it is safe to run on a machine that is half set up, and safe to run again after one that failed.
 
 ## The product and your instance are two things
@@ -90,7 +99,7 @@ Log in to Claude Code. Check the status line reads **⏵⏵ auto mode on** — S
 
 The script does not start Claude Code for you and passes no permission-mode flag. Choosing the mode is yours.
 
-If `claude-computer setup` is not in your release yet (it exits 2), the installer says so, and the product is installed all the same: open a new terminal window and run `claude-computer setup` when it is.
+Then `console open` starts the [console](CONSOLE.md) and opens its Home page.
 
 ## Flags
 
@@ -105,7 +114,7 @@ If `claude-computer setup` is not in your release yet (it exits 2), the installe
 | `--help`               | The usage text.                                                                                                                                                                                                                                                      |
 | `--version`            | The version, then exit.                                                                                                                                                                                                                                              |
 
-`--name`, `--dir` and `--public-clone` are gone in 1.0: the installer creates no repo and clones nothing, so there is no repo name and no clone folder to choose. Asked for, they stop with exit 2 and say so. Your instance's folder and its private repo are set by `claude-computer setup`.
+The installer creates no repo and clones nothing, so it has no repo name and no clone folder to choose: `--name`, `--dir` and `--public-clone` stop with exit 2 and say so. Your instance's folder and its private repo are set by `claude-computer setup`.
 
 Flags go after a `--`, because of how `bash -c` assigns arguments — the first word after the script becomes `$0`, so the flags need a placeholder in front of them:
 
@@ -139,8 +148,6 @@ Environment:
 | 3    | Not macOS.                                                                                                                            |
 | 5    | The Command Line Tools installer did not finish within 30 minutes.                                                                    |
 | 75   | The product's repository could not be reached, or has no release: try again in a minute. Nothing was changed by the step that failed. |
-
-Exit codes 4 and 6 were the old "something is already at the clone folder" and "that repo is not a private instance" checks. They went with the clone.
 
 ## The equivalent by hand
 
@@ -185,7 +192,7 @@ One difference worth knowing. The Homebrew installer finishes by printing two `e
 
 **`claude-computer install stopped`.** The product's installer failed and printed why just above. Re-running is safe: it repairs the wiring and never moves to another release. A `settings:` line saying the file is not built means you have edits in `~/.claude/settings.json`; `settings-build --check` shows them and `settings-build --adopt` keeps them.
 
-**`claude-computer setup` exited 2.** In a release that has no setup yet, that is what the stub says; the installer prints the next step instead of failing, and the product is installed either way. It can also mean setup needed an answer it could not ask: run `claude-computer setup` yourself in a terminal.
+**`claude-computer setup` exited 2.** Setup needed an answer it could not ask. The product is installed either way: run `claude-computer setup` yourself in a terminal.
 
 **You are not an administrator.** The preflight says so and Homebrew's installer will refuse. Log in as an admin user, or have one run the Homebrew step.
 
