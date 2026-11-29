@@ -19,7 +19,7 @@
 # later. (4 and 6 were the old repo-and-folder checks; the instance is setup's job now.)
 set -euo pipefail
 
-VERSION="0.9.0"
+VERSION="1.0.0"
 TEMPLATE="${CC_INSTALL_TEMPLATE:-narendranag/claude-computer}"
 BREW_INSTALLER_URL="https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
 

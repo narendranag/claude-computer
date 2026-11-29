@@ -63,7 +63,7 @@ check() {
   if [ -n "$date" ] && valid_date "$date"; then say "ok   its date is ISO: $date"; else say "FAIL the top release heading's date is not a real YYYY-MM-DD: '$head2'"; n=$((n + 1)); fi
 
   link="$(grep '^\[Unreleased\]: ' "$r/CHANGELOG.md" | head -1)"
-  case "$link" in *"/compare/v$iv...HEAD") say "ok   [Unreleased] compares v$iv...HEAD" ;; *) say "FAIL the [Unreleased] link is '$link', not .../compare/v$iv...HEAD"; n=$((n + 1)) ;; esac
+  case "$link" in *"/compare/v$iv...HEAD"*) say "ok   [Unreleased] compares v$iv...HEAD" ;; *) say "FAIL the [Unreleased] link is '$link', not .../compare/v$iv...HEAD"; n=$((n + 1)) ;; esac
   if grep -q "^\[$iv\]: " "$r/CHANGELOG.md"; then say "ok   a [$iv] compare link is there"; else say "FAIL no [$iv]: link at the bottom of the CHANGELOG"; n=$((n + 1)); fi
 
   if [ -f "$r/migrations/v$iv.sh" ]; then

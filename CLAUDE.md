@@ -44,7 +44,7 @@ Run from a checkout of this repository, the checkout is the product. Tests point
 
 - `bash lib/ci/shard.sh --all` lists every test CI's shards run; run each one (`bash tests/<name>.sh`, and `packs/*/tests/*.sh`). `tests/first-hour.sh` is the first hour on a Mac, in a throwaway `HOME`, and runs on its own.
 - `lib/ci/shard.sh N TOTAL` lists one shard's tests, the way CI splits them.
-- The pre-push hook (`git config core.hooksPath .githooks`) runs the slice of CI that covers what you push: shellcheck, `bash -n`, `uvx ruff@0.14.0 check` and the tests of each script you changed. `git push --no-verify` bypasses it; CI does not.
+- The pre-push hook (`git config core.hooksPath .githooks`) runs the slice of CI that covers what you push: shellcheck, `bash -n`, `ruff check` at the version CI pins and the tests of each script you changed. `git push --no-verify` bypasses it; CI does not.
 - Markdown is formatted with Prettier 3.6.2; old sections of `CHANGELOG.md` are not reformatted.
 - `CONTRIBUTING.md` has the full list, and how to test a change to `claude-computer setup` safely.
 

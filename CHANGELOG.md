@@ -1,10 +1,34 @@
 # Changelog
 
-All notable changes to this template. Instances pin a tag and pull improvements through an `upstream` remote when they choose.
+All notable changes to the product. `claude-computer update` prints the part of this file between your release and the one you are moving to.
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
+
+## [1.0.0] — 2026-11-30
+
+1.0 is a clean break. Until now this template was a repository you forked and kept in step with `template-pull`. From 1.0 the product and your own data are two separate things. The product (the tools, the Claude Code plugin and the installer) is installed read-only, one folder per release, under `~/.local/share/claude-computer`, and `claude-computer update` and `rollback` move between releases without ever merging a file. Your instance (your machine records, secrets store, settings and projects) is a private folder, `~/claude-computer` by default, that `claude-computer setup` makes for you and no release touches. The core is one Mac and its first hour; everything else (research, Google, a notes vault, cold storage, Telegram, more than one machine, and the Cloudflare and native app scaffolds) is an optional pack you turn on one at a time. There is no fork to keep and no `template-pull` to run.
+
+### Migrating from 0.9
+
+Nobody can update in place from 0.x. 0.9 was a fork of this repository; 1.0 is installed beside it and makes a new instance, so there is nothing to merge, and `template-pull` is gone. A migration script is not needed either (`migrations/` has none for 1.0.0): nothing runs on your old folder. Nothing here deletes or edits your 0.9 clone; the steps below only move it aside.
+
+1. **Move the 0.9 clone aside before you start:** `mv ~/claude-computer ~/claude-computer-0.9`. `claude-computer setup` refuses a folder at `CC_HOME` that is not a 1.0 instance (no `instance.toml` with an `[instance]` table): it says so, exits 1 and touches nothing in it. The installer's `~/.zshrc` block also puts `$CC_HOME/bin` first on your PATH, and you do not want 0.9's tools ahead of the product's. If you would rather leave the clone where it is, point `CC_HOME` at another folder for the installer and for `setup`, and export it in your profile.
+2. **Pick a name for the new repository.** `setup` makes a private GitHub repository `<your login>/claude-computer`. If your 0.9 fork is already called that, `setup` finds it, sees that it is not a 1.0 instance and stops with exit 1 rather than use it. Rename the old repository on GitHub, or pass `--repo OWNER/NAME` (or `--no-remote` to stay local) in step 4. A public repository is refused: an instance holds your secrets store.
+3. **Run the installer:** `/bin/bash -c "$(curl -fsSL https://claude-computer.com/install.sh)"`. It installs the product under `~/.local/share/claude-computer`, adds one marked block to `~/.zshrc` (or leaves it alone if it is a link), builds `~/.claude/settings.json` and adds Claude's plugin, then runs `claude-computer setup`. If you need `--repo` (step 2), add `-- --no-setup` after the command to stop before setup and run it yourself. If `~/.claude/settings.json` has edits of its own, the product's install refuses and says so: `settings-build --check` shows them, `settings-build --adopt` moves them into your overlay, `--force` discards them.
+4. **Let `setup` make the instance** (the installer runs it; run `claude-computer setup` again, with `--repo` if you need it, and again after any step it says needs you). It makes the folder from `templates/instance/`, a private repository, this Mac's `machines/<host>.md` from a read-only look at the Mac, this Mac's age key and an empty encrypted store, links `dotfiles/` (a file already there moves to `<name>.backup-<date>`; `--no-dotfiles` skips this), and offers each folder with a `CLAUDE.md` as a brain. Each step says done, skipped, needs you or failed, and setup is safe to run again.
+5. **Carry over by hand, from `~/claude-computer-0.9` into the new instance.** `setup` never reads the old folder.
+   - **Machines.** 0.9 kept them in `docs/machines/<host>.md`; 1.0 keeps them in `machines/<host>.md`. The new file for this Mac is already made: copy your own notes into it and keep the front matter and the `(checked)` sections that `map-check` reads. For your other machines, install 1.0 on each (steps 3 and 4 there), turn on `claude-computer pack add fleet` and add each with `fleet add`; your 0.9 `docs/FLEET.md` is the list.
+   - **Secrets.** The new store is empty and is encrypted to this Mac's new key. Your 0.9 store is encrypted to your old keys and `setup` does not read or copy it, so put each value in yourself with `secrets set <name>.<field>`; `secrets check` lists the names 1.0 expects. The Cloudflare token is now `cloudflare.api_token` (it was `env.cloudflare_api_token`). Then make the paper backup key, `secrets backup-key`, which `setup` reminds you of.
+   - **Decisions and tasks.** Append your 0.9 `docs/DECISIONS.md` to the instance's `DECISIONS.md`, and your `TASKS.md` to the instance's `TASKS.md`. Both live at the root of the instance now.
+   - **Settings.** If you had an overlay, `claude-global/settings.overlay.json` in 0.9, copy it to `settings.overlay.json` at the root of the new instance and run `settings-build`. Hooks are no longer in the settings: the plugin carries them.
+   - **Your own tools and skills.** Copy any script you added to 0.9's `bin/` into the instance's `bin/`, and skills into `skills/`; the instance's `bin/` is first on the PATH, so yours win. This includes any tool listed under Removed below that you still use.
+   - **Tools that moved to packs.** The core is smaller. `claude-computer pack list` shows what each pack holds (`research`, `google`, `vault`, `storage`, `telegram`, `fleet`, `app-cloudflare`, `app-native`); `claude-computer pack add NAME` turns one on, and `new-app web|ssr|site` and `new-app mobile|desktop` need `app-cloudflare` and `app-native`.
+   - **Scheduled jobs.** A launchd job that 0.9 installed still runs the old folder's scripts. `schedule list` shows what is installed; remove the ones that point at the old folder before you retire it, and let `claude-computer pack add` install a pack's jobs.
+6. **Check:** `claude-computer doctor`, and `map-check`. When you are satisfied, the 0.9 folder can go: nothing in 1.0 reads it.
+
+From here on, `claude-computer update` moves to each new release; it prints this file between your release and the new one and asks before it changes anything.
 
 ### Migrating the dashboard to the fixed design
 
@@ -62,6 +86,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 - **The `fleet` pack: from one Mac to several.** `claude-computer pack add fleet` (Tailscale is optional, from Homebrew: any way to reach the other machines over ssh does) adds `fleet add <host> --role TEXT [--ssh ALIAS]`, which probes the machine, adds its row to `docs/FLEET.md` in your instance (made from the pack's template when missing, with a row for this Mac) and writes `machines/<host>.md` from the probe: front matter, then `(checked)` jobs and ports and a plain Services list, each dated with the probe's own time; a record that exists is never overwritten. `fleet list [--json]` shows each machine, its role, whether the last probe reached it (yes, no or not checked) and how old its record is; `fleet check [<host>]` probes again and diffs the record with `map-check --host <host> --probe -`. `fleet-probe [<host>]` is POSIX sh: it prints `###HOST`, `###OS`, `###HARDWARE`, `###UPTIME`, `###DISK`, `###PORTS`, `###SERVICES` and `###JOBS` blocks ending `###END`, locally or over `ssh <alias> sh -s`, which sends that one script and nothing else, installs nothing and writes nothing on the machine. The ssh user is whatever `~/.ssh/config` says for the alias; an alias with `user@` is refused and no user is ever guessed or tried in a loop. A host that is not in `docs/FLEET.md` is out of scope (`fleet check` exits 5). The plugin `operator-fleet` has the skill `fleet` and the command `/machine-add`. `packs/fleet/tests/fleet.sh` is a CI step.
 - **`map-check --probe FILE`** checks another machine's record against a `fleet-probe` (`-` reads stdin): scheduled jobs (launchd, or systemd on Linux) and listening ports only. Every other section is printed as "not checked" and is never counted as a pass; a section the probe could not take is "could not be checked" and exits 1; a probe run writes no summary. `lib/probe.py` is the reader of the probe format.
 - **The console's This Mac page gains Machines** when the fleet pack is on: a card for the last run and one per machine in `docs/FLEET.md` (role, reachable or not, when probed, drift in its ports and jobs). It reads `summary/fleet.json` (written by `fleet add` and `fleet check`, fresh for a day; `docs/CONTRACTS.md` says how its counts are named) and nothing else, and a missing, stale, broken or newer summary is shown as such, never as an empty list.
+- **`tests/release.sh` checks the release's markers.** `install.sh`'s `VERSION`, `.template-version` and the core plugin's `version` must be one number; the CHANGELOG must start with `## [Unreleased]` above `## [VERSION] — YYYY-MM-DD` (a real ISO date) and carry both compare links; and a `migrations/vVERSION.sh` must be named in its section. It also runs each check on a copy with one fault, to show it is caught. The pre-push hook runs it when the CHANGELOG, `.template-version`, `install.sh` or the plugin manifest changes.
 
 ### Changed
 
@@ -93,11 +118,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 - **The scaffolds' `lint` recipe works:** `web`, `ssr` and `site` install `@biomejs/biome` and `pnpm lint` runs `biome check .`.
 - **The Brewfile is a core and one optional layer.** `Brewfile` is cut to what the first hour needs (setup's own tools, what Claude's shell and hooks call, runtimes, the terminal the dotfiles set up, the two language servers); `Brewfile.extras` is the new optional layer (terminal niceties, ops, developer tools, media, apps) that setup offers separately; a pack's packages stay in its `PACK.toml`. `Brewfile.dev` and `Brewfile.server` are gone, `tailscale-app` leaves the core for the fleet pack, and `mas` and Calibre are dropped. `map-check` knows the layers `base` and `extras`; an instance whose machine file names `dev` or `server` changes that line to `[base]` (or `[base, extras]` after `brew bundle --file Brewfile.extras`). `security-check` reports Tailscale as `SKIP`, not `FAIL`, when it is not installed.
 - **The PostHog claims are corrected.** `/new-app` and the DEV-GUIDELINES analytics row said a PostHog key is wired into every scaffold; none is. Analytics and error reporting are per project; the app-cloudflare scaffolds report errors to any Sentry-compatible tracker when `SENTRY_DSN` is set; the google pack has GA4 through `analytics`.
+- **The root `CLAUDE.md` is for working on the product.** It was the 0.x operator file (a session's steps, `machines/`, `/setup`); an instance now gets `templates/instance/CLAUDE.md`. The root file says what the repository is, the two roots (`CC_PRODUCT` and `CC_HOME`), where things are, how to test and how a release is made.
+- **`CONTRIBUTING.md`'s "Releasing" is the 1.0 flow:** bump, PR, merge, the maintainer tags, the website follows. `.template` now says it marks the product's own repository, which an instance never has.
 
 ### Removed
 
 - **Five tools, two commands and a scaffold leave the product:** `jina` (use `firecrawl` or `tavily`), `library-push`, `feeds-sync`, `project-import` and `new-client`; the `/new-client` and `/upstream` commands; and `templates/client/`, the scaffold only `new-client` used, with `templates/vault/sources/feeds/feeds.txt`, which only `feeds-sync` read. Their tests, fixtures, CI steps, `schedule` jobs (`feeds-sync`, `library-push`), allow rules in `settings/base.json` and the `jina` secret example go with them. `vault-nightly` no longer takes snapshots of repos: it writes a project hub only when `sources/repos/<repo>.md` already exists. If you use any of them, copy it into your instance's `bin/` first; an instance's own tools come first on the PATH.
 - **The Next.js + OpenNext `web` scaffold is gone,** with `open-next.config.ts` and the `create-next-app` step. `web` is now Vite + React + Hono on Workers (see the `app-cloudflare` pack above); an app that needs Next.js is not a scaffold the product ships.
+- **`template-pull` and the fork-and-pull route are gone,** with `tests/template-pull.sh`. A release is installed by `claude-computer`, not merged into a copy; `### Migrating from 0.9` above says how a 0.9 instance moves.
 
 ## [0.9.0] — 2026-11-29
 
@@ -481,7 +509,8 @@ First public release.
 - README with hand-drawn light/dark diagrams generated by `docs/diagrams/render.py`.
 - Permission mode: auto, with explicit ask and deny rules.
 
-[Unreleased]: https://github.com/narendranag/claude-computer/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/narendranag/claude-computer/compare/v1.0.0...HEAD "upstream-lint: ignore"
+[1.0.0]: https://github.com/narendranag/claude-computer/compare/v0.9.0...v1.0.0 "upstream-lint: ignore"
 [0.9.0]: https://github.com/narendranag/claude-computer/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/narendranag/claude-computer/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/narendranag/claude-computer/compare/v0.6.0...v0.7.0
