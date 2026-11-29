@@ -30,6 +30,7 @@ bash -n <each of those>
 ./tests/paths.sh                    # CC_PRODUCT and CC_HOME: found through symlinks, overridable, no script finding a root itself
 ./tests/claude-computer.sh          # bin/claude-computer: install, update, rollback, doctor on a throwaway data folder and a stub claude
 ./tests/setup.sh                    # claude-computer setup: instance, remote, secrets, dotfiles, brains; throwaway HOME, stub gh and claude, real age and sops
+./tests/first-hour.sh               # the first hour on a Mac: install, a new zsh, setup, doctor, update, rollback; throwaway HOME, real Claude Code, age and sops (CI runs it on macOS)
 jq -e . settings/base.json templates/instance/settings.overlay.example.json .claude-plugin/marketplace.json claude/.claude-plugin/plugin.json claude/hooks/hooks.json
 ruff check lib docs/diagrams
 npx prettier --check README.md CONTRIBUTING.md SECURITY.md TASKS.md 'docs/**/*.md'
@@ -58,7 +59,8 @@ CI (`.github/workflows/ci.yml`) does exactly this on every push. The `pre-push` 
 1. `./tests/setup.sh`. It runs the real command against a throwaway product, data folder, `$HOME` and instance, a stub `gh` (repo creation goes to a local bare repo), a stub `claude`, and the real `age` and `sops` on throwaway keys: a fresh run, a second run that changes nothing, a refused `CC_HOME`, an adopted instance, a public remote, a signed-out `gh`, `--no-dotfiles`, and the brains offered in a terminal. Add a case for every step you change. Never point it, or a try of your own, at your real `$HOME`: set `HOME`, `CC_HOME`, `CC_DATA`, `CLAUDE_CONFIG_DIR` and `SOPS_AGE_KEY_FILE` to a temporary folder first.
 2. Read the output of a run as a stranger who has just installed the product. Each step says done, skipped, needs you or failed, and "Needs you" must say what to type.
 3. `./setup-tools.sh --dry-run`, `./macos-defaults.sh --dry-run`, `./bin/new-app --dry-run <type> <name>` for the pieces beside it.
-4. A spare Mac or a fresh user account if you have one. Say in the PR which of these you actually did — "ran the test and read a sample run" is a fine and honest answer.
+4. `./tests/first-hour.sh`, on a Mac: the whole first hour in a throwaway `$HOME`, with the real `claude`, `age` and `sops`, a new `zsh -ic` for every command after the install, an update to a second release and a rollback. It is the `first-hour` job in CI, on a macOS runner; it stops unless `$HOME` is the throwaway one and `gh` is signed out in it. `CC_FIRST_HOUR_STUB_CLAUDE=1` swaps a stub for Claude Code if you have none.
+5. A spare Mac or a fresh user account if you have one. Say in the PR which of these you actually did — "ran the test and read a sample run" is a fine and honest answer.
 
 ## How `/upstream` works
 
