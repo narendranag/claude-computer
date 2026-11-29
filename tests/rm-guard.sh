@@ -18,7 +18,8 @@ HOOK="$PWD/claude/hooks/rm-guard.py"
 [ -x "$HOOK" ] || { echo "rm-guard.py is not executable" >&2; exit 1; }
 
 WORK="$(mktemp -d /tmp/cc-rm-guard-test.XXXXXX)"
-trap 'rm -rf "$WORK"' EXIT
+. tests/home.sh
+trap 'rm -rf "$WORK" "$CC_HOME"' EXIT
 mkdir -p "$WORK/dir"
 ln -s "$HOME" "$WORK/home-link"
 export TMPDIR="${TMPDIR:-/tmp}"

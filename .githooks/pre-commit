@@ -8,7 +8,8 @@
 #    value encrypted, and anything staged under secrets/ other than README.md and
 #    secrets.example.yaml must be a sops file — a store decrypted in place loses its metadata.
 # 3. In the public template (marked by .template, which /setup deletes in an instance): no machine
-#    files, no store, no .sops.yaml, no backup.pub, and the example's values stay empty.
+#    files, no store, no .sops.yaml, no backup.pub outside templates/instance/, and the example's
+#    values stay empty.
 # Self-contained (no lib/), because new apps get a copy of this file.
 set -euo pipefail
 
@@ -60,20 +61,21 @@ $staged
 EOF
 [ "$fail" -eq 0 ] || exit 1
 
-# In the public template, nothing personal: machine files other than the example, the store, the
-# generated .sops.yaml and the backup key's public half all belong in your private instance.
+# In the public template, nothing personal: machine files, the store, the generated .sops.yaml and
+# the backup key's public half all belong in your private instance. Only the skeleton under
+# templates/instance/ ships.
 if [ -f .template ]; then
-  bad="$(printf '%s\n' "$staged" | grep -E '^(docs/machines/|secrets/|\.sops\.yaml$)' |
-    grep -vxE 'docs/machines/_example\.md|secrets/README\.md|secrets/secrets\.example\.yaml' || true)"
+  bad="$(printf '%s\n' "$staged" | grep -E '^(docs/machines/|machines/|secrets/|\.sops\.yaml$)' || true)"
   if [ -n "$bad" ]; then
     echo "pre-commit: these belong in your private instance, not the template:" >&2
     echo "$bad" >&2
     exit 1
   fi
-  if printf '%s\n' "$staged" | grep -qx 'secrets/secrets.example.yaml'; then
-    bad="$(git show ':secrets/secrets.example.yaml' | plaintext_values | paste -sd ' ' -)"
+  ex=templates/instance/secrets/secrets.example.yaml
+  if printf '%s\n' "$staged" | grep -qx "$ex"; then
+    bad="$(git show ":$ex" | plaintext_values | paste -sd ' ' -)"
     if [ -n "$bad" ]; then
-      echo "pre-commit: secrets/secrets.example.yaml must keep every value empty: $bad" >&2
+      echo "pre-commit: $ex must keep every value empty: $bad" >&2
       exit 1
     fi
   fi

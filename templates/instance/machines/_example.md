@@ -13,7 +13,7 @@ updated: 2026-01-01
 
 # example-laptop
 
-Copy this file to `docs/machines/<host>.md` (the output of `scutil --get LocalHostName`) and fill it in. `/setup` does this for you. Sections marked **(checked)** are parsed by `bin/map-check`: keep one item per bullet, backticked.
+Copy this file to `machines/<host>.md` in your instance (the output of `scutil --get LocalHostName`) and fill it in. `/setup` does this for you. Sections marked **(checked)** are parsed by `bin/map-check`: keep one item per bullet, backticked.
 
 ## Identity
 

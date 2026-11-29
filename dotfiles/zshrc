@@ -14,7 +14,7 @@ if [ -x /opt/homebrew/bin/brew ]; then eval "$(/opt/homebrew/bin/brew shellenv)"
 HOMEBREW_PREFIX="${HOMEBREW_PREFIX:-/usr/local}"
 
 # --- PATH: the fleet brain's scripts ---------------------------------------
-export CC_HOME="$HOME/claude-computer"
+export CC_HOME="${CC_HOME:-$HOME/claude-computer}"
 export PATH="$CC_HOME/bin:$HOME/.local/bin:$PATH"
 
 # --- History -----------------------------------------------------------------

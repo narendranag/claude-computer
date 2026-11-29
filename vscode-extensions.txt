@@ -1,6 +1,6 @@
 # VS Code extensions — installed with:
 #   grep -v '^#' vscode-extensions.txt | xargs -n1 code --install-extension
-# Extras on one machine go in docs/machines/<host>.md.
+# Extras on one machine go in machines/<host>.md.
 
 # Essential
 anthropic.claude-code

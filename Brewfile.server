@@ -1,5 +1,5 @@
 # Brewfile.server — headless Macs, on top of Brewfile.
-# Linux boxes don't use Brewfiles; their packages are recorded in docs/machines/<box>.md.
+# Linux boxes don't use Brewfiles; their packages are recorded in machines/<box>.md.
 # Install: brew bundle --file Brewfile.server
 
 cask "orbstack"                         # containers: Bugsink, self-hosted services

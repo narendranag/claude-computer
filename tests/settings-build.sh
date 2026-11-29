@@ -26,7 +26,8 @@ command -v uv > /dev/null || { echo "uv is required (bin/settings-build is a uv 
 command -v jq > /dev/null || { echo "jq is required" >&2; exit 1; }
 
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-settings-build-test.XXXXXX")" && pwd -P)"
-trap 'rm -rf "$WORK"' EXIT
+. tests/home.sh
+trap 'rm -rf "$WORK" "$CC_HOME"' EXIT
 
 PASS=0
 FAIL=0
@@ -172,14 +173,16 @@ if [ -f "$OUT" ] && [ ! -L "$OUT" ]; then ok "a built file in its place"; else b
 if cmp -s "$OUT" "$B"; then bad "the base was overwritten through the link"; else ok "the base untouched"; fi
 
 banner "(9) the shipped base and example overlay"
-"$SCRIPT" --print --base "$ROOT/settings/base.json" --overlay "$ROOT/settings/overlay.example.json" > "$WORK/shipped.json" 2> "$LOG"
+"$SCRIPT" --print --base "$ROOT/settings/base.json" --overlay "$ROOT/templates/instance/settings.overlay.example.json" > "$WORK/shipped.json" 2> "$LOG"
 check_exit 0 $?
 is '.permissions.ask | index("Bash(brew uninstall:*)")' "$WORK/shipped.json" 'null'
-# An instance's own overlay (the template ships none; CI refuses one there) must build on the base.
-if [ -e "$ROOT/settings.overlay.json" ]; then
-  "$SCRIPT" --print --base "$ROOT/settings/base.json" --overlay "$ROOT/settings.overlay.json" > /dev/null 2> "$LOG"
-  check_exit 0 $?
-fi
+# The overlay is the instance's: with no --overlay it is read from $CC_HOME, never from the product.
+printf '{"set":{"theme":"light"}}\n' > "$CC_HOME/settings.overlay.json"
+"$SCRIPT" --print --base "$ROOT/settings/base.json" > "$WORK/home-overlay.json" 2> "$LOG"
+check_exit 0 $?
+is '.theme' "$WORK/home-overlay.json" '"light"'
+rm -f "$CC_HOME/settings.overlay.json"
+if [ -e "$ROOT/settings.overlay.json" ]; then bad "the product root has a settings.overlay.json"; else ok "no overlay in the product root"; fi
 
 banner "(10) the marketplace and the plugin; no hooks in the base"
 MKT="$(jq -r .name "$ROOT/.claude-plugin/marketplace.json")"

@@ -15,10 +15,10 @@ cc_wants_help "$@"
 ARCHIVE="${CC_ARCHIVE:-$HOME/archive}"
 case "${1:-}" in
   "") cc_usage >&2; exit "$EX_USAGE" ;;
-  --reindex) exec "$(dirname "$0")/archive-push" --index-only ;;
+  --reindex) exec "$(cc_product_path bin/archive-push)" --index-only ;;
   --search)
     [ -n "${2:-}" ] || cc_die "$EX_USAGE" "--search needs text"
-    [ -f "$ARCHIVE/INDEX.md" ] || "$(dirname "$0")/archive-push" --index-only
+    [ -f "$ARCHIVE/INDEX.md" ] || "$(cc_product_path bin/archive-push)" --index-only
     grep -i -- "$2" "$ARCHIVE/INDEX.md" | grep '^- `' || exit "$EX_FAIL"
     exit "$EX_OK" ;;
   -*) cc_usage >&2; exit "$EX_USAGE" ;;

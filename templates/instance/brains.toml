@@ -1,0 +1,12 @@
+# brains.toml — the one registry of your brains: every folder that has its own CLAUDE.md and
+# TASKS.md, and so its own session. Tools that look across brains (tasks, dashboards, audits) read
+# this file; a scan of your disk only ever suggests an addition, it never adds one.
+#
+# One table per brain. `path` is where it lives; `name` is what it is called; `kind` is free text.
+#
+#   [[brain]]
+#   name = "website"
+#   path = "~/projects/website"
+#   kind = "project"
+#
+# The instance itself is a brain; it needs no entry.

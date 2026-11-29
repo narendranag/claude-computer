@@ -82,8 +82,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import cc  # noqa: E402
 
-LIB = cc.ROOT / "lib" / "dashboard"
-AGENT = cc.ROOT / "claude" / "agents" / "dashboard-designer.md"
+LIB = cc.product_path("lib", "dashboard")
+AGENT = cc.product_path("claude", "agents", "dashboard-designer.md")
 STYLE_FILE = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "claude-dashboard" / "style.json"
 
 STATUSES = ("pending", "in_progress", "done", "blocked", "cancelled")

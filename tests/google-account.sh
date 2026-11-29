@@ -24,7 +24,8 @@ bad() { printf '    FAIL %s\n' "$1" >&2; FAIL=$((FAIL + 1)); }
 
 printf '\nlib/google_auth.py\n'
 ERR="$(mktemp "${TMPDIR:-/tmp}/cc-google-account.XXXXXX")"
-trap 'rm -f "$ERR"' EXIT
+. tests/home.sh
+trap 'rm -rf "$ERR" "$CC_HOME"' EXIT
 out="$(python3 - <<'EOF' 2>"$ERR"
 import sys
 import types
