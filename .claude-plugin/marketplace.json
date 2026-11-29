@@ -42,6 +42,12 @@
       "source": "./packs/storage/plugin",
       "description": "Claude's side of the storage pack: /archive and /retrieve for the R2 cold archive.",
       "category": "productivity"
+    },
+    {
+      "name": "operator-app-cloudflare",
+      "source": "./packs/app-cloudflare/plugin",
+      "description": "Claude's side of the app-cloudflare pack: building, deploying and running a web app or site on Workers and D1.",
+      "category": "productivity"
     }
   ]
 }

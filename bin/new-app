@@ -2,21 +2,24 @@
 # new-app — scaffold a new project from templates/<type>, init git, create a private GitHub repo.
 #
 # Usage:
-#   new-app <web|mobile|cli|desktop> <name> [--dir PARENT] [--no-remote] [--dry-run]
+#   new-app <cli|mobile|desktop> <name> [--dir PARENT] [--no-remote] [--dry-run]
+#   new-app <web|ssr|site> <name> ...        the app-cloudflare pack's targets (claude-computer pack add app-cloudflare)
 #
 #   --dir PARENT   where to create it (default ~/projects; code for a client: ~/clients/<client>)
 #   --no-remote    skip `gh repo create --private`
 #   --dry-run      print the steps, change nothing
 #
-# Steps: run the stack's own scaffolder (create-next-app / create-expo-app / uv init /
-# create-tauri-app) → overlay templates/<type> (README.md, CLAUDE.md, TASKS.md, justfile, …) →
+# Steps: run the stack's own scaffolder (create-expo-app / uv init / create-tauri-app; web, ssr and
+# site have none: their files are the template, written with no network) → overlay templates/<type>
+# (packs/app-cloudflare/templates/<type> for those three: README.md, CLAUDE.md, TASKS.md, justfile, …) →
 # substitute __NAME__ → docs/ → fast CI (.github/workflows/ci.yml and its own copy of
 # lib/ci/ci-changes.sh; ci-green.sh too where `just deploy` exists) → the secret-scan pre-commit
 # hook (.githooks/, core.hooksPath) → first commit → gh repo create --private --push. The result
 # meets the brain standard (docs/DEV-GUIDELINES.md, "Every brain has"): `brains-audit` finds nothing.
 # /new-app wraps this and writes the real CLAUDE.md.
 #
-# Exit codes: 0 ok · 1 a step failed · 2 usage / target exists · 3 missing tool
+# Exit codes: 0 ok · 1 a step failed · 2 usage / target exists · 3 missing tool · 5 the pack for web, ssr or
+# site is off
 set -euo pipefail
 . "$(dirname "$0")/../lib/common.sh"
 cc_wants_help "$@"
@@ -31,11 +34,19 @@ while [ $# -gt 0 ]; do
     *) if [ -z "$type" ]; then type="$1"; elif [ -z "$name" ]; then name="$1"; else cc_usage >&2; exit "$EX_USAGE"; fi; shift ;;
   esac
 done
-case "$type" in web|mobile|cli|desktop) ;; *) cc_usage >&2; exit "$EX_USAGE" ;; esac
+case "$type" in web|ssr|site|mobile|cli|desktop) ;; *) cc_usage >&2; exit "$EX_USAGE" ;; esac
 [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || cc_die "$EX_USAGE" "name must be lowercase letters, digits, dashes"
 
+# web, ssr and site belong to the app-cloudflare pack: its templates, its CI jobs.
+tpl_root="templates"; ci_jobs="templates/_shared/ci"; is_app=0
+case "$type" in
+  web | ssr | site)
+    cc_pack_on app-cloudflare || cc_die "$EX_CONFIG" "turn on the app-cloudflare pack: claude-computer pack add app-cloudflare"
+    tpl_root="packs/app-cloudflare/templates"; ci_jobs="packs/app-cloudflare/templates/ci"; is_app=1 ;;
+esac
+
 dir="$parent/$name"
-tpl="$(cc_product_path "templates/$type")"
+tpl="$(cc_product_path "$tpl_root/$type")"
 [ -e "$dir" ] && cc_die "$EX_USAGE" "$dir already exists"
 [ -d "$tpl" ] || cc_die "$EX_CONFIG" "no template at $tpl"
 
@@ -45,22 +56,13 @@ do_() { if [ "$dry" -eq 1 ]; then printf '  %s\n' "$*" >&2; else "$@"; fi; }
 step "scaffold $type app at $dir"
 [ "$dry" -eq 1 ] || mkdir -p "$parent"
 case "$type" in
-  web)     cc_need pnpm; do_ pnpm create next-app@latest "$dir" --ts --tailwind --eslint --app --src-dir --use-pnpm --import-alias "@/*" --yes
-           # End-to-end tests: Playwright pinned to the fleet's version, so its Chromium is the one already in the
-           # machine's cache (config and smoke test come from the overlay). Workers: OpenNext's adapter and wrangler
-           # (wrangler.jsonc and open-next.config.ts come from the overlay); plain `wrangler deploy` can't run Next.js.
+  web | ssr | site)
+           # No scaffolder and no network: the template is the project. Dependencies install when you run
+           # `just setup` (pnpm install); Playwright is pinned to setup-tools.sh's version, so its Chromium
+           # is the one already in the machine's cache.
            pw="$(sed -n 's/^PLAYWRIGHT_VERSION="\([^"]*\)".*/\1/p' "$(cc_product_path setup-tools.sh)")"
            [ -n "$pw" ] || cc_die "$EX_CONFIG" "no PLAYWRIGHT_VERSION in setup-tools.sh"
-           web_deps() {
-             pnpm add -D -E "@playwright/test@$pw" && pnpm add -D vitest @opennextjs/cloudflare wrangler \
-               && pnpm pkg set scripts.preview="opennextjs-cloudflare build && opennextjs-cloudflare preview" \
-                    scripts.deploy="opennextjs-cloudflare build && opennextjs-cloudflare deploy" \
-                    scripts.cf-typegen="wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts" \
-               && pnpm exec playwright install chromium
-           }
-           if [ "$dry" -eq 1 ]; then do_ pnpm add -D -E "@playwright/test@$pw"; do_ pnpm add -D vitest @opennextjs/cloudflare wrangler
-             do_ pnpm pkg set scripts.preview=… scripts.deploy=… scripts.cf-typegen=…; do_ pnpm exec playwright install chromium
-           else (cd "$dir" && web_deps); fi ;;
+           do_ mkdir -p "$dir" ;;
   mobile)  cc_need pnpm; do_ pnpm create expo-app@latest "$dir" --template default
            # The justfile and CI run vitest; the Expo template does not bring it.
            if [ "$dry" -eq 1 ]; then do_ pnpm add -D vitest; else (cd "$dir" && pnpm add -D vitest); fi ;;
@@ -78,7 +80,7 @@ case "$type" in
            fi ;;
 esac
 
-step "overlay templates/$type (existing files kept; .gitignore merged)"
+step "overlay $tpl_root/$type (existing files kept; .gitignore merged)"
 if [ "$dry" -eq 0 ]; then
   # `... | while` would run the loop in a subshell and throw away fail — read from a
   # process substitution instead, so a bad copy actually stops the scaffold.
@@ -92,7 +94,7 @@ if [ "$dry" -eq 0 ]; then
       cp "$src" "$dst" || fail=1
     fi
   done < <(cd "$tpl" && find . -type f ! -name '.DS_Store')
-  [ "$fail" -eq 0 ] || cc_die "$EX_FAIL" "could not overlay templates/$type onto $dir"
+  [ "$fail" -eq 0 ] || cc_die "$EX_FAIL" "could not overlay $tpl_root/$type onto $dir"
 
   # The CLI's package folder is named after the project (dashes become underscores), so its code comes
   # from templates/cli/src/__PKG__ and moves over the stub `uv init` wrote.
@@ -106,9 +108,9 @@ if [ "$dry" -eq 0 ]; then
   # __NAME__, not {{name}}: `{{…}}` is just's own interpolation syntax, so a justfile
   # carrying the scaffold placeholder is unparseable until it is substituted.
   while read -r f; do
-    sed -i '' -e "s/__NAME__/$name/g" -e "s/__PKG__/$pkg/g" "$f" 2>/dev/null \
-      || sed -i -e "s/__NAME__/$name/g" -e "s/__PKG__/$pkg/g" "$f" || fail=1
-  done < <(grep -rlI -e '__NAME__' -e '__PKG__' "$dir" --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=.git 2>/dev/null)
+    sed -i '' -e "s/__NAME__/$name/g" -e "s/__PKG__/$pkg/g" -e "s/__PLAYWRIGHT_VERSION__/${pw:-}/g" "$f" 2>/dev/null \
+      || sed -i -e "s/__NAME__/$name/g" -e "s/__PKG__/$pkg/g" -e "s/__PLAYWRIGHT_VERSION__/${pw:-}/g" "$f" || fail=1
+  done < <(grep -rlI -e '__NAME__' -e '__PKG__' -e '__PLAYWRIGHT_VERSION__' "$dir" --exclude-dir=node_modules --exclude-dir=.venv --exclude-dir=.git 2>/dev/null)
   [ "$fail" -eq 0 ] || cc_die "$EX_FAIL" "could not substitute the project name in $dir"
 fi
 
@@ -125,27 +127,27 @@ if [ "$dry" -eq 0 ]; then
 fi
 
 # Fast CI: the workflow is the shared head (changes + docs jobs) and the stack's jobs from
-# templates/_shared/ci, with this stack's CI_SKIP (notes) and CI_KEEP (code even when it matches
-# CI_SKIP). The scripts are copied from lib/ci/, so the project stands alone; the deploy gate
-# (ci-green.sh) goes only where there is a `just deploy`.
+# templates/_shared/ci (the pack's templates/ci for web, ssr and site), with this stack's CI_SKIP (notes)
+# and CI_KEEP (code even when it matches CI_SKIP). The scripts are copied from lib/ci/, so the project
+# stands alone; the deploy gate (ci-green.sh) goes only where there is a `just deploy`.
 step "fast CI (.github/workflows/ci.yml, .github/ci/ci-changes.sh)"
 if [ "$dry" -eq 0 ]; then
   case "$type" in
     cli)     ci_skip='*.md docs/*'; ci_keep='src/* tests/*' ;;
-    web)     ci_skip='*.md docs/*'; ci_keep='src/* public/* content/* e2e/* tests/*' ;;
+    web | ssr | site) ci_skip='*.md docs/*'; ci_keep='src/* public/* content/* e2e/* test/* tests/* drizzle/*' ;;
     mobile)  ci_skip='*.md docs/*'; ci_keep='app/* src/* components/* assets/* hooks/* constants/* tests/*' ;;
     desktop) ci_skip='*.md docs/*'; ci_keep='src/* src-tauri/* public/* tests/*' ;;
   esac
-  ci_src="$(cc_product_path templates/_shared/ci)"
-  [ -f "$ci_src/head.yml" ] && [ -f "$ci_src/jobs-$type.yml" ] || cc_die "$EX_CONFIG" "no CI parts for $type in $ci_src"
+  ci_src="$(cc_product_path templates/_shared/ci)"; ci_dir="$(cc_product_path "$ci_jobs")"
+  [ -f "$ci_src/head.yml" ] && [ -f "$ci_dir/jobs-$type.yml" ] || cc_die "$EX_CONFIG" "no CI parts for $type in $ci_dir"
   head="$(cat "$ci_src/head.yml")"
   head="${head//__CI_SKIP__/$ci_skip}"
   head="${head//__CI_KEEP__/$ci_keep}"
   mkdir -p "$dir/.github/workflows" "$dir/.github/ci"
-  { printf '%s\n\n' "$head"; cat "$ci_src/jobs-$type.yml"; } > "$dir/.github/workflows/ci.yml" \
+  { printf '%s\n\n' "$head"; cat "$ci_dir/jobs-$type.yml"; } > "$dir/.github/workflows/ci.yml" \
     || cc_die "$EX_FAIL" "could not write $dir/.github/workflows/ci.yml"
   cp "$(cc_product_path lib/ci/ci-changes.sh)" "$dir/.github/ci/ci-changes.sh" || cc_die "$EX_FAIL" "could not copy ci-changes.sh"
-  if [ "$type" = web ]; then
+  if [ "$is_app" -eq 1 ]; then
     cp "$(cc_product_path lib/ci/ci-green.sh)" "$dir/.github/ci/ci-green.sh" || cc_die "$EX_FAIL" "could not copy ci-green.sh"
   fi
   chmod +x "$dir"/.github/ci/*.sh
@@ -185,4 +187,5 @@ if [ "$remote" -eq 1 ]; then
 fi
 
 step "done: $dir"
+[ "$is_app" -eq 0 ] || cc_info "  next: cd $dir && just setup   (installs the packages; the first deploy is in CLAUDE.md)"
 [ "$dry" -eq 1 ] || printf '%s\n' "$dir"

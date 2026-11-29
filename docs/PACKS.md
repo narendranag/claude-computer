@@ -112,12 +112,13 @@ Each pack's `tests/*.sh` run offline in the product's CI, in the same job as the
 
 ## The packs
 
-| Pack       | What it adds                                                                                                                                                                                            |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `research` | `tavily`, `exa`, `firecrawl` and `browse`, and a skill that picks one.                                                                                                                                  |
-| `google`   | `gcal`, `gmail`, `gdrive`, `gtasks` and `analytics` (GA4, Tag Manager), and a skill for them.                                                                                                           |
-| `vault`    | `vault-setup`, `vault-nightly`, `vault-lint`, `capture`, `transcripts-sync`, `tasks-sync` and `commitments`; `/inbox`, `/transcripts`, `/today` and `/graduate`; the skill for audio; the vault's jobs. |
-| `storage`  | `archive-push`, `archive-pull`, `camera-ingest` and `resources-sync`; `/archive` and `/retrieve`; the scaffolds for the archive, the camera library and the resources; one hourly job.                  |
-| `telegram` | `tg-send`, and the channel that makes `notify --urgent` reach your phone.                                                                                                                               |
+| Pack             | What it adds                                                                                                                                                                                                        |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `research`       | `tavily`, `exa`, `firecrawl` and `browse`, and a skill that picks one.                                                                                                                                              |
+| `google`         | `gcal`, `gmail`, `gdrive`, `gtasks` and `analytics` (GA4, Tag Manager), and a skill for them.                                                                                                                       |
+| `vault`          | `vault-setup`, `vault-nightly`, `vault-lint`, `capture`, `transcripts-sync`, `tasks-sync` and `commitments`; `/inbox`, `/transcripts`, `/today` and `/graduate`; the skill for audio; the vault's jobs.             |
+| `storage`        | `archive-push`, `archive-pull`, `camera-ingest` and `resources-sync`; `/archive` and `/retrieve`; the scaffolds for the archive, the camera library and the resources; one hourly job.                              |
+| `telegram`       | `tg-send`, and the channel that makes `notify --urgent` reach your phone.                                                                                                                                           |
+| `app-cloudflare` | `new-app web`, `ssr` and `site` (Workers and D1, deploy only on green CI, a health route that names what is missing, errors to any Sentry-compatible DSN), `https-check`, and the skills `cloudflare-app` and `d1`. |
 
 More packs move out of the core one at a time; `claude-computer pack list` shows what your release has. A pack's code, scaffolds and tests all live in its folder: `templates/` for what its tools copy out (the vault's skeleton, the analytics defaults), `plugin/hooks/hooks.json` for a hook its plugin brings (the vault's).

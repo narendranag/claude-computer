@@ -53,6 +53,14 @@ cc_host() {
 
 cc_is_macos() { [ "$(uname -s)" = "Darwin" ]; }
 
+# cc_pack_on <name> — success when the instance's packs.toml lists the pack in `enabled`. Reads the
+# file as text (comments dropped, the list may span lines), the same way lib/cc_packs.py edits it.
+cc_pack_on() {
+  local f; f="$(cc_home_path packs.toml)"
+  [ -f "$f" ] || return 1
+  sed 's/#.*//' "$f" | tr '\n' ' ' | grep -Eq "enabled[[:space:]]*=[[:space:]]*\[[^]]*\"$1\""
+}
+
 cc_err()  { printf '%s: %s\n' "$(basename "$0")" "$*" >&2; }
 cc_die()  { local code="$1"; shift; cc_err "$*"; exit "$code"; }
 cc_info() { printf '%s\n' "$*" >&2; }
@@ -290,6 +298,8 @@ cc_env_path() {
     R2_SECRET_ACCESS_KEY) echo r2.secret_access_key ;;
     R2_ENDPOINT) echo r2.endpoint ;;
     R2_BUCKET) echo r2.bucket ;;
+    CLOUDFLARE_API_TOKEN) echo cloudflare.api_token ;;
+    CLOUDFLARE_ACCOUNT_ID) echo cloudflare.account_id ;;
     *) printf 'env.%s\n' "$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')" ;;
   esac
 }

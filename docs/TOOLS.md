@@ -9,7 +9,6 @@ Every tool in the product's `bin/`, with the first line of its `--help`, then th
 - `console` — local pages over the six files (docs/CONTRACTS.md), and the buttons to act on them, on this Mac only.
 - `dashboard` — a live progress page for a long task, in the project's .dashboard/ folder.
 - `docs-build` — validate a project's docs/ and build what is generated from it.
-- `https-check` — does a public site send http:// to https://? Every public domain must.
 - `map-check` — diff what is installed on this machine against machines/\<host>.md in your instance.
 - `new-app` — scaffold a new project from templates/\<type>, init git, create a private GitHub repo.
 - `new-tool` — make a one-file Python tool with its test: bin/NAME, tests/NAME.sh, and in the product a CI step.
@@ -23,6 +22,12 @@ Every tool in the product's `bin/`, with the first line of its `--help`, then th
 - `tasks` — read every brain's TASKS.md in one list, check one for mistakes, and change a task.
 - `template-pull` — bring a release of the template into this instance.
 - `wt` — create a git worktree for a branch and open a Claude Code session in it.
+
+## Pack: app-cloudflare
+
+Web apps and sites on Cloudflare Workers and D1: new-app web, ssr and site, deploys only on green CI, https-check. Turn it on with `claude-computer pack add app-cloudflare`.
+
+- `https-check` — does a public site send http:// to https://? Every public domain must.
 
 ## Pack: google
 
