@@ -284,6 +284,16 @@ jobs:
       - name: setup-tools.sh dry-run and failure matrix
         run: ./tests/setup-tools-dry-run.sh
 
+      # bin/new-tool: a tool and its test in a throwaway instance and in a stand-in for the product's checkout,
+      # the CI step inserted once, every refusal; the generated tests run for real. Needs uv.
+      - name: new-tool matrix
+        run: ./tests/new-tool.sh
+
+      # claude-computer tools: docs/TOOLS.md is current, every tool has a purpose line, and every tool in
+      # bin/ answers --help in a throwaway HOME with no secrets, and no network for one without packages.
+      - name: tools list
+        run: ./tests/tools-list.sh
+
       - name: --help works
         run: |
           set -euo pipefail
