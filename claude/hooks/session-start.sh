@@ -41,6 +41,12 @@ if [ -d "$HOME/vault" ]; then
   to 30 "$CC_PRODUCT/bin/tasks-sync" 2>&1 | head -1
 fi
 
+# Questions the owner ended since this brain's session last looked: one line, or nothing. Quiet when
+# there are none, when this folder is not a registered brain, or when questions or uv is missing.
+if [ -x "$CC_PRODUCT/bin/questions" ] && command -v uv >/dev/null; then
+  to 20 "$CC_PRODUCT/bin/questions" inbox . --hook 2>/dev/null | head -1
+fi
+
 # This brain's docs as one reading page (docs-build --view), rebuilt in the background so it never delays the session.
 if [ -x "$CC_PRODUCT/bin/docs-build" ] && command -v pandoc >/dev/null && command -v uv >/dev/null; then
   ( to 120 "$CC_PRODUCT/bin/docs-build" --view "$CC_HOME" --title claude-computer --exclude 'templates/**' \
