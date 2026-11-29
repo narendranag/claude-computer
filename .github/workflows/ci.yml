@@ -157,6 +157,11 @@ jobs:
       - name: contracts
         run: ./tests/contracts.sh
 
+      # bin/questions: the owner's answer, accept, park, drop and reopen, the inbox, and the
+      # SessionStart hook's line, in a throwaway HOME, CC_HOME and CC_STATE with two fake brains.
+      - name: questions
+        run: ./tests/questions.sh
+
       # install.sh's phase 5 for real, in a throwaway HOME: the product from a checkout and from a
       # file:// URL, the ~/.zshrc block, the handover to setup. Its test seam skips phases 1-4;
       # it needs uv (claude-computer is a uv script), so it runs after setup-uv.
