@@ -159,7 +159,6 @@ is "$(git -C "$CC_HOME" config --get core.hooksPath)" ".githooks" "the instance'
 mkdir -p "$WORK/nopath"
 env PATH="$WORK/nopath" /bin/bash "$CC_HOME/.githooks/pre-commit" > "$WORK/hook.out" 2>&1; is "$?" 0 "no gitleaks: the hook lets the commit through"
 grep -q "not scanned" "$WORK/hook.out" && ok "and says the commit was not scanned" || bad "the hook said nothing: $(cat "$WORK/hook.out")"
-HOOK_SUM="$(shasum "$CC_HOME/.githooks/pre-commit")"
 is "$(git -C "$CC_HOME" remote get-url origin)" "$GH/remotes/tester/claude-computer.git" "origin is the new repo"
 is "$(git -C "$CC_HOME" rev-parse HEAD)" "$(git -C "$GH/remotes/tester/claude-computer.git" rev-parse main)" "everything is pushed"
 grep -q 'repo create tester/claude-computer --private' "$GH/log" && ok "gh repo create <login>/claude-computer --private" || bad "no private create"
