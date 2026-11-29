@@ -3,35 +3,50 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""console — local pages over the six files (docs/CONTRACTS.md), read-only, on this Mac only.
+"""console — local pages over the six files (docs/CONTRACTS.md), and the buttons to act on them, on this Mac only.
 
 One small server, standard library only, that reads brains.toml, each brain's TASKS.md and dashboard,
 the summaries and the notify log, and draws them in the one fixed design (claude/DESIGN.md). It owns no
 data: if it is down, nothing is lost, and every file is still there. Pages: Home (/), Dashboards
-(/dashboards, /dashboards/<brain>), Tasks (/tasks, /tasks/<brain>), This Mac (/mac) and /state.json.
-Every block shows its reader's status (missing, stale, broken, newer) in place of data when it is not ok.
+(/dashboards, /dashboards/<brain>), Tasks (/tasks, /tasks/<brain>), Sessions (/sessions), This Mac (/mac)
+and /state.json. Every block shows its reader's status (missing, stale, broken, newer) in place of data when
+it is not ok. A button is one POST to /act that runs one whitelisted command (questions, tasks, session-open,
+open) and shows an Undo for 10 s; the same command is one you could type (docs/CONSOLE.md lists them).
 
 Usage:
-  console serve [--port N]
+  console serve [--port N] [--watch]
   console open [PAGE]
   console state [--json]
   console stop
+  console install [--dry-run]
+  console uninstall
 
-  serve   run the server in the foreground on 127.0.0.1. The port is --port, else $CC_CONSOLE_PORT, else 8790
+  serve   run the server in the foreground on 127.0.0.1. The port is --port, else $CC_CONSOLE_PORT, else 8790.
+          --watch also checks the sessions every 30 s and sends `notify --urgent` once when one has been
+          blocked for 5 minutes
   open    start a detached server if nothing answers on the port, wait until it does, then open PAGE in the
-          browser: home (default), dashboards, tasks, mac, dashboards/<brain> or tasks/<brain>. The first
+          browser: home (default), dashboards, tasks, sessions, mac, dashboards/<brain> or tasks/<brain>. The first
           time it also prints one line on how to make Home the browser's start page, by hand
   state   print what the pages are built from, with no server; --json prints all of it
   stop    stop the server that serve or open started (its pid is in $CC_STATE/console.pid)
+  install   a login job (a launchd agent in ~/Library/LaunchAgents) that runs `console serve --watch`; --dry-run
+          prints the plist and changes nothing
+  uninstall   remove that login job
 
 Safety: loopback only; a Host other than 127.0.0.1:<port> or localhost:<port> gets 421 (DNS rebinding);
-every method but GET and HEAD gets 405; no CORS headers; a strict Content-Security-Policy; a brain is found
-only by its name in the registry, never by a path from a URL. docs/CONSOLE.md has the rest.
+a POST to /act needs the console's own Origin, the token made at each start (in $CC_STATE/console.token, mode
+0600, and in each page), a JSON content type and a body of 64 KB or less; every other POST gets 405; no CORS
+headers; a strict Content-Security-Policy; a brain is found only by its name in the registry, never by a path
+from a URL. docs/CONSOLE.md has the rest.
 
-Environment: CC_CONSOLE_PORT (the port) · CC_CONSOLE_OPENER (the command `open` runs with the URL, for
-tests) · CC_CONSOLE_NOW (an ISO time that replaces the clock, for tests).
+Environment: CC_CONSOLE_PORT (the port) · CC_CONSOLE_OPENER (the command `open` runs with the URL, and the
+open-folder button with the folder; for tests) · CC_CONSOLE_EDITOR (the editor command, default `code`) ·
+CC_CONSOLE_NOW (an ISO time that replaces the clock) · CC_CONSOLE_WATCH_EVERY (seconds between watch checks) ·
+CC_CONSOLE_LAUNCHCTL (launchctl, for tests) · CC_SESSIONS_HERDR, CC_SESSIONS_TMUX, CC_SESSIONS_CCUSAGE and
+CC_SESSIONS_CLAUDE (paths to stand-ins for those tools, for tests).
 
-Exit codes: 0 ok · 1 failed (the port is busy, the server did not start) · 2 usage · 3 no browser opener
+Exit codes: 0 ok · 1 failed (the port is busy, the server did not start) · 2 usage · 3 no browser opener, or
+no launchctl for install
 """
 
 from __future__ import annotations
@@ -42,18 +57,22 @@ import datetime as dt
 import hashlib
 import html
 import functools
+import hmac
 import http.client
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import tomllib
 import traceback
+from xml.sax.saxutils import escape as xml_escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
@@ -61,6 +80,7 @@ from urllib.parse import quote, unquote, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import cc  # noqa: E402
 import contracts  # noqa: E402
+import sessions  # noqa: E402
 
 DEFAULT_PORT = 8790
 LIVE_FOR = 36 * 3600  # a dashboard updated within this many seconds is live
@@ -68,8 +88,14 @@ MAX_ITEMS = 200  # tasks listed per section; the rest are counted
 MAX_PAGE = 8 * 1024 * 1024  # the largest dashboard page served
 NOTES = 10  # notify lines on Home
 SERVER = "cc-console"
-PAGES = ("home", "dashboards", "tasks", "mac")
-NAV = (("Home", "/", "home"), ("Dashboards", "/dashboards", "dashboards"), ("Tasks", "/tasks", "tasks"), ("This Mac", "/mac", "mac"))
+MAX_BODY = 64 * 1024  # the largest POST body /act reads
+UNDO_FOR = 10  # seconds the Undo toast stays
+BLOCKED_AFTER = 300  # seconds a session is blocked before --watch sends a notification
+LABEL = "org.claude-computer.console"  # the login job's launchd label
+TOKEN = ""  # made at each start by cmd_serve; every page carries it and /act requires it
+PAGES = ("home", "dashboards", "tasks", "sessions", "mac")
+NAV = (("Home", "/", "home"), ("Dashboards", "/dashboards", "dashboards"), ("Tasks", "/tasks", "tasks"),
+       ("Sessions", "/sessions", "sessions"), ("This Mac", "/mac", "mac"))
 WORD = {"ok": "ok", "missing": "missing", "stale": "stale", "broken": "broken", "newer": "newer version"}
 
 
@@ -166,7 +192,7 @@ def tasks_view(folder: Path) -> dict:
         if len(sections[it["section"]]) >= MAX_ITEMS:
             hidden[it["section"]] += 1
             continue
-        sections[it["section"]].append({"text": it["text"], "done": it["done"], "due": it["due"],
+        sections[it["section"]].append({"line": it["line"] + 1, "text": it["text"], "done": it["done"], "due": it["due"],
                                         "done_on": it["done_on"], "tags": it["tags"]})
     v.update({"sha256": parsed["sha256"], "problems": len(parsed["problems"]), "counts": contracts.tasks_counts(parsed),
               "sections": sections, "hidden": hidden, "now": [i for i in sections["Now"] if not i["done"]]})
@@ -290,6 +316,26 @@ def link(url: str, text: str) -> str:
     return f'<a class="dash-link" href="{e(url)}">{e(text)}</a>'
 
 
+def btn(label: str, do: str, args: dict, cls: str = "", take: str | None = None, prompt: str | None = None,
+        initial: str = "") -> str:
+    """A button the page script turns into one POST to /act. It does nothing without the script."""
+    a = f'type="button" class="btn{" " + cls if cls else ""}" data-do="{e(do)}" data-args="{e(json.dumps(args, ensure_ascii=False, separators=(",", ":")))}"'
+    if take:
+        a += f' data-take="{e(take)}"'
+    if prompt:
+        a += f' data-prompt="{e(prompt)}" data-initial="{e(initial)}"'
+    return f"<button {a}>{e(label)}</button>"
+
+
+def acts(inner: str) -> str:
+    """A row of controls, hidden until the page script runs (data-needs-js)."""
+    return f'<div class="acts" data-needs-js hidden>{inner}</div>'
+
+
+def brief_for(brain: str, what: str) -> str:
+    return f"In the {brain} brain: {what[:1500]}"
+
+
 # the stylesheet is the dashboard's, then the console's own components: inline, and allowed by its hash
 @functools.lru_cache(maxsize=1)
 def load_style() -> str:
@@ -299,6 +345,94 @@ def load_style() -> str:
 
 def csp_hash(text: str) -> str:
     return "'sha256-" + base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode() + "'"
+
+
+# the page script: one inline script, allowed by its hash. It only adds what the buttons need; without it
+# every page still reads, and the controls (hidden) are not shown.
+SCRIPT = r"""
+(function () {
+  "use strict";
+  var meta = document.querySelector('meta[name="console-token"]');
+  var token = meta ? meta.getAttribute("content") : "";
+  var KEY = "cc-console-toast", TTL = 10000, box = null, timer = null;
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text) n.textContent = text;
+    return n;
+  }
+  function button(label, fn) {
+    var b = el("button", "btn small", label);
+    b.type = "button";
+    b.addEventListener("click", fn);
+    return b;
+  }
+  function toast(msg, undo, bad, stale, ms) {
+    if (!box) {
+      box = el("div", "toast");
+      box.setAttribute("role", "status");
+      document.body.appendChild(box);
+    }
+    clearTimeout(timer);
+    box.textContent = "";
+    box.setAttribute("data-bad", bad ? "true" : "false");
+    box.hidden = false;
+    box.appendChild(el("span", "toast-text", msg));
+    if (undo) box.appendChild(button("Undo", function () { send(undo); }));
+    if (stale) box.appendChild(button("Reload", function () { location.reload(); }));
+    box.appendChild(button("Dismiss", function () { box.hidden = true; }));
+    timer = setTimeout(function () { box.hidden = true; }, ms || TTL);
+  }
+  function stay(name) { return name.indexOf("open.") === 0 || name === "session.open"; }
+  function send(a) {
+    return fetch("/act", {
+      method: "POST", credentials: "same-origin",
+      headers: {"Content-Type": "application/json", "X-Console-Token": token},
+      body: JSON.stringify(a)
+    }).then(function (r) {
+      return r.json().catch(function () { return {ok: false, message: "The console's answer was not readable."}; });
+    }).then(function (j) {
+      if (!j.ok) { toast(j.message || "That did not work.", null, true, j.stale); return; }
+      if (stay(a["do"])) { toast(j.message, j.undo, false); return; }
+      try { sessionStorage.setItem(KEY, JSON.stringify({m: j.message, u: j.undo, t: Date.now()})); } catch (e) { /* no storage: no toast after the reload */ }
+      location.reload();
+    }, function () { toast("The console did not answer.", null, true); });
+  }
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest ? ev.target.closest("button[data-do]") : null;
+    if (!b) return;
+    var args = {};
+    try { args = JSON.parse(b.getAttribute("data-args") || "{}"); } catch (e) { return; }
+    var take = b.getAttribute("data-take");
+    if (take) {
+      var holder = b.closest(".acts"), field = holder ? holder.querySelector('[data-field="' + take + '"]') : null;
+      var v = field ? field.value.trim() : "";
+      if (!v) { toast("Type something first.", null, true); return; }
+      args[take] = v;
+    }
+    var ask = b.getAttribute("data-prompt");
+    if (ask) {
+      var t = window.prompt(ask, b.getAttribute("data-initial") || "");
+      if (t === null || !t.trim()) return;
+      args.text = t.trim();
+    }
+    b.disabled = true;
+    send({"do": b.getAttribute("data-do"), "args": args}).then(function () { b.disabled = false; });
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key !== "Enter" || ev.shiftKey || !ev.target.matches || !ev.target.matches("input[data-field]")) return;
+    var go = ev.target.closest(".acts").querySelector("button[data-take]");
+    if (go) { ev.preventDefault(); go.click(); }
+  });
+  var hidden = document.querySelectorAll("[data-needs-js]");
+  for (var i = 0; i < hidden.length; i++) hidden[i].hidden = false;
+  try {
+    var saved = JSON.parse(sessionStorage.getItem(KEY) || "null");
+    sessionStorage.removeItem(KEY);
+    if (saved && Date.now() - saved.t < TTL) toast(saved.m, saved.u, false, false, TTL - (Date.now() - saved.t));
+  } catch (e) { /* no storage */ }
+})();
+"""
 
 
 def policy(styles: list[str], scripts: list[str], img: str = "'none'") -> str:
@@ -316,15 +450,16 @@ def layout(heading: str, current: str, sub: str, body: str) -> str:
     return (
         '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
+        f'<meta name="console-token" content="{e(TOKEN)}">\n'
         f"<title>{e(heading)} — console</title>\n<style>{style}</style>\n</head>\n<body>\n<div class=\"page\">\n"
         f'<nav class="nav" aria-label="Console"><span class="nav-brand">claude-computer</span>{nav}</nav>\n'
         f'<header class="top"><div class="heading"><h1 class="title">{e(heading)}</h1><p class="goal">{sub}</p></div></header>\n'
-        f"<main>\n{body}\n</main>\n</div>\n</body>\n</html>\n"
+        f"<main>\n{body}\n</main>\n</div>\n<script>{SCRIPT}</script>\n</body>\n</html>\n"
     )
 
 
 def page_csp() -> str:
-    return policy([load_style()], [])
+    return policy([load_style()], [SCRIPT])
 
 
 # ---- Home
@@ -347,9 +482,18 @@ def waiting_card(c: dict, t: dt.datetime) -> str:
         label = {"hold": "needs your answer"}.get(q["default_state"], "not applied")
         default = (f'<span class="label">Proposed default:</span> {e(q["default"])}' if q["default"]
                    else '<span class="label">No default proposed</span>')
+        qa = {"brain": name, "id": q["id"]}
+        ask_brief = brief_for(name, f"a question is waiting for me: {q['text']}" + (f" Proposed default: {q['default']}." if q["default"] else "")
+                              + " Look into it and tell me what you find.")
+        controls = acts(
+            f'<textarea class="field" rows="2" data-field="text" aria-label="Your answer to {e(q["id"])}" placeholder="Your answer"></textarea>'
+            + btn("Answer", "question.answer", qa, "primary", take="text")
+            + (btn("Accept default", "question.accept", qa) if q["default"] else "")
+            + btn("Park", "question.park", qa) + btn("Drop", "question.drop", qa)
+            + btn("Work on this", "session.open", {"brain": name, "brief": ask_brief}))
         inner += (f'<div class="ask"><div class="ask-head">{status("waiting", label)}'
                   f'<span class="meta">{link("/dashboards/" + brain_href(name), name)} · {e(q["id"])}</span>{when(q["since"], t)}</div>'
-                  f'<p class="ask-text">{e(q["text"])}</p><p class="ask-default">{default}</p></div>')
+                  f'<p class="ask-text">{e(q["text"])}</p><p class="ask-default">{default}</p>{controls}</div>')
     if not asks:
         if readable == 0:
             inner += problem("no dashboard could be read, so no question was listed", contracts.MISSING, "")
@@ -361,7 +505,6 @@ def waiting_card(c: dict, t: dt.datetime) -> str:
         inner += problem(f"{b['name']}: its questions were not read", b["dashboard"]["status"], b["dashboard"]["reason"])
     if parked:
         inner += f'<p class="note">{count_word(parked, "question")} parked, not listed.</p>'
-    inner += '<p class="note">Actions arrive in the next release; for now, answer in the brain\'s own session.</p>'
     return card("Waiting on you", inner, f'<span class="count">{len(asks)}</span>' if asks else "")
 
 
@@ -393,7 +536,9 @@ def dashboard_line(name: str, d: dict, t: dt.datetime) -> str:
 def now_card(c: dict, t: dt.datetime) -> str:
     inner = "".join(
         f'<div class="brain"><h3 class="brain-name"><a href="/tasks/{brain_href(b["name"])}">{e(b["name"])}</a></h3>'
-        f'{dashboard_line(b["name"], b["dashboard"], t)}{tasks_block(b["tasks"])}</div>' for b in c["brains"])
+        f'{dashboard_line(b["name"], b["dashboard"], t)}{tasks_block(b["tasks"])}'
+        + (acts(btn("Folder", "open.folder", {"brain": b["name"]}) + btn("Editor", "open.editor", {"brain": b["name"]})) if b["folder"] else "")
+        + "</div>" for b in c["brains"])
     if c["registry"]["status"] != contracts.OK:
         inner = problem("brains.toml", c["registry"]["status"], c["registry"]["reason"]) + inner
     return card("Now", inner, f'<span class="count">{count_word(len(c["brains"]), "brain")}</span>')
@@ -529,7 +674,7 @@ def page_tasks_index(c: dict) -> str:
     inner = f'<ul class="rows">{rows}</ul>'
     if c["registry"]["status"] != contracts.OK:
         inner = problem("brains.toml", c["registry"]["status"], c["registry"]["reason"]) + inner
-    return layout("Tasks", "tasks", "Each brain's TASKS.md, read only", card("Brains", inner))
+    return layout("Tasks", "tasks", "Each brain's TASKS.md", card("Brains", inner))
 
 
 def page_tasks(c: dict, name: str) -> str | None:
@@ -548,18 +693,68 @@ def page_tasks(c: dict, name: str) -> str | None:
             meta = " ".join(x for x in (
                 f"due {e(i['due'])}" if i["due"] else "", f"done {e(i['done_on'])}" if i["done_on"] else "",
                 " ".join("#" + e(x) for x in i["tags"])) if x)
+            ta = {"brain": name, "sha": tv["sha256"], "line": i["line"]}
+            typed = " ".join([i["text"], *("#" + x for x in i["tags"])])
+            controls = acts(
+                (btn("Not done", "tasks.undone", ta) if i["done"] else btn("Done", "tasks.done", ta))
+                + btn("Edit", "tasks.edit", ta, prompt="Edit the task", initial=typed)
+                + "".join(btn("To " + o, "tasks.move", {**ta, "section": o}) for o in contracts.SECTIONS if o != s)
+                + btn("Work on this", "session.open", {"brain": name, "brief": brief_for(name, f"work on this task: {typed}")}))
             inner += (f'<div class="task" data-done="{"true" if i["done"] else "false"}"><span class="task-text">{e(i["text"])}</span>'
-                      + (f'<span class="task-meta">{meta}</span>' if meta else "") + "</div>")
+                      + (f'<span class="task-meta">{meta}</span>' if meta else "") + controls + "</div>")
         if not items:
             inner = f'<p class="empty">Nothing in {e(s)}.</p>'
         if tv["hidden"][s]:
             inner += f'<p class="note">{tv["hidden"][s]} more not shown.</p>'
+        if s != "Done":
+            inner += acts(f'<input class="field" type="text" data-field="text" aria-label="A new task in {s}" placeholder="A new task" maxlength="500">'
+                          + btn("Add", "tasks.add", {"brain": name, "sha": tv["sha256"], "section": s}, "primary", take="text"))
         cols += card(s, inner, f'<span class="count">{len(items) + tv["hidden"][s]}</span>')
     foot = f'<p class="note">File checksum <span class="sha">{e(tv["sha256"])}</span></p>'
     if tv["problems"]:
         foot += f'<p class="note">{count_word(tv["problems"], "line")} the parser did not understand; run <span class="mono">tasks check</span>.</p>'
     sub = e(b["note"] or b["kind"])
     return layout(name, "tasks", sub, f'<div class="cols">{cols}</div>{foot}')
+
+
+# ---- Sessions
+
+STATE_SHOWN = {"blocked": ("waiting", "blocked"), "working": ("ok", "working"), "idle": ("idle", "idle"), "unknown": ("unknown", "state unknown")}
+STATE_ORDER = {"blocked": 0, "working": 1, "unknown": 2, "idle": 3}
+
+
+def page_sessions(t: dt.datetime) -> str:
+    info = sessions.list_sessions(registry()[0])
+    rows = info["sessions"]
+    if info["backend"] == "none":
+        inner = (f'<p class="problem">{status("missing", "not checked")} No session backend: herdr is not answering and no tmux server '
+                 "is running, so running sessions cannot be listed.</p>")
+    else:
+        groups: dict[str, list] = {}
+        for s in rows:
+            groups.setdefault(s["brain"], []).append(s)
+        order = sorted(groups, key=lambda k: (not any(x["state"] == "blocked" for x in groups[k]), k == "", k))
+        inner = ""
+        for k in order:
+            inner += f'<h3 class="group-head">{e(k) if k else "Other folders"}</h3><ul class="rows">'
+            for s in sorted(groups[k], key=lambda x: (STATE_ORDER.get(x["state"], 2), x["folder"])):
+                st, word = STATE_SHOWN.get(s["state"], STATE_SHOWN["unknown"])
+                inner += (f'<li class="row"><span class="row-main">{e(s["folder"] or "(folder unknown)")} '
+                          f'<span class="meta">{e(s["name"])} · {e(s["id"])}</span></span><span class="row-time">{status(st, word)}</span></li>')
+            inner += "</ul>"
+        if info["error"]:
+            inner += problem("the session list", contracts.BROKEN, info["error"])
+        elif not rows:
+            inner += '<p class="empty">No Claude session is running.</p>'
+        if info["backend"] == "tmux":
+            inner += '<p class="note">tmux cannot say whether a session is working or blocked, so none is shown as blocked.</p>'
+    cost = sessions.cost_today(t.astimezone().date().isoformat())
+    if cost["status"] == "ok":
+        spend = f'<p class="row-sub">Today: ${cost["cost"]:.2f}, from ccusage (the API-equivalent price of what was used).</p>'
+    else:
+        spend = f'<p class="row-sub">{status("missing", "not checked")} Cost not checked: {e(cost["reason"])}.</p>'
+    sub = f"{info['backend']} · {count_word(len(rows), 'session')}" if info["backend"] != "none" else "no backend"
+    return layout("Sessions", "sessions", sub, f'<div class="stack">{card("Running now", inner)}{card("Cost today", spend)}</div>')
 
 
 # ---- This Mac
@@ -601,6 +796,226 @@ def page_mac(c: dict, t: dt.datetime) -> str:
 
 def page_error(code: int, title: str, text: str) -> str:
     return layout(title, "", f"{code}", card(title, f'<p class="empty">{e(text)}</p><p class="note">{link("/", "Back to Home")}</p>'))
+
+
+# ---------------------------------------------------------------- actions
+# Every button is one POST to /act: {"do": NAME, "args": {...}}. Each NAME is a row of ACTIONS, and each row
+# builds the argument list of one command (never a shell line) from arguments it checked itself. A brain is
+# only ever a name found in the registry. The answer is {"ok", "message", "undo": {do, args} | null}.
+
+
+class Bad(Exception):
+    """A request the console will not run; the message is what the person sees."""
+
+
+ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+ACT_LOCK = threading.Lock()  # one action at a time: two writes to one file must not interleave
+
+
+def check_keys(args: dict, required: tuple, optional: tuple = ()) -> None:
+    extra = sorted(set(args) - set(required) - set(optional))
+    missing = [k for k in required if k not in args]
+    if extra or missing:
+        raise Bad(("missing " + ", ".join(missing)) if missing else "unknown argument " + ", ".join(extra))
+
+
+def arg_text(args: dict, key: str, limit: int, multiline: bool = False) -> str:
+    v = args.get(key)
+    if not isinstance(v, str) or not v.strip() or len(v) > limit or "\x00" in v or (not multiline and re.search(r"[\r\n]", v)):
+        raise Bad(f"{key}: text of 1 to {limit} characters" + ("" if multiline else ", on one line"))
+    return v.strip()
+
+
+def arg_id(args: dict) -> str:
+    v = args.get("id")
+    if not isinstance(v, str) or not ID_RE.match(v):
+        raise Bad("id: letters, digits, . _ -")
+    return v
+
+
+def arg_sha(args: dict) -> str:
+    v = args.get("sha")
+    if not isinstance(v, str) or not SHA_RE.match(v):
+        raise Bad("sha: the checksum of the TASKS.md the page showed")
+    return v
+
+
+def arg_line(args: dict) -> int:
+    v = args.get("line")
+    if isinstance(v, bool) or not isinstance(v, int) or not 1 <= v <= 1_000_000:
+        raise Bad("line: a task's line number")
+    return v
+
+
+def arg_date(args: dict, key: str) -> str | None:
+    v = args.get(key)
+    if v in (None, ""):
+        return None
+    try:
+        if isinstance(v, str) and DATE_RE.match(v):
+            dt.date.fromisoformat(v)
+            return v
+    except ValueError:
+        pass
+    raise Bad(f"{key}: a date as YYYY-MM-DD")
+
+
+def arg_section(args: dict, key: str = "section") -> str:
+    v = args.get(key)
+    if v not in contracts.SECTIONS:
+        raise Bad(f"{key}: one of {', '.join(contracts.SECTIONS)}")
+    return v
+
+
+def arg_brain(args: dict) -> dict:
+    """The registered brain with exactly that name. A path, or a name that is not registered, is refused."""
+    name = args.get("brain")
+    b = next((x for x in registry()[0] if x["name"] == name), None) if isinstance(name, str) else None
+    if b is None:
+        raise Bad("brain: no brain by that name")
+    return b
+
+
+def cli(tool: str, argv: list[str]) -> tuple[int, str, str]:
+    """Run one of the product's commands with an argument list. (exit code, stdout, stderr)."""
+    try:
+        r = subprocess.run([str(cc.product_path("bin", tool)), *argv], capture_output=True, text=True, timeout=90,
+                           stdin=subprocess.DEVNULL, check=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 127, "", f"{tool}: could not run ({type(e).__name__})"
+    return r.returncode, r.stdout, r.stderr
+
+
+def last_line(text: str) -> str:
+    lines = [x.strip() for x in text.splitlines() if x.strip()]
+    return lines[-1] if lines else ""
+
+
+def finish(tool: str, rc: int, out: str, err: str, message: str, undo: dict | None = None) -> tuple[int, dict]:
+    if rc == 0:
+        return 200, {"ok": True, "message": message, "undo": undo}
+    msg = last_line(err) or last_line(out) or f"{tool} stopped with exit {rc}"
+    msg = msg.removeprefix(f"{tool}: ")
+    if "changed since you opened it" in msg:
+        return 409, {"ok": False, "message": "TASKS.md changed since you opened it; reload.", "stale": True, "undo": None}
+    return (422 if rc in (1, 2, 3, 5) else 500), {"ok": False, "message": msg, "undo": None}
+
+
+UNDO_QUESTION = {"answer": "question.reopen", "accept": "question.reopen", "drop": "question.reopen",
+                 "park": "question.unpark", "unpark": "question.park", "reopen": None}
+
+
+def act_question(verb: str, args: dict) -> tuple[int, dict]:
+    check_keys(args, ("brain", "id") + (("text",) if verb == "answer" else ()))
+    b, qid = arg_brain(args), arg_id(args)
+    argv = [verb] + ([] if verb == "reopen" else ["--via", "console"]) + ["--", b["name"], qid]
+    if verb == "answer":
+        argv.append(arg_text(args, "text", 4000, multiline=True))
+    rc, out, err = cli("questions", argv)
+    undo = {"do": UNDO_QUESTION[verb], "args": {"brain": b["name"], "id": qid}} if UNDO_QUESTION[verb] else None
+    return finish("questions", rc, out, err, last_line(out) or f"{verb} {b['name']}/{qid}", undo)
+
+
+TASK_KEYS = {"add": (("brain", "sha", "text"), ("section", "due")), "done": (("brain", "sha", "line"), ("on",)),
+             "undone": (("brain", "sha", "line"), ()), "move": (("brain", "sha", "line", "section"), ()),
+             "edit": (("brain", "sha", "line", "text"), ()), "remove": (("brain", "sha", "line"), ())}
+TASK_WORDS = {"add": "Added", "done": "Marked done", "undone": "Reopened", "move": "Moved", "edit": "Edited", "remove": "Removed"}
+
+
+def act_tasks(verb: str, args: dict) -> tuple[int, dict]:
+    check_keys(args, *TASK_KEYS[verb])
+    b, sha = arg_brain(args), arg_sha(args)
+    argv = [verb, "--json", "--sha", sha]
+    if verb == "add":
+        section, due = arg_section(args) if "section" in args else "Now", arg_date(args, "due")
+        argv += ["--section", section] + (["--due", due] if due else [])
+        pos = [arg_text(args, "text", 500)]
+    else:
+        line = arg_line(args)
+        pos = [str(line)]
+        if verb == "done":
+            argv += ["--on", arg_date(args, "on") or now().astimezone().date().isoformat()]
+        if verb == "move":
+            pos.append(arg_section(args))
+        if verb == "edit":
+            pos.append(arg_text(args, "text", 500))
+    rc, out, err = cli("tasks", [*argv, "--", b["name"], *pos])
+    if rc != 0:
+        return finish("tasks", rc, out, err, "")
+    try:
+        r = json.loads(out)
+        new, prior = r["sha256"], r["prior"]
+    except (ValueError, KeyError, TypeError):
+        return 500, {"ok": False, "message": "tasks answered in a way the console does not know.", "undo": None}
+    base = {"brain": b["name"], "sha": new}
+    if verb == "add":
+        undo = ("tasks.remove", {**base, "line": r["line"]})
+    elif verb == "done":
+        undo = ("tasks.undone", {**base, "line": args["line"]})
+    elif verb == "undone":
+        undo = ("tasks.done", {**base, "line": args["line"], **({"on": prior["done_on"]} if prior["done_on"] else {})})
+    elif verb == "move":
+        undo = ("tasks.move", {**base, "line": r["line"], "section": prior["section"]})
+    elif verb == "edit":
+        undo = ("tasks.edit", {**base, "line": args["line"], "text": prior["text"]})
+    else:
+        undo = ("tasks.add", {**base, "text": prior["full"], "section": prior["section"], **({"due": prior["due"]} if prior["due"] else {})})
+    shown = (r["text"] if verb != "remove" else prior["text"]) or ""
+    where = f" to {r['section']}" if verb == "move" else ""
+    return 200, {"ok": True, "message": f"{TASK_WORDS[verb]}{where}: {shown[:70]}", "undo": {"do": undo[0], "args": undo[1]}}
+
+
+def opener_argv() -> list[str]:
+    return shlex.split(os.environ.get("CC_CONSOLE_OPENER") or ("open" if sys.platform == "darwin" else "xdg-open"))
+
+
+def act_open(kind: str, args: dict) -> tuple[int, dict]:
+    check_keys(args, ("brain",))
+    b = arg_brain(args)
+    folder = Path(b["dir"])
+    if not folder.is_dir():
+        return 422, {"ok": False, "message": f"{b['name']}'s folder is not there.", "undo": None}
+    argv = opener_argv() if kind == "folder" else shlex.split(os.environ.get("CC_CONSOLE_EDITOR") or "code")
+    what = "a folder opener" if kind == "folder" else "an editor (`code`)"
+    if not argv or not shutil.which(argv[0]):
+        return 422, {"ok": False, "message": f"This Mac has no {what} on the PATH.", "undo": None}
+    try:
+        r = subprocess.run([*argv, str(folder)], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL, check=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 500, {"ok": False, "message": f"{argv[0]} did not start ({type(e).__name__}).", "undo": None}
+    if r.returncode != 0:
+        return 422, {"ok": False, "message": f"{argv[0]} stopped with exit {r.returncode}.", "undo": None}
+    return 200, {"ok": True, "message": f"Opened {b['name']}'s folder" + ("" if kind == "folder" else " in the editor") + ".", "undo": None}
+
+
+def act_session(args: dict) -> tuple[int, dict]:
+    check_keys(args, ("brain", "brief"))
+    b = arg_brain(args)
+    brief = arg_text(args, "brief", 4000, multiline=True)
+    rc, out, err = cli("session-open", ["--json", "--", b["dir"], brief])
+    try:
+        message = json.loads(out)["message"] if rc == 0 else ""
+    except (ValueError, KeyError, TypeError):
+        message = ""
+    return finish("session-open", rc, out, err, message or f"Opened a session in {b['name']}.")
+
+
+ACTIONS = {f"question.{v}": (lambda a, v=v: act_question(v, a)) for v in UNDO_QUESTION}
+ACTIONS.update({f"tasks.{v}": (lambda a, v=v: act_tasks(v, a)) for v in TASK_KEYS})
+ACTIONS.update({"open.folder": lambda a: act_open("folder", a), "open.editor": lambda a: act_open("editor", a),
+                "session.open": act_session})
+
+
+def run_action(name, args) -> tuple[int, dict]:
+    fn = ACTIONS.get(name) if isinstance(name, str) else None
+    if fn is None:
+        raise Bad("That is not an action this console runs.")
+    if not isinstance(args, dict):
+        raise Bad("args: an object")
+    with ACT_LOCK:
+        return fn(args)
 
 
 # ---------------------------------------------------------------- the server
@@ -651,8 +1066,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if not self.host_ok():
                 return self.error_page(421, "Misdirected request", "This console answers only to 127.0.0.1 and localhost on its own port.")
+            if self.path.split("?", 1)[0].split("#", 1)[0] == "/act":
+                if self.command != "POST":
+                    return self.error_page(405, "Not a page", "Actions are POSTed here by the console's own pages.", extra=(("Allow", "POST"),))
+                return self.act()
             if self.command not in ("GET", "HEAD"):
-                return self.error_page(405, "Read only", "This release of the console only reads.", extra=(("Allow", "GET, HEAD"),))
+                return self.error_page(405, "Read only", "This address only reads.", extra=(("Allow", "GET, HEAD"),))
             self.route()
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             self.close_connection = True
@@ -665,6 +1084,50 @@ class Handler(BaseHTTPRequestHandler):
 
     do_GET = do_HEAD = do_POST = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_TRACE = dispatch
 
+    def reply(self, code: int, payload: dict):
+        self.respond(code, (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"), "application/json; charset=utf-8", csp=policy([], []))
+
+    def refuse(self, code: int, message: str):
+        self.reply(code, {"ok": False, "message": message, "undo": None})
+
+    def drain(self, n: int):
+        """Read and drop what the client is still sending, up to 4 MB, so closing the socket does not reset it."""
+        left = min(n, 4 * 1024 * 1024)
+        while left > 0:
+            chunk = self.rfile.read(min(65536, left))
+            if not chunk:
+                break
+            left -= len(chunk)
+
+    def act(self):
+        """POST /act: the console's own page, with its token, asks for one whitelisted action."""
+        host = self.headers.get("Host", "")
+        origins = self.headers.get_all("Origin") or []
+        if len(origins) != 1 or origins[0] != f"http://{host}":
+            return self.refuse(403, "Refused: the request did not come from this console's own page.")
+        given = self.headers.get("X-Console-Token", "")
+        if not TOKEN or not hmac.compare_digest(given.encode("utf-8", "replace"), TOKEN.encode("utf-8")):
+            return self.refuse(403, "Refused: the page's token is missing or old. Reload the page.")
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
+            return self.refuse(415, "Refused: send application/json.")
+        raw = self.headers.get("Content-Length", "")
+        if self.headers.get("Transfer-Encoding") or not raw.isdigit():
+            return self.refuse(411, "Refused: send the length of the body.")
+        if int(raw) > MAX_BODY:
+            self.refuse(413, f"Refused: the body is over {MAX_BODY // 1024} KB.")
+            return self.drain(int(raw))
+        try:
+            doc = json.loads(self.rfile.read(int(raw)).decode("utf-8"))
+            if not isinstance(doc, dict) or set(doc) - {"do", "args"}:
+                raise ValueError("not an action")
+        except (ValueError, UnicodeDecodeError):
+            return self.refuse(400, 'Refused: the body is {"do": NAME, "args": {...}}.')
+        try:
+            code, payload = run_action(doc.get("do"), doc.get("args", {}))
+        except Bad as e_:
+            return self.refuse(400, str(e_))
+        self.reply(code, payload)
+
     def not_found(self, text: str = "There is nothing at this address."):
         self.error_page(404, "Not found", text)
 
@@ -675,6 +1138,8 @@ class Handler(BaseHTTPRequestHandler):
         inner = raw.strip("/")
         parts = [unquote(p) for p in inner.split("/")] if inner else []
         t = now()
+        if parts == ["sessions"]:
+            return self.page(200, page_sessions(t))
         if parts == [] or parts == ["dashboards"] or parts == ["tasks"] or parts == ["mac"] or parts == ["state.json"]:
             c = collect()
             if not parts:
@@ -740,6 +1205,27 @@ def probe(port: int) -> str:
         conn.close()
 
 
+def token_file() -> Path:
+    return cc.state_path("console.token")
+
+
+def new_token() -> str:
+    """A token for this server run, kept in a file only its owner can read, so a script of yours can act too."""
+    global TOKEN
+    TOKEN = secrets.token_hex(32)
+    f = token_file()
+    try:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_name(f".{f.name}.{os.getpid()}")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as out:
+            out.write(TOKEN + "\n")
+        os.replace(tmp, f)
+    except OSError as e_:
+        print(f"console: could not write {f}: {e_}; the pages still carry the token", file=sys.stderr)
+    return TOKEN
+
+
 def cmd_serve(a) -> int:
     port = a.port if a.port is not None else get_port()
     try:
@@ -747,17 +1233,20 @@ def cmd_serve(a) -> int:
     except OSError as e_:
         die(cc.EX_FAIL, f"cannot listen on 127.0.0.1:{port}: {e_.strerror or e_}")
     actual = srv.server_address[1]
+    new_token()
     f = pid_file()
     try:
         contracts.atomic_write(f, f"{os.getpid()} {actual}\n")
     except OSError as e_:
         print(f"console: could not write {f}: {e_}; `console stop` will not find this server", file=sys.stderr)
+    if a.watch:
+        threading.Thread(target=watch_loop, daemon=True).start()
 
     def term(_sig, _frame):
         raise SystemExit(0)
 
     signal.signal(signal.SIGTERM, term)
-    print(f"console: serving http://127.0.0.1:{actual}/ (Ctrl-C stops it)", flush=True)
+    print(f"console: serving http://127.0.0.1:{actual}/" + (" and watching the sessions" if a.watch else "") + " (Ctrl-C stops it)", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
@@ -767,9 +1256,54 @@ def cmd_serve(a) -> int:
         try:
             if f.read_text().split()[:1] == [str(os.getpid())]:
                 f.unlink()
+                token_file().unlink(missing_ok=True)
         except OSError:
             pass
     return 0
+
+
+# ---------------------------------------------------------------- watching the sessions
+
+
+def watch_tick(t: dt.datetime) -> None:
+    """Notify once per episode when a session has been blocked for 5 minutes. The episodes are in
+    $CC_STATE/console-watch.json, so a restart does not start them over."""
+    info = sessions.list_sessions(registry()[0])
+    if info["error"] or info["backend"] == "none":
+        return  # a failed look is not a session that stopped being blocked
+    f = cc.state_path("console-watch.json")
+    try:
+        known = json.loads(f.read_text()).get("blocked", {})
+        known = known if isinstance(known, dict) else {}
+    except (OSError, ValueError, AttributeError):
+        known = {}
+    blocked = {f"{s['backend']}:{s['id']}": s for s in info["sessions"] if s["state"] == "blocked"}
+    episodes = {}
+    for key, s in blocked.items():
+        ep = known.get(key) if isinstance(known.get(key), dict) else {}
+        since = parse_iso(ep.get("since")) or t
+        notified = bool(ep.get("notified"))
+        if not notified and (t - since).total_seconds() >= BLOCKED_AFTER:
+            mins = int((t - since).total_seconds() // 60)
+            text = f"A Claude session has been blocked for {mins} minutes in {s['folder'] or 'an unknown folder'}"
+            r = subprocess.run([str(cc.product_path("bin", "notify")), "--urgent", "--from", "console", "--brain", s["brain"], "--", text],
+                               capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60, check=False)
+            notified = r.returncode == 0
+        episodes[key] = {"since": since.isoformat(), "notified": notified}
+    try:
+        contracts.atomic_write(f, json.dumps({"blocked": episodes}, indent=1) + "\n")
+    except OSError:
+        pass
+
+
+def watch_loop() -> None:
+    every = float(os.environ.get("CC_CONSOLE_WATCH_EVERY") or 30)
+    while True:
+        try:
+            watch_tick(now())
+        except Exception:  # noqa: BLE001 - a bad look must not end the watch
+            traceback.print_exc(file=sys.stderr)
+        time.sleep(max(every, 0.5))
 
 
 def page_path(page: str | None) -> str:
@@ -822,6 +1356,75 @@ def cmd_open(a) -> int:
         except OSError:
             pass
     return 0 if rc == 0 else cc.EX_FAIL
+
+
+def plist_path() -> Path:
+    return Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
+
+
+def build_plist() -> str:
+    """The login job: `console serve --watch` at login, with the environment this run has (launchd's is bare)."""
+    exe = cc.product_path("bin", "console")
+    uv = shutil.which("uv")
+    prog = [uv, "run", "--script", str(exe), "serve", "--watch"] if uv else [str(exe), "serve", "--watch"]
+    env = {"PATH": os.environ.get("PATH") or "/usr/bin:/bin:/usr/sbin:/sbin", "HOME": str(Path.home())}
+    for k in ("CC_HOME", "CC_STATE", "XDG_STATE_HOME", "CC_CONSOLE_PORT"):
+        if os.environ.get(k):
+            env[k] = os.environ[k]
+    log = xml_escape(str(cc.state_path("console-login.log")))
+    strings = lambda xs: "".join(f"\n    <string>{xml_escape(x)}</string>" for x in xs)  # noqa: E731
+    pairs = "".join(f"\n    <key>{xml_escape(k)}</key>\n    <string>{xml_escape(v)}</string>" for k, v in env.items())
+    return (f'<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+            f'<plist version="1.0">\n<dict>\n  <key>Label</key>\n  <string>{LABEL}</string>\n'
+            f"  <key>ProgramArguments</key>\n  <array>{strings(prog)}\n  </array>\n"
+            f"  <key>EnvironmentVariables</key>\n  <dict>{pairs}\n  </dict>\n"
+            "  <key>RunAtLoad</key>\n  <true/>\n  <key>ProcessType</key>\n  <string>Background</string>\n"
+            f"  <key>StandardOutPath</key>\n  <string>{log}</string>\n  <key>StandardErrorPath</key>\n  <string>{log}</string>\n"
+            "</dict>\n</plist>\n")
+
+
+def launchctl() -> str | None:
+    p = os.environ.get("CC_CONSOLE_LAUNCHCTL")
+    if p is not None:
+        return p if Path(p).is_file() and os.access(p, os.X_OK) else None
+    return shutil.which("launchctl")
+
+
+def cmd_install(a) -> int:
+    text, path = build_plist(), plist_path()
+    if a.dry_run:
+        print(f"# would write {path} and load it with launchctl:")
+        print(text, end="")
+        return 0
+    lc = launchctl()
+    if not lc:
+        die(cc.EX_DEPS, "no launchctl: the login job is a macOS launchd agent. `console serve --watch` runs the same thing by hand")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        contracts.atomic_write(path, text)
+    except OSError as e_:
+        die(cc.EX_FAIL, f"cannot write {path}: {e_}")
+    domain = f"gui/{os.getuid()}"
+    subprocess.run([lc, "bootout", f"{domain}/{LABEL}"], capture_output=True, check=False)  # a loaded older copy goes first
+    r = subprocess.run([lc, "bootstrap", domain, str(path)], capture_output=True, text=True, check=False)
+    if r.returncode != 0:
+        die(cc.EX_FAIL, f"launchctl bootstrap failed ({r.returncode}): {r.stderr.strip() or 'no message'}; the plist is at {path}")
+    print(f"console: installed {LABEL}: `console serve --watch` runs at each login ({path})")
+    return 0
+
+
+def cmd_uninstall(a) -> int:
+    path = plist_path()
+    lc = launchctl()
+    if lc:
+        subprocess.run([lc, "bootout", f"gui/{os.getuid()}/{LABEL}"], capture_output=True, check=False)
+    if path.exists():
+        path.unlink()
+        print(f"console: removed the login job {LABEL}")
+    else:
+        print("console: no login job is installed")
+    return 0
 
 
 def cmd_state(a) -> int:
@@ -891,15 +1494,20 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("serve")
     p.add_argument("--port", type=int)
+    p.add_argument("--watch", action="store_true")
     p = sub.add_parser("open")
     p.add_argument("page", nargs="?")
     p = sub.add_parser("state")
     p.add_argument("--json", action="store_true")
     sub.add_parser("stop")
+    p = sub.add_parser("install")
+    p.add_argument("--dry-run", action="store_true")
+    sub.add_parser("uninstall")
     a = ap.parse_args()
     if a.cmd == "serve" and a.port is not None and not 1 <= a.port <= 65535:
         die(cc.EX_USAGE, f"--port {a.port}: a port from 1 to 65535")
-    return {"serve": cmd_serve, "open": cmd_open, "state": cmd_state, "stop": cmd_stop}[a.cmd](a)
+    return {"serve": cmd_serve, "open": cmd_open, "state": cmd_state, "stop": cmd_stop, "install": cmd_install,
+            "uninstall": cmd_uninstall}[a.cmd](a)
 
 
 if __name__ == "__main__":

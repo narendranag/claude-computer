@@ -159,9 +159,22 @@ jobs:
 
       # bin/console on a random loopback port with a stub browser opener and a fixed clock: every page,
       # the Host and method rules, the headers, path traversal, blocks that are missing, stale, broken
-      # or newer, `open` and `stop`, and the map-check summary it reads. Needs curl, jq and uv.
+      # or newer, `open` and `stop`, and the map-check summary it reads; then /act (the Origin, the token,
+      # the content type, the size, the list of actions, each with its Undo), the Sessions page and the
+      # blocked-session watch with stand-ins for herdr, tmux, ccusage and launchctl, and the login job's
+      # plist. Needs curl, jq and uv.
       - name: console
         run: ./tests/console.sh
+
+      # bin/tasks add, done, undone, move, edit and remove: byte-for-byte round trips, the --sha check,
+      # unknown lines kept, CRLF and a missing final newline, refusals.
+      - name: tasks write
+        run: ./tests/tasks-write.sh
+
+      # bin/session-open and lib/sessions.py against stand-ins for herdr, tmux, claude and ccusage: the
+      # calls in order, the brief as one argument, one session per folder, the listing.
+      - name: session-open
+        run: ./tests/session-open.sh
 
       # bin/questions: the owner's answer, accept, park, drop and reopen, the inbox, and the
       # SessionStart hook's line, in a throwaway HOME, CC_HOME and CC_STATE with two fake brains.
