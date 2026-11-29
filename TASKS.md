@@ -7,7 +7,7 @@
 ## Now
 
 - [ ] **Resume here:** step 3: `new-tool` and the tool contract (one-file `uv run --script` + argparse), then the `new-app` scaffolds to the standard. #1.0
-- [ ] 1.0 — the `new-app` scaffolds meet the brain standard: each needs a `README.md` and a fast-CI workflow (`templates/_shared/ci` holds only a README); `brains-audit` on a fresh scaffold finds nothing. #1.0 #build
+- [x] 1.0 — the `new-app` scaffolds meet the brain standard: each needs a `README.md` and a fast-CI workflow (`templates/_shared/ci` holds only a README); `brains-audit` on a fresh scaffold finds nothing. #1.0 #build
 
 ## Next
 

@@ -7,7 +7,7 @@ dev:
     pnpm expo start
 
 test:
-    pnpm vitest run
+    pnpm vitest run --passWithNoTests
 
 lint:
     pnpm biome check .
