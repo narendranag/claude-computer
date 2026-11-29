@@ -11,7 +11,7 @@ Every tool in the product's `bin/`, with the first line of its `--help`, then th
 - `docs-build` — validate a project's docs/ and build what is generated from it.
 - `map-check` — diff what is installed on this machine against machines/\<host>.md in your instance.
 - `new-app` — scaffold a new project from templates/\<type>, init git, create a private GitHub repo.
-- `new-tool` — make a one-file Python tool with its test: bin/NAME, tests/NAME.sh, and in the product a CI step.
+- `new-tool` — make a one-file Python tool with its test: bin/NAME and tests/NAME.sh.
 - `notify` — tell the owner something: log it first, then deliver it.
 - `questions` — the questions waiting for you across your brains, and how you end each one.
 - `schedule` — install, remove and list the fleet's scheduled jobs as launchd user agents.

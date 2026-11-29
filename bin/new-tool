@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""new-tool — make a one-file Python tool with its test: bin/NAME, tests/NAME.sh, and in the product a CI step.
+"""new-tool — make a one-file Python tool with its test: bin/NAME and tests/NAME.sh.
 
 Usage:
   new-tool NAME [--repo DIR] [--dry-run] [--json]
@@ -18,9 +18,8 @@ the shared exit codes and `cc.run_main`, with a `run()` to fill in; and tests/NA
 `--help`, `--json` and a usage error. In your instance the tool finds the product's lib/cc.py through
 $CC_PRODUCT, or through the claude-computer command, so it runs from anywhere; put the instance's bin/ on
 your PATH ahead of the product's. When DIR is the product's own checkout (it has .claude-plugin/marketplace.json)
-the tool loads the lib beside it, and the step that runs the test is added to .github/workflows/ci.yml
-(skipped when the file already runs it); then regenerate docs/TOOLS.md with
-`claude-computer tools --markdown --product-only`.
+the tool loads the lib beside it; CI needs no step for the test, because the shards pick up tests/NAME.sh
+on their own (lib/ci/shard.sh). Then regenerate docs/TOOLS.md with `claude-computer tools --markdown --product-only`.
 
 Refused, exit 2: a name that is not valid; a tool or a test of that name already in DIR; a name that is
 already a product tool (yours would hide it). It does not write the tool's logic: fill in `run()`, put a
@@ -42,7 +41,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import cc  # noqa: E402
 
 NAME = re.compile(r"^[a-z][a-z0-9-]*$")
-MARKER = "      - name: --help works"  # the product's CI: new steps go before this one, after setup-uv
+CI_NOTE = "the shards pick up tests/{name}.sh on their own (lib/ci/shard.sh)"
 
 # ---------------------------------------------------------------- what is written
 # The pieces of the new tool that differ between your instance and the product's own checkout.
@@ -174,13 +173,6 @@ printf '\\n%s passed, %s failed\\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
 '''
 
-CI_STEP = """      # bin/{{NAME}}: --help, --json and a usage error.
-      - name: {{NAME}} matrix
-        run: ./tests/{{NAME}}.sh
-
-"""
-
-
 def render(template: str, name: str, **parts: str) -> str:
     template = template.replace("{{HEADER}}", HEADER)
     for key, value in parts.items():
@@ -190,28 +182,6 @@ def render(template: str, name: str, **parts: str) -> str:
 
 def is_product(repo: Path) -> bool:
     return (repo / ".claude-plugin" / "marketplace.json").is_file()
-
-
-def add_ci_step(repo: Path, name: str, dry: bool) -> str:
-    """added | exists | no workflow | no place. Inserts the step before the --help step, or after the last test step."""
-    f = repo / ".github" / "workflows" / "ci.yml"
-    if not f.is_file():
-        return "no workflow"
-    text = f.read_text(encoding="utf-8")
-    if f"./tests/{name}.sh" in text:
-        return "exists"
-    step = render(CI_STEP, name)
-    if MARKER in text:
-        new = text.replace(MARKER, step + MARKER, 1)
-    else:
-        runs = list(re.finditer(r"^ +run: \./tests/[\w.-]+\.sh\n", text, re.M))
-        if not runs:
-            return "no place"
-        end = runs[-1].end()
-        new = text[:end] + "\n" + step.rstrip("\n") + "\n" + text[end:]
-    if not dry:
-        f.write_text(new, encoding="utf-8")
-    return "added"
 
 
 def main() -> int:
@@ -242,14 +212,13 @@ def main() -> int:
     else:
         tool_text = render(TOOL, name, IMPORTS=IMPORTS_INSTANCE, BOOT=BOOT_INSTANCE)
         test_text = render(TEST, name, HOME=HOME_INSTANCE.rstrip("\n"))
-    ci = add_ci_step(repo, name, dry=True) if product else "not the product"
+    ci = CI_NOTE.format(name=name) if product else "not the product"
     written = [str(tool), str(test)]
     if not a.dry_run:
         for p, text in ((tool, tool_text), (test, test_text)):
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(text, encoding="utf-8")
             p.chmod(0o755)
-        ci = add_ci_step(repo, name, dry=False) if product else ci
 
     if a.json:
         print(json.dumps({"name": name, "repo": str(repo), "product": product, "dry_run": a.dry_run, "written": written, "ci": ci}, indent=2))
@@ -258,11 +227,7 @@ def main() -> int:
     for p in written:
         print(f"{verb} {p}")
     if product:
-        say = {"added": "the step that runs the test", "exists": "no new step: ci.yml already runs the test"}
-        if ci in say:
-            print(f"{'would add' if a.dry_run and ci == 'added' else 'ci:'} {say[ci]}" + (" to .github/workflows/ci.yml" if ci == "added" else ""))
-        else:
-            print(f"ci: {ci}; add a step that runs ./tests/{name}.sh to the workflow by hand", file=sys.stderr)
+        print(f"CI: {ci}")
         print("then: claude-computer tools --markdown --product-only > docs/TOOLS.md")
     if not a.dry_run:
         print(f"next: fill in run() in bin/{name}, give its docstring a one-line description, extend tests/{name}.sh, then ./tests/{name}.sh")
