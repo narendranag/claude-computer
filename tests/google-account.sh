@@ -14,7 +14,7 @@
 # bash 3.2: no arrays, no mapfile.
 set -uo pipefail
 
-cd "$(dirname "$0")/.." || exit 1
+cd -P "$(dirname "$0")/.." || exit 1
 command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
 
 PASS=0

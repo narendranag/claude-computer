@@ -10,14 +10,15 @@ git config core.hooksPath .githooks   # gitleaks scans every commit; commits fai
 brew install gitleaks shellcheck jq sops age   # what the checks need
 ```
 
-**Your fork is not an instance.** It is public, and it is called `<you>/claude-computer`, which is the name the installer would otherwise use — so it refuses it, and it is right to: an instance holds a map of your machines. If you want to run this for real as well as work on it, create a separate private instance with any other name, at the usual path: `… -- --name sys-admin --dir ~/claude-computer` (the installer asks for the name if you leave `--name` off). To read the template without creating anything, `--public-clone`. [`docs/INSTALL.md`](docs/INSTALL.md#one-repo-for-the-whole-fleet) has the rest.
+**Your fork is not an instance.** It is public, and an instance holds a map of your machines, so the two never share a folder: the installer puts the product, a read-only copy of a release, under `~/.local/share/claude-computer`, and `claude-computer setup` makes your instance, a small private repo of your own, at `~/claude-computer`. The installer creates and clones no repo. To run your own checkout as the product, tag it and install from it: `./install.sh --source . --to v1.0.0-dev --pre`. [`docs/INSTALL.md`](docs/INSTALL.md) has the rest.
 
 Before opening a pull request, run what CI runs:
 
 ```bash
 shellcheck bin/* lib/*.sh lib/ci/*.sh *.sh tests/*.sh .githooks/* claude/hooks/*.sh
 bash -n <each of those>
-./tests/install-dry-run.sh          # install.sh through thirty-seven simulated machines, on stubs
+./tests/install-dry-run.sh          # install.sh's tool phases and its plan, through simulated machines, on stubs
+./tests/install-product.sh          # install.sh's product phase for real: the product, the ~/.zshrc block, the handover, in a throwaway HOME
 ./tests/vault-setup.sh              # vault-setup through eight, on stubbed curl and gh
 ./tests/secrets.sh                  # bin/secrets on real sops and age, throwaway keys (brew install sops age)
 ./tests/settings-build.sh           # bin/settings-build: base + overlay into ~/.claude/settings.json, in a temp HOME

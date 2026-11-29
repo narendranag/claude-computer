@@ -20,7 +20,7 @@
 # bash 3.2: no arrays, no mapfile, no ${x^^}.
 set -uo pipefail
 
-cd "$(dirname "$0")/.." || exit 1
+cd -P "$(dirname "$0")/.." || exit 1
 ROOT="$PWD"
 SCRIPT="$ROOT/setup-tools.sh"
 [ -x "$SCRIPT" ] || { echo "setup-tools.sh is not executable" >&2; exit 1; }

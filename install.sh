@@ -1,21 +1,22 @@
 #!/usr/bin/env bash
-# install.sh — put the operator on a new Mac, then hand it the machine.
+# install.sh — put the operator on a new Mac: its tools, then the product, then hand it the machine.
 #
 # This is the one-liner behind https://claude-computer.com/install.sh. It does by hand what
-# the README's four commands do, checking what is already there and skipping it. It is safe
-# to re-run: every step is idempotent and every step announces itself before it acts.
+# the README's commands do, checking what is already there and skipping it. It is safe to
+# re-run: every step is idempotent and every step announces itself before it acts.
 #
 # It cannot read its own source (it is usually piped in from curl), so the --help text lives
 # in usage() below rather than in this comment block. Keep the two in step.
 #
-# What it never does: read, write or ask for a credential; run sudo itself; touch ~/.claude;
-# edit any shell profile but the single `brew shellenv` line; download anything but the
-# official Homebrew installer and whatever brew and gh fetch; phone home.
+# What it never does: read, write or ask for a credential; run sudo itself; download anything
+# but the official Homebrew installer, the product from GitHub, and whatever brew and gh
+# fetch; phone home. It edits no shell profile but one `brew shellenv` line in ~/.zprofile and
+# one marked block in ~/.zshrc, and it replaces no file of yours. The product's own installer
+# (`claude-computer install`) builds ~/.claude/settings.json and adds Claude's plugin.
 #
-# Exit codes: 0 ok · 1 a step failed · 2 usage, no terminal, or no usable repo name after
-# three tries · 3 not macOS · 4 something is already at the target directory · 5 the Command
-# Line Tools installer never finished · 6 the repo of that name is not a private instance
-# (the template itself, or a public fork).
+# Exit codes: 0 ok · 1 a step failed · 2 usage, or no terminal · 3 not macOS · 5 the Command
+# Line Tools installer never finished · 75 the product's repository could not be reached: try
+# later. (4 and 6 were the old repo-and-folder checks; the instance is setup's job now.)
 set -euo pipefail
 
 VERSION="0.9.0"
@@ -25,8 +26,8 @@ BREW_INSTALLER_URL="https://raw.githubusercontent.com/Homebrew/install/HEAD/inst
 usage() {
   cat <<'EOF'
 install.sh — put the operator on a new Mac: Xcode Command Line Tools, Homebrew, the GitHub
-CLI, Claude Code, and your own private copy of the claude-computer template. Then it tells
-you the three things left for a human to do.
+CLI, Claude Code, and the claude-computer product itself. Then it hands over to
+`claude-computer setup`, which makes your instance.
 
 Usage:
   /bin/bash -c "$(curl -fsSL https://claude-computer.com/install.sh)"
@@ -36,54 +37,51 @@ Usage:
   becomes $0, so flags need a placeholder in front of them. Run from a local checkout it is
   just `./install.sh --dry-run`.
 
-With no flags it asks you one question — what your private repo should be called —
-and then does the rest. Every machine you own uses the same answer.
+It asks no question of its own. It installs the product under ~/.local/share/claude-computer
+(one read-only folder per release, never edited), puts one marked block in ~/.zshrc so its
+tools are on your PATH, and runs `claude-computer setup`.
 
 Flags:
-  --dry-run        print every command it would run; change nothing on the machine. It asks
-                   only for the repo name, and only with a terminal and no --name
-  --yes            do not pause for confirmation, and do not ask for the repo name
-  --dir <path>     where the clone goes. Default $HOME/claude-computer whatever --name says,
-                   because the hooks, the permission rules and /setup all assume that path
-  --name <repo>    the name of your private GitHub repo (default: claude-computer). ONE repo
-                   is shared by the whole fleet — pass the same name on every machine
-  --public-clone   do not create a private copy; clone the template read-only, to look first
+  --dry-run        print every command it would run; change nothing on the machine
+  --yes            do not pause for confirmation
+  --source <path|url>
+                   install the product from a local checkout (development and CI) or another
+                   URL, instead of https://github.com/<template>.git. A checkout needs a
+                   release tag: pass --to, and --pre for a prerelease
+  --to <tag>       install this release instead of the newest (vMAJOR.MINOR.PATCH)
+  --pre            let prereleases count when choosing the newest
+  --no-setup       install the product, then stop: run `claude-computer setup` yourself
   --help           this text
   --version        print the version and exit
 
+Gone in 1.0: --name, --dir and --public-clone. Your instance (its folder, ~/claude-computer,
+and its private repo) is made by `claude-computer setup`, which asks for what it needs; the
+installer no longer creates a GitHub repo or clones anything into your home.
+
 Environment:
-  CC_INSTALL_TEMPLATE   template slug to copy from (default: narendranag/claude-computer).
+  CC_INSTALL_TEMPLATE   repo slug the product comes from (default: this template's own repository).
                         Set it if you are installing from a fork.
+  CC_DATA               where the product lives (default: ~/.local/share/claude-computer)
+  CC_HOME               where your instance lives (default: ~/claude-computer); the .zshrc
+                        block exports it
   NO_COLOR              set to anything to turn colour off.
 
 A real run needs a terminal on stdin, which is why the command above is
-`bash -c "$(curl …)"` and not `curl … | bash`: the Homebrew installer's sudo prompt and
-`gh auth login` both read from the terminal, and a pipe takes it away. `--help` and
-`--version` change nothing and ask nothing. `--dry-run` changes nothing either, and down a
-pipe it asks nothing — with a terminal it asks the repo-name question, which changes nothing.
+`bash -c "$(curl …)"` and not `curl … | bash`: the Homebrew installer's sudo prompt, `gh auth
+login` and `claude-computer setup` all read from the terminal, and a pipe takes it away.
+`--help` and `--version` change nothing and ask nothing; `--dry-run` changes nothing either,
+and works down a pipe.
 
-One repo, every machine. The repo name is not how a machine is identified: that is the
-hostname, `scutil --get LocalHostName`, which becomes docs/machines/<host>.md inside the one
-shared repo. Run this on a second machine with the same --name and it clones that repo
-rather than creating a second one.
-
-A repo of the right name is not automatically your instance: on the template owner's account
-it IS the template, and on a contributor's it is most likely a public fork. Before cloning
-an existing repo as your fleet brain, this checks that it is private and not a template. An
-interactive run asks for another name; otherwise it stops with exit 6 — your instance holds
-a map of your machines.
-
-Exit codes: 0 ok · 1 a step failed · 2 usage, a real run with no terminal, or no usable repo
-name after three tries · 3 not macOS · 4 something is already at the target directory · 5 the
-Command Line Tools installer never finished · 6 the repo of that name is not a private
-instance.
+Exit codes: 0 ok · 1 a step failed · 2 usage, or a real run with no terminal · 3 not macOS ·
+5 the Command Line Tools installer never finished · 75 the product's repository could not be
+reached: try later.
 EOF
 }
 
 # ---------------------------------------------------------------------------
-# Test-only overrides. These exist so tests/install-dry-run.sh can simulate a machine
-# without weakening any real check: unset (the default on a real Mac) every probe below
-# behaves exactly as written. Do not set them by hand.
+# Test-only overrides. These exist so tests/install-dry-run.sh and tests/install-product.sh
+# can simulate a machine without weakening any real check: unset (the default on a real Mac)
+# every probe below behaves exactly as written. Do not set them by hand.
 #   CC_INSTALL_TEST_TTY             1 = pretend stdin is a terminal
 #   CC_INSTALL_TEST_UNAME_S         value of `uname -s`
 #   CC_INSTALL_TEST_ARCH            value of `uname -m`
@@ -94,7 +92,11 @@ EOF
 #   CC_INSTALL_TEST_ADMIN           yes | no
 #   CC_INSTALL_TEST_DISK_KB         free KB to report instead of asking df
 #   CC_INSTALL_TEST_SKIP_NET        1 = skip the reachability probe
-#   CC_INSTALL_TEST_HOSTNAME        value of `scutil --get LocalHostName`
+#   CC_INSTALL_TEST_ONLY_PRODUCT    1 = run only phase 5 (the product), the ~/.zshrc block and
+#                                   the handover: no preflight, no Command Line Tools, Homebrew,
+#                                   gh or Claude Code. For a throwaway HOME; never on a real Mac
+#   CC_INSTALL_TEST_SETUP_BIN       a program to run as `<it> setup` instead of
+#                                   claude-computer's own setup
 # ---------------------------------------------------------------------------
 
 # ---- output ---------------------------------------------------------------
@@ -118,18 +120,21 @@ needs_you() { printf '  %s!%s %s\n' "$C_Y" "$C_0" "$*"; }
 # ---- flags ----------------------------------------------------------------
 DRY=0
 ASSUME_YES=0
-PUBLIC_CLONE=0
-NAME="claude-computer"
-NAME_GIVEN=0
-DIR=""
+SOURCE=""
+TO=""
+PRE=0
+NO_SETUP=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run)      DRY=1; shift ;;
     --yes|-y)       ASSUME_YES=1; shift ;;
-    --public-clone) PUBLIC_CLONE=1; shift ;;
-    --dir)          [ $# -ge 2 ] || die 2 "--dir needs a path"; DIR="$2"; shift 2 ;;
-    --name)         [ $# -ge 2 ] || die 2 "--name needs a repo name"; NAME="$2"; NAME_GIVEN=1; shift 2 ;;
+    --source)       [ $# -ge 2 ] || die 2 "--source needs a path or a URL"; SOURCE="$2"; shift 2 ;;
+    --to)           [ $# -ge 2 ] || die 2 "--to needs a release tag"; TO="$2"; shift 2 ;;
+    --pre)          PRE=1; shift ;;
+    --no-setup)     NO_SETUP=1; shift ;;
+    --name|--dir|--public-clone)
+      die 2 "$1 is gone in 1.0: the product installs under ~/.local/share/claude-computer, and \`claude-computer setup\` makes your instance, its folder and its private repo. Run it with no such flag." ;;
     -h|--help)      usage; exit 0 ;;
     --version)      say "install.sh $VERSION"; exit 0 ;;
     --)             shift ;;
@@ -137,16 +142,34 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-# The directory is load-bearing in a way the repo name is not. The hooks fall back to
-# ~/claude-computer through CC_HOME, every rule in settings/base.json is written
-# against ~/claude-computer/bin/…, and /setup refuses to run anywhere else. So --name moves
-# the repo on GitHub and nothing on disk: the default destination is ~/claude-computer
-# whatever the repo is called, and only an explicit --dir changes it.
-[ -n "$DIR" ] || DIR="$HOME/claude-computer"
-case "$DIR" in /*) ;; *) DIR="$PWD/$DIR" ;; esac
-PARENT="$(dirname "$DIR")"
-DISPLAY_DIR="$DIR"
-case "$DIR" in "$HOME"/*) DISPLAY_DIR="~${DIR#"$HOME"}" ;; esac
+case "$TO" in
+  "") ;;
+  v[0-9]*.[0-9]*.[0-9]*) ;;
+  *) die 2 "--to wants a release tag like v1.0.0, not '$TO'" ;;
+esac
+
+# Where things go. CC_DATA and CC_HOME are the same variables bin/claude-computer reads, with
+# the same defaults; the installer only has to agree with it.
+DATA="${CC_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/claude-computer}"
+INSTANCE="${CC_HOME:-$HOME/claude-computer}"
+PRODUCT_URL="https://github.com/$TEMPLATE.git"
+
+tilde() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
+
+# --source: an existing folder is a checkout; anything else must look like a URL.
+SOURCE_KIND="default"
+if [ -n "$SOURCE" ]; then
+  if [ -d "$SOURCE" ]; then
+    SOURCE="$(cd "$SOURCE" && pwd -P)"
+    SOURCE_KIND="checkout"
+  else
+    case "$SOURCE" in
+      *://*|*@*:*) SOURCE_KIND="url" ;;
+      *) die 2 "--source: no such folder, and not a URL: $SOURCE" ;;
+    esac
+  fi
+fi
+
 
 # ---- traps ----------------------------------------------------------------
 STEP="starting up"
@@ -204,232 +227,6 @@ if ! is_tty; then
     exit 2
   fi
 fi
-
-# ---- the repo -------------------------------------------------------------
-# One private repo, shared by the whole fleet. --name is that repo's name on GitHub and
-# nothing else: a machine is identified inside the repo by its hostname, so every machine
-# passes — or answers with — the same name, and the laptop can see and fix the Mini.
-
-GH_ACCOUNT=""
-
-# Always owner-qualified once the account is known: a bare `gh repo view <name>` run from
-# inside some other git repo can resolve against that repo's remote rather than the account.
-REPO_SLUG="$NAME"
-set_repo_slug() {
-  if [ -n "$GH_ACCOUNT" ]; then REPO_SLUG="$GH_ACCOUNT/$NAME"; else REPO_SLUG="$NAME"; fi
-}
-gh_repo_exists() {
-  set_repo_slug
-  gh repo view "$REPO_SLUG" >/dev/null 2>&1
-}
-
-# A repo of the right *name* is not necessarily an instance. On the template owner's account
-# `claude-computer` IS the template; on a contributor's it is most likely a public fork of
-# it. Cloning either as your fleet brain would put a map of your machines — hostnames, ports,
-# what is installed and listening — into a public repo. So the name is not enough: ask what
-# the repo actually is.
-#
-# `gh --jq` is gh's own built-in, so this needs no jq on the machine; jq arrives much later,
-# with the Brewfile.
-REPO_PRIVATE=""; REPO_FORK=""; REPO_TEMPLATE=""; REPO_PARENT=""
-gh_repo_facts() {
-  local out
-  set_repo_slug
-  out="$(gh repo view "$REPO_SLUG" --json isPrivate,isFork,isTemplate,parent \
-    --jq '[.isPrivate, .isFork, .isTemplate, (.parent.nameWithOwner // "")] | @tsv' 2>/dev/null)" || return 1
-  [ -n "$out" ] || return 1
-  REPO_PRIVATE="$(printf '%s' "$out" | cut -f1)"
-  REPO_FORK="$(printf '%s' "$out" | cut -f2)"
-  REPO_TEMPLATE="$(printf '%s' "$out" | cut -f3)"
-  REPO_PARENT="$(printf '%s' "$out" | cut -f4)"
-  return 0
-}
-
-# ok | template | public | privatefork
-REPO_VERDICT=""
-classify_repo() {
-  if [ "$REPO_TEMPLATE" = "true" ] || [ "$REPO_SLUG" = "$TEMPLATE" ]; then
-    REPO_VERDICT="template"
-  elif [ "$REPO_PRIVATE" != "true" ]; then
-    REPO_VERDICT="public"
-  elif [ "$REPO_FORK" = "true" ]; then
-    REPO_VERDICT="privatefork"
-  else
-    REPO_VERDICT="ok"
-  fi
-}
-
-# Why an existing repo of that name cannot be the fleet brain. Printed before anything on
-# the machine has changed, by both the refusal and the re-ask.
-explain_unsuitable_repo() {
-  case "$REPO_VERDICT" in
-    template)
-      err "$REPO_SLUG is a template repository, not an instance."
-      say "That is the thing you copy, not the copy. Give your instance another name — and use"
-      say "the same name on every machine you own:"
-      say ""
-      say "  … -- --name sys-admin --dir ~/claude-computer"
-      say ""
-      ;;
-    public)
-      err "$REPO_SLUG is public."
-      if [ "$REPO_FORK" = "true" ]; then
-        say "It looks like a public fork${REPO_PARENT:+ of $REPO_PARENT}, not a private instance."
-      fi
-      say "Your instance holds a map of your machines — hostnames, ports, what is installed and"
-      say "listening — so it has to be private. Either give the instance another name, using the"
-      say "same name on every machine you own:"
-      say ""
-      say "  … -- --name sys-admin --dir ~/claude-computer"
-      say ""
-      say "or make this one private first:  gh repo edit $REPO_SLUG --visibility private"
-      ;;
-  esac
-}
-
-refuse_unsuitable_repo() {
-  case "$REPO_VERDICT" in
-    template|public) explain_unsuitable_repo; exit 6 ;;
-  esac
-}
-
-# GitHub's rules, near enough: letters, digits, dot, dash, underscore; not . or ..; ≤100.
-valid_repo_name() {
-  case "$1" in
-    ""|.|..) return 1 ;;
-    *[!A-Za-z0-9._-]*) return 1 ;;
-  esac
-  [ "${#1}" -le 100 ]
-}
-
-# A question changes nothing, so a dry run may ask it; --yes and a pipe may not.
-can_ask() {
-  [ "$ASSUME_YES" -eq 0 ] || return 1
-  is_tty
-}
-
-# read_name <prompt> → NAME_REPLY. Reads stdin, which is the terminal in a real run and the
-# harness's answers under test.
-NAME_REPLY=""
-read_name() {
-  printf '%s' "$1"
-  read -r NAME_REPLY || NAME_REPLY=""
-}
-
-ONE_REPO_LINE="It is ONE repo for every machine you own: use the same name on each."
-
-# The first question the installer asks, and with no flags the only one before the checklist.
-# If gh is already logged in it looks first: an existing private instance of the default name
-# is offered as the Enter answer, and one that cannot be an instance — the template, or the
-# public fork every contributor has — is named as such and not offered.
-ask_repo_name() {
-  local tries=0 offer="" why=""
-
-  if command -v gh >/dev/null 2>&1 && gh auth status >/dev/null 2>&1; then
-    GH_ACCOUNT="$(gh api user --jq .login 2>/dev/null || true)"
-  fi
-
-  if [ -n "$GH_ACCOUNT" ] && gh_repo_exists; then
-    if gh_repo_facts; then classify_repo; else REPO_VERDICT="unknown"; fi
-    case "$REPO_VERDICT" in
-      ok|privatefork) offer="$REPO_SLUG" ;;
-      template) why="it is a template repository, not an instance" ;;
-      public)   why="it is public, and a map of your machines must not go there" ;;
-    esac
-  fi
-  # Nothing learned here may leak into the preflight's own verdict for the chosen name.
-  REPO_VERDICT=""; REPO_PRIVATE=""; REPO_FORK=""; REPO_TEMPLATE=""; REPO_PARENT=""
-
-  say ""
-  if [ -n "$offer" ]; then
-    say "  Found your existing private repo ${C_B}$offer${C_0} — press Enter to use it"
-    say "  (this machine will join that fleet)."
-  elif [ -n "$why" ]; then
-    say "  ${C_Y}$REPO_SLUG exists, but $why.${C_0}"
-    say "  So pick another name for your private repo — for example ${C_B}sys-admin${C_0}."
-  fi
-
-  say "  What should your private repo be called? $ONE_REPO_LINE"
-  while [ "$tries" -lt 3 ]; do
-    tries=$((tries + 1))
-    if [ -n "$why" ]; then
-      read_name "  Repo name: "
-    else
-      read_name "  Repo name [claude-computer]: "
-      [ -n "$NAME_REPLY" ] || NAME_REPLY="claude-computer"
-    fi
-    if valid_repo_name "$NAME_REPLY"; then
-      NAME="$NAME_REPLY"
-      set_repo_slug
-      return 0
-    fi
-    # No default to fall back on here, so an empty answer is not a typo to be corrected.
-    if [ -z "$NAME_REPLY" ]; then
-      warn "it needs a name — there is no default this time. sys-admin would do."
-    else
-      warn "not a usable GitHub repo name: letters, digits, dot, dash and underscore only."
-    fi
-  done
-  die 2 "no usable repo name after three tries."
-}
-
-# The suitability gate said no. Interactively that is a question, not a wall: ask for another
-# name and settle REMOTE_STATE / REPO_VERDICT for it. A scripted run still exits 6.
-reask_or_refuse() {
-  local tries=0
-  if [ "$NAME_GIVEN" -eq 1 ] || ! can_ask; then
-    refuse_unsuitable_repo
-    return 0
-  fi
-  explain_unsuitable_repo
-  say "  Pick another name for your private repo. $ONE_REPO_LINE"
-  while [ "$tries" -lt 3 ]; do
-    tries=$((tries + 1))
-    read_name "  Repo name: "
-    if ! valid_repo_name "$NAME_REPLY"; then
-      warn "not a usable GitHub repo name: letters, digits, dot, dash and underscore only."
-      continue
-    fi
-    NAME="$NAME_REPLY"
-    set_repo_slug
-    if ! gh_repo_exists; then
-      REMOTE_STATE="absent"; REPO_VERDICT=""
-      have "$REPO_SLUG does not exist yet — it will be created from the template"
-      return 0
-    fi
-    if gh_repo_facts; then classify_repo; else REPO_VERDICT="unknown"; fi
-    case "$REPO_VERDICT" in
-      template|public) explain_unsuitable_repo ;;
-      *) REMOTE_STATE="exists"; return 0 ;;
-    esac
-  done
-  die 2 "no usable repo name after three tries."
-}
-
-# ---- this machine's name in the fleet -------------------------------------
-# The repo name plays no part in it: CLAUDE.md has Claude read `scutil --get LocalHostName`
-# and write docs/machines/<host>.md, and tag its commits [<host>].
-local_hostname() {
-  if [ -n "${CC_INSTALL_TEST_HOSTNAME:-}" ]; then printf '%s' "$CC_INSTALL_TEST_HOSTNAME"; return 0; fi
-  scutil --get LocalHostName 2>/dev/null || true
-}
-
-# "Someones-MacBook-Pro" and friends: the name macOS made up, which nobody meant.
-hostname_looks_default() {
-  case "$1" in
-    *MacBook*|*Mac-mini*|*Mac-Studio*|*Mac-Pro*|*iMac*|*MacPro*|*s-Mac*) return 0 ;;
-  esac
-  [ "${#1}" -gt 24 ]
-}
-
-hostname_note() {
-  local h="$1"
-  [ -n "$h" ] || return 0
-  hostname_looks_default "$h" || return 0
-  needs_you "machines are identified by hostname, not by repo name, and \"$h\" is the name macOS"
-  say "    made up. To change it before /setup — yours to run, it needs sudo:"
-  say "      ${C_D}sudo scutil --set LocalHostName mini${C_0}"
-}
 
 # ---- probes ---------------------------------------------------------------
 uname_s() { printf '%s' "${CC_INSTALL_TEST_UNAME_S:-$(uname -s)}"; }
@@ -518,6 +315,239 @@ net_ok() {
   curl -fsS --max-time 10 -o /dev/null "https://github.com" 2>/dev/null
 }
 
+# ---- the product ----------------------------------------------------------
+# Phase 5. The product is installed by its own command, `claude-computer install`, which
+# mirrors the repository under $DATA, checks the newest release out read-only, links the
+# tools and builds ~/.claude/settings.json. This script only has to get that command onto the
+# machine: from a checkout (--source <path>), or from the release it is about to install.
+DO_UV=0
+BREW_BIN=""
+ZSHRC="$HOME/.zshrc"
+BLOCK_BEGIN="# >>> claude-computer >>>"
+BLOCK_END="# <<< claude-computer <<<"
+
+# The release tags of a repository, lowest first: vMAJOR.MINOR.PATCH, optionally -prerelease.
+release_tags() {
+  git ls-remote --tags --refs "$1" 2>/dev/null |
+    sed -n 's|.*refs/tags/||p' |
+    grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' |
+    sort -t. -k1.2,1n -k2,2n -k3,3n || true
+}
+
+# The newest release to take the installer from: the highest stable tag, or the highest of all
+# with --pre or when the repository has no stable tag yet (the rule claude-computer applies).
+newest_release() {
+  local all stable
+  all="$(release_tags "$1")"
+  stable="$(printf '%s\n' "$all" | grep -v -- '-' || true)"
+  if [ -n "$stable" ] && [ "$PRE" -eq 0 ]; then
+    printf '%s\n' "$stable" | tail -n 1
+  else
+    printf '%s\n' "$all" | tail -n 1
+  fi
+}
+
+# The ~/.zshrc block. $HOME stays a variable in it, so the file survives a rename of the home
+# folder. The two PATH entries are added only when they are not there already, which is what
+# lets dotfiles/zshrc (linked by setup, replacing ~/.zshrc) carry the same lines without a
+# second copy of either entry when both are present.
+block_text() {
+  local data_default="$DATA"
+  case "$DATA" in "$HOME"/*) data_default="\$HOME${DATA#"$HOME"}" ;; esac
+  cat <<EOF
+$BLOCK_BEGIN
+# Added by the claude-computer installer; it rewrites only what is between these two lines.
+export CC_HOME="\${CC_HOME:-\$HOME/claude-computer}"
+for _cc_dir in "\${CC_DATA:-$data_default}/bin" "\$CC_HOME/bin"; do
+  case ":\$PATH:" in
+    *":\$_cc_dir:"*) ;;
+    *) [ -d "\$_cc_dir" ] && PATH="\$_cc_dir:\$PATH" ;;
+  esac
+done
+unset _cc_dir
+export PATH
+$BLOCK_END
+EOF
+}
+
+# Add the block, or bring an existing one up to date. Idempotent; never replaces the file.
+add_shell_block() {
+  local blk tmp
+  if [ -L "$ZSHRC" ]; then
+    info "  $ZSHRC is a link (your dotfiles, from setup): not touching it — they set the same PATH"
+    return 0
+  fi
+  if [ "$DRY" -eq 1 ]; then
+    say "  Adding one marked block to $(tilde "$ZSHRC") — your own lines are not touched, and a block that is there is rewritten in place:"
+    block_text | while IFS= read -r line; do show "$line"; done
+    return 0
+  fi
+  blk="$(mktemp "${TMPDIR:-/tmp}/cc-zshrc-block.XXXXXX")"
+  block_text > "$blk"
+  if [ -f "$ZSHRC" ] && grep -qxF "$BLOCK_BEGIN" "$ZSHRC"; then
+    if ! grep -qxF "$BLOCK_END" "$ZSHRC"; then
+      warn "$ZSHRC has the opening line of the claude-computer block but not the closing one: left alone. Fix it by hand, then run this again."
+      rm -f "$blk"
+      return 0
+    fi
+    tmp="$(mktemp "${TMPDIR:-/tmp}/cc-zshrc.XXXXXX")"
+    awk -v b="$BLOCK_BEGIN" -v e="$BLOCK_END" -v blk="$blk" '
+      $0 == b { while ((getline l < blk) > 0) print l; skip = 1; next }
+      skip && $0 == e { skip = 0; next }
+      !skip { print }
+    ' "$ZSHRC" > "$tmp"
+    if [ "$(cat "$tmp")" = "$(cat "$ZSHRC")" ]; then
+      info "  $(tilde "$ZSHRC") already has the block, up to date"
+    else
+      cat "$tmp" > "$ZSHRC"
+      say "  Updated the claude-computer block in $(tilde "$ZSHRC")"
+    fi
+    rm -f "$tmp"
+  else
+    if [ -s "$ZSHRC" ]; then printf '\n' >> "$ZSHRC"; fi
+    cat "$blk" >> "$ZSHRC"
+    say "  Added the claude-computer block to $(tilde "$ZSHRC"): ~/claude-computer/bin, then $(tilde "$DATA")/bin, on your PATH, and CC_HOME."
+  fi
+  rm -f "$blk"
+}
+
+install_product() {
+  local boot="" tmpdir="" tag="$TO" src rc=0
+  local -a args
+  STEP="the product"
+
+  # uv runs bin/claude-computer (its shebang). Nothing else here needs it.
+  if [ "$DO_UV" -eq 1 ]; then
+    say "  Installing uv, which runs claude-computer. No password needed."
+    run "$BREW_BIN" install uv
+  fi
+
+  case "$SOURCE_KIND" in
+    checkout)
+      boot="$SOURCE"
+      src="$SOURCE"
+      say "  Installing the product from the checkout at $SOURCE (--source)."
+      [ -x "$boot/bin/claude-computer" ] || die 1 "$SOURCE has no executable bin/claude-computer — it is not a claude-computer checkout"
+      ;;
+    *)
+      src="${SOURCE:-$PRODUCT_URL}"
+      say "  Fetching the installer from $src — the release it is about to install."
+      if [ "$DRY" -eq 1 ]; then
+        if [ -z "$tag" ]; then
+          show "git ls-remote --tags --refs $src      # → the newest release tag"
+          tag="<newest release>"
+        fi
+        tmpdir="<a temporary folder>"
+        show "git clone --quiet --depth 1 --branch $tag $src $tmpdir/product"
+      else
+        if [ -z "$tag" ]; then
+          tag="$(newest_release "$src")"
+          if [ -z "$tag" ]; then
+            err "could not read the releases of $src — no network, or it has no release tag (vMAJOR.MINOR.PATCH)."
+            say "Nothing was changed by this step. Try again in a minute."
+            exit 75
+          fi
+        fi
+        say "  Release: $tag"
+        tmpdir="$(mktemp -d "${TMPDIR:-/tmp}/cc-install.XXXXXX")"
+        if ! git clone --quiet --depth 1 --branch "$tag" "$src" "$tmpdir/product" >/dev/null 2>&1; then
+          rm -rf "$tmpdir"
+          err "could not fetch $tag from $src."
+          say "Nothing was changed by this step. Try again in a minute."
+          exit 75
+        fi
+      fi
+      boot="$tmpdir/product"
+      ;;
+  esac
+
+  args=(install --source "$src")
+  # With a fetched release, that release is what gets installed; --to only pins another one.
+  [ -z "$TO" ] || args+=(--to "$TO")
+  [ "$PRE" -eq 0 ] || args+=(--pre)
+
+  say "  claude-computer install mirrors the repository, checks the release out read-only under"
+  say "  $(tilde "$DATA"), links its tools, builds ~/.claude/settings.json and adds Claude's plugin."
+  if [ "$DRY" -eq 1 ]; then
+    show "$boot/bin/claude-computer ${args[*]}"
+    [ -z "$tmpdir" ] || show "rm -rf $tmpdir"
+  else
+    "$boot/bin/claude-computer" "${args[@]}" || rc=$?
+    [ -z "$tmpdir" ] || rm -rf "$tmpdir"
+    case "$rc" in
+      0) ;;
+      75) err "claude-computer install could not reach the repository."; say "Try again in a minute: nothing is half-installed that a re-run cannot finish."; exit 75 ;;
+      *) die 1 "claude-computer install stopped (exit $rc) — its output above says why. Re-running this is safe." ;;
+    esac
+    [ -f "$DATA/bin/claude-computer" ] || die 1 "claude-computer install finished but $(tilde "$DATA")/bin/claude-computer is not there"
+    say "  ${C_G}✓${C_0} the product is installed ($(tilde "$DATA")/bin has its tools)"
+  fi
+
+  STEP="your PATH"
+  add_shell_block
+}
+
+# The handover: setup makes the instance. Its exit 2 is a stub in a release that has no setup
+# yet, or a question it could not ask: either way, not a failed install.
+handover() {
+  local setup rc=0
+  STEP="the handover"
+  setup="${CC_INSTALL_TEST_SETUP_BIN:-$DATA/bin/claude-computer}"
+
+  head2 "Done. The product is installed; setup makes it yours."
+
+  if [ "$DRY" -eq 1 ]; then
+    show "$(tilde "$DATA")/bin/claude-computer setup"
+    return 0
+  fi
+  # This process's own PATH, so what setup starts finds the tools without a new shell.
+  PATH="$INSTANCE/bin:$DATA/bin:$PATH"
+  export PATH
+
+  if [ "$NO_SETUP" -eq 1 ] || ! is_tty; then
+    say "  Next: open a new terminal window, then run ${C_B}claude-computer setup${C_0}."
+    return 0
+  fi
+
+  say "  Next is ${C_B}claude-computer setup${C_0}: it names this Mac and makes your instance, ${C_B}$(tilde "$INSTANCE")${C_0}."
+  say "  It asks for what it needs. Every login and every password stays yours."
+  say ""
+  "$setup" setup || rc=$?
+  say ""
+  case "$rc" in
+    0)
+      say "  ${C_G}✓${C_0} setup is done."
+      say "  Open a new terminal window (or run ${C_B}exec zsh -l${C_0}), then ${C_B}cd $(tilde "$INSTANCE") && claude${C_0}."
+      say "  Log in to Claude Code and check the status line reads ${C_B}⏵⏵ auto mode on${C_0};"
+      say "  Shift+Tab cycles the modes. Never ${C_B}bypass permissions${C_0}."
+      ;;
+    2)
+      say "  This release's ${C_B}claude-computer setup${C_0} is not ready yet (it exited 2: no setup in it, or a"
+      say "  question it could not ask). The product is installed either way. Next:"
+      say "    open a new terminal window, then run ${C_B}claude-computer setup${C_0}"
+      say "    — or, once this release has it, ${C_B}claude-computer update${C_0} first."
+      ;;
+    *)
+      warn "claude-computer setup stopped (exit $rc); its output above says why."
+      say "  The product is installed and setup is safe to run again: ${C_B}claude-computer setup${C_0}"
+      trap - ERR
+      exit 1
+      ;;
+  esac
+  info "  This script does not start Claude Code for you, and sets no permission mode. You do."
+}
+
+# The test seam: phase 5, the ~/.zshrc block and the handover, and nothing else. See the list
+# of CC_INSTALL_TEST_* variables above.
+if [ "${CC_INSTALL_TEST_ONLY_PRODUCT:-0}" = "1" ]; then
+
+  head2 "5/5 The product"
+  install_product
+  handover
+  trap - ERR
+  exit 0
+fi
+
 # ---- preflight ------------------------------------------------------------
 STEP="preflight"
 
@@ -525,18 +555,13 @@ say ""
 say "${C_B}claude-computer installer${C_0} ${C_D}$VERSION${C_0}"
 if [ "$DRY" -eq 1 ]; then say "${C_Y}dry run — nothing on this machine will change.${C_0}"; fi
 
-# The one question, and only when nobody has answered it already. A dry run may ask it: a
-# question changes nothing, and seeing the real repo name in the plan is the point of one.
-# Not on a machine this installer is about to refuse: the macOS check is two lines below.
-if [ "$NAME_GIVEN" -eq 0 ] && [ "$PUBLIC_CLONE" -eq 0 ] && [ "$(uname_s)" = "Darwin" ] && can_ask; then
-  ask_repo_name
-else
-  set_repo_slug
-fi
 
-say ""
-say "${C_D}template: $TEMPLATE${C_0}"
-say "${C_D}repo: ${GH_ACCOUNT:+$GH_ACCOUNT/}$NAME · directory: $DISPLAY_DIR${C_0}"
+case "$SOURCE_KIND" in
+  checkout) say "${C_D}product: the checkout at $SOURCE (--source)${C_0}" ;;
+  url)      say "${C_D}product: $SOURCE (--source)${C_0}" ;;
+  *)        say "${C_D}product: $TEMPLATE${C_0}" ;;
+esac
+say "${C_D}installs to: $(tilde "$DATA") · your instance (made by setup): $(tilde "$INSTANCE")${C_0}"
 
 head2 "The machine"
 
@@ -580,13 +605,17 @@ else
   needs_you "could not reach github.com — check your connection before continuing"
 fi
 
+
 head2 "What it will fetch"
 say "  $BREW_INSTALLER_URL   ${C_D}(the official Homebrew installer)${C_0}"
-say "  https://github.com/$TEMPLATE            ${C_D}(your copy of the template)${C_0}"
-say "  ${C_D}whatever brew and gh download for gh and the Claude Code cask${C_0}"
+case "$SOURCE_KIND" in
+  checkout) say "  ${C_D}the product: nothing — it is installed from the checkout you named${C_0}" ;;
+  url)      say "  $SOURCE   ${C_D}(the product: its newest release)${C_0}" ;;
+  *)        say "  $PRODUCT_URL   ${C_D}(the product: its newest release)${C_0}" ;;
+esac
+say "  ${C_D}whatever brew and gh download for gh, uv and the Claude Code cask${C_0}"
 
 head2 "What is already here"
-
 DO_CLT=0
 if clt_ok; then
   have "Xcode Command Line Tools ($(xcode-select -p 2>/dev/null))"
@@ -652,12 +681,19 @@ else
   will "Claude Code (brew install --cask claude-code)"
 fi
 
+if command -v uv >/dev/null 2>&1; then
+  have "uv ($(command -v uv))"
+else
+  DO_UV=1
+  will "uv (brew install uv) — claude-computer runs on it"
+fi
+
 # Reading the git identity means running git, which before step 1 is the shim. A warning
-# either way: /setup asks for these, and nothing before then makes a commit.
+# either way: setup asks for these, and nothing before then makes a commit.
 report_git_identity() {
   local n e
   if ! clt_ok; then
-    needs_you "git identity — checked once the Command Line Tools are in; /setup asks for it either way"
+    needs_you "git identity — checked once the Command Line Tools are in; setup asks for it either way"
     return 0
   fi
   n="$(git config --global user.name 2>/dev/null || true)"
@@ -665,141 +701,38 @@ report_git_identity() {
   if [ -n "$n" ] && [ -n "$e" ]; then
     have "git identity: $n <$e>"
   else
-    needs_you "git has no global user.name/user.email — /setup will ask you for them later"
+    needs_you "git has no global user.name/user.email — setup will ask you for them later"
   fi
 }
 report_git_identity
 
-# A clone of our own repo with no CLAUDE.md in it is the wreckage of a run that gave up
-# while GitHub was still copying the template. It is resumable, not an obstruction, so it
-# must not be mistaken for someone else's directory and refused with exit 4.
-#
-# The origin is read out of .git/config with grep rather than `git remote get-url`, because
-# this runs before step 1, where git is the shim. Nothing here executes git.
-unfinished_clone() {
-  [ -d "$DIR/.git" ] || return 1
-  [ -f "$DIR/CLAUDE.md" ] && return 1
-  [ -f "$DIR/.git/config" ] || return 1
-  grep -qE "url *=.*[/:]$NAME(\.git)?\$" "$DIR/.git/config" 2>/dev/null
-}
 
-# The destination, and whether a repo of that name already exists on the account.
-# "existing remote, no local clone" is exactly the documented second-machine path.
-DIR_STATE="none"
-if [ -e "$DIR" ]; then
-  if [ -d "$DIR/.git" ] && [ -f "$DIR/CLAUDE.md" ]; then
-    DIR_STATE="clone"
-    have "$DIR is already a claude-computer clone — leaving it as it is"
-  elif unfinished_clone; then
-    DIR_STATE="unfinished"
-    will "$DIR is a clone of $NAME that GitHub had not finished filling — resuming it"
-  elif [ -d "$DIR" ] && [ -z "$(ls -A "$DIR" 2>/dev/null)" ]; then
-    DIR_STATE="empty"
-    will "$DIR exists but is empty — cloning into it"
-  else
-    DIR_STATE="occupied"
-  fi
-fi
-
-REMOTE_STATE="unknown"
-if [ "$PUBLIC_CLONE" -eq 1 ]; then
-  REMOTE_STATE="skipped"
-elif [ "$DO_GH_AUTH" -eq 0 ] && command -v gh >/dev/null 2>&1; then
-  if gh_repo_exists; then REMOTE_STATE="exists"; else REMOTE_STATE="absent"; fi
-fi
-
-# What the existing repo actually is. An existing local clone is only warned about: /setup
-# and the Stop hook have their own guard against pushing a map to a public remote, and the
-# clone is already on disk either way, so refusing here would stop a machine that is
-# otherwise fine. A repo we are about to clone fresh is refused outright.
-if [ "$REMOTE_STATE" = "exists" ]; then
-  if gh_repo_facts; then
-    classify_repo
-    if [ "$DIR_STATE" = "clone" ]; then
-      case "$REPO_VERDICT" in
-        template) needs_you "the clone at $DIR points at $REPO_SLUG, which is a TEMPLATE repo — check its origin before /setup pushes anything" ;;
-        public) needs_you "the clone at $DIR points at $REPO_SLUG, which is PUBLIC — a machine map must not be pushed there; fix its origin before /setup" ;;
-      esac
-    fi
-  else
-    REPO_VERDICT="unknown"
-  fi
-fi
-
-head2 "Your copy"
-if [ "$PUBLIC_CLONE" -eq 1 ]; then
-  will "read-only clone of $TEMPLATE into $DIR (--public-clone: no repo of your own)"
-elif [ "$DIR_STATE" = "clone" ]; then
-  have "nothing to create — $DIR is already there"
-elif [ "$DIR_STATE" = "unfinished" ]; then
-  # Resuming still means filling a local clone from a remote, so the remote still has to be
-  # an instance and not the template or a public fork. The verdict comes first, as it does on
-  # the exists-remote path below: promising to finish the clone off and then refusing in the
-  # next breath reads like a bug.
-  case "$REPO_VERDICT" in
-    template)
-      needs_you "$REPO_SLUG is a TEMPLATE repo, not an instance — the half-filled clone at $DIR cannot be finished off from it"
-      refuse_unsuitable_repo
-      ;;
-    public)
-      needs_you "$REPO_SLUG is PUBLIC — a machine map must not be pushed there, so the half-filled clone at $DIR cannot be your instance"
-      refuse_unsuitable_repo
-      ;;
-  esac
-  will "the half-filled clone at $DIR finished off — no new repo is created"
-elif [ "$DIR_STATE" = "occupied" ]; then
-  err "$DIR already exists and is not a claude-computer clone."
-  say "Move it aside, or pass --dir <somewhere else>, and run this again."
-  exit 4
-elif [ "$REMOTE_STATE" = "exists" ]; then
-  # The verdict comes first: promising to clone it and then refusing in the next breath reads
-  # like a bug. An unsuitable repo gets a ! line naming the problem, then the refusal — or,
-  # interactively, another go at the name.
-  case "$REPO_VERDICT" in
-    template)
-      needs_you "$REPO_SLUG exists on GitHub but is a TEMPLATE repo, not an instance — nothing can be cloned from it as your fleet brain"
-      reask_or_refuse
-      ;;
-    public)
-      needs_you "$REPO_SLUG exists on GitHub but is PUBLIC — a machine map must not be pushed there, so it cannot be your instance"
-      reask_or_refuse
-      ;;
-  esac
-  if [ "$REMOTE_STATE" = "exists" ]; then
-    will "$REPO_SLUG already exists on GitHub — cloning it instead of creating it (this is the second-machine path)"
-    case "$REPO_VERDICT" in
-      privatefork) have "it is a private fork${REPO_PARENT:+ of $REPO_PARENT} — that is fine, using it" ;;
-      ok) have "it is private and not a template — an instance, as expected" ;;
-      unknown) needs_you "could not read whether $REPO_SLUG is private — confirm it is before /setup pushes a machine map to it" ;;
-    esac
-    THIS_HOST="$(local_hostname)"
-    if [ -n "$THIS_HOST" ]; then
-      say "  ${C_D}same repo on every machine: this one will appear as docs/machines/$THIS_HOST.md${C_0}"
-    fi
-    hostname_note "$THIS_HOST"
-  else
-    will "a private $NAME from the $TEMPLATE template, cloned to $DIR"
-  fi
-elif [ "$REMOTE_STATE" = "absent" ]; then
-  will "a private $NAME from the $TEMPLATE template, cloned to $DIR"
-  THIS_HOST="$(local_hostname)"
-  if [ -n "$THIS_HOST" ]; then
-    say "  ${C_D}one repo for the whole fleet: this machine will be docs/machines/$THIS_HOST.md in it${C_0}"
-  fi
-  hostname_note "$THIS_HOST"
+head2 "The product"
+if [ -L "$DATA/current" ]; then
+  have "claude-computer is already installed ($(tilde "$DATA"), release $(basename "$(readlink "$DATA/current")")) — this run repairs the wiring; \`claude-computer update\` is what moves to another release"
 else
-  will "a private $NAME from the $TEMPLATE template, cloned to $DIR (checked after you log in)"
+  will "claude-computer, the product: one read-only folder per release under $(tilde "$DATA"), never edited by you or by an update"
 fi
-
-# The two things people conflate, said plainly and last, after any re-ask has settled the
-# name: the repo is on GitHub and may be called anything; the directory is load-bearing.
-set_repo_slug
-say "  ${C_D}repo: $REPO_SLUG · directory: $DISPLAY_DIR${C_0}"
+if [ -f "$ZSHRC" ] && grep -qxF "$BLOCK_BEGIN" "$ZSHRC" 2>/dev/null; then
+  have "the claude-computer block in $(tilde "$ZSHRC") — brought up to date, nothing else in the file touched"
+elif [ -L "$ZSHRC" ]; then
+  have "$(tilde "$ZSHRC") is a link (your dotfiles) — left alone"
+else
+  will "one marked block in $(tilde "$ZSHRC"): $(tilde "$INSTANCE")/bin, then $(tilde "$DATA")/bin, on your PATH, and CC_HOME. Nothing else in the file is touched"
+fi
+will "\`claude-computer install\` also builds ~/.claude/settings.json and adds Claude's plugin (it refuses, and says how to adopt, if you have edits in that file)"
+if [ -e "$INSTANCE" ]; then
+  have "$(tilde "$INSTANCE") is already there — \`claude-computer setup\` checks it and never overwrites it"
+else
+  will "then \`claude-computer setup\`, which makes your instance at $(tilde "$INSTANCE") — it asks for what it needs"
+fi
 
 head2 "What stays yours"
 say "  Every login and every password. This script never reads, writes or asks for a credential."
 say "  It never runs sudo itself — Homebrew's own installer does that, and shows you what it will do."
-say "  It does not touch ~/.claude, and edits no shell profile but one ${C_D}brew shellenv${C_0} line."
+say "  Outside the tools it installs, it touches three things of yours: one ${C_D}brew shellenv${C_0} line in ~/.zprofile,"
+say "  one marked block in ~/.zshrc, and (through ${C_D}claude-computer install${C_0}) ~/.claude/settings.json and"
+say "  Claude's plugin. It replaces no file, and creates no GitHub repo: setup does, and asks first."
 
 say ""
 if [ "$DRY" -eq 1 ]; then
@@ -906,41 +839,14 @@ fi
 
 if [ "$DO_GH_AUTH" -eq 1 ]; then
   say "  ${C_B}This next bit is yours.${C_0} gh will ask how you want to log in — take the defaults"
-  say "  (GitHub.com, HTTPS, authenticate in a browser). The template creates a per-machine"
-  say "  SSH key of its own later, during /setup; you do not need one now."
+  say "  (GitHub.com, HTTPS, authenticate in a browser). Setup uses gh to make your private"
+  say "  instance repo, so it has to be logged in; you need no SSH key now."
   if [ "$DRY" -eq 1 ]; then
     run gh auth login
   else
     gh auth login
     gh auth status >/dev/null 2>&1 || die 1 "gh is still not logged in — run 'gh auth login' and try again"
     GH_ACCOUNT="$(gh api user --jq .login 2>/dev/null || true)"
-    # Now that we can ask, settle the question preflight had to leave open.
-    if [ "$PUBLIC_CLONE" -eq 0 ] && [ "$REMOTE_STATE" = "unknown" ]; then
-      if gh_repo_exists; then REMOTE_STATE="exists"; else REMOTE_STATE="absent"; fi
-      # The same suitability gate as the preflight, which could not run it before the login.
-      # Still before anything of yours is touched: only gh and brew have run so far.
-      if [ "$REMOTE_STATE" = "exists" ]; then
-        if gh_repo_facts; then classify_repo; else REPO_VERDICT="unknown"; fi
-        case "$REPO_VERDICT" in
-          template|public)
-            if [ "$DIR_STATE" = "clone" ]; then
-              needs_you "$REPO_SLUG is not a private instance — check the clone's origin before /setup pushes a map"
-            else
-              reask_or_refuse
-            fi
-            ;;
-          privatefork) info "  $REPO_SLUG is a private fork${REPO_PARENT:+ of $REPO_PARENT} — using it" ;;
-        esac
-      fi
-      if [ "$REMOTE_STATE" = "exists" ] && [ "$DIR_STATE" != "clone" ]; then
-        info "  $REPO_SLUG already exists — this is the second-machine path: it will be cloned, not created"
-        THIS_HOST="$(local_hostname)"
-        if [ -n "$THIS_HOST" ]; then
-          info "  same repo on every machine: this one will appear as docs/machines/$THIS_HOST.md"
-        fi
-        hostname_note "$THIS_HOST"
-      fi
-    fi
   fi
 else
   info "  already logged in${GH_ACCOUNT:+ as $GH_ACCOUNT}"
@@ -957,158 +863,12 @@ else
   info "  already installed — not adding a second copy"
 fi
 
-# ---- e. your private copy -------------------------------------------------
-STEP="your copy of the template"
-head2 "5/5 Your copy of the template"
-
-# /setup deletes .template when it turns a fresh copy into your instance, so a clone of a
-# repo you already ran /setup on will not have it. Only a straight-from-the-template copy
-# is required to.
-WANT_TEMPLATE_MARK=1
-
-# `gh repo create --template` returns before GitHub has finished copying the template into
-# the new repo, so a clone issued straight afterwards can come back empty — "You appear to
-# have cloned an empty repository". gh's own --clone flag retries internally; since we clone
-# separately so that --dir can point anywhere, we have to do the waiting ourselves.
-#
-# An empty clone has origin set and an unborn branch, so `pull --ff-only` fails on it with
-# no upstream. Fetch first, work out the default branch from origin/HEAD, and check it out.
-# Everything is best-effort: whether CLAUDE.md turned up is the only real answer.
-wait_for_template_copy() {
-  local waited=0 br=""
-  if [ -f "$DIR/CLAUDE.md" ]; then return 0; fi
-  say "  Waiting for GitHub to finish copying the template…"
-  while [ "$waited" -lt 60 ]; do
-    sleep 5
-    waited=$((waited + 5))
-    git -C "$DIR" fetch --quiet origin >/dev/null 2>&1 || true
-    br="$(git -C "$DIR" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)"
-    br="${br#origin/}"
-    if [ -z "$br" ]; then
-      br="$(git -C "$DIR" symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
-    fi
-    [ -n "$br" ] || br="main"
-    git -C "$DIR" checkout --quiet -B "$br" "origin/$br" >/dev/null 2>&1 ||
-      git -C "$DIR" pull --ff-only --quiet >/dev/null 2>&1 || true
-    if [ -f "$DIR/CLAUDE.md" ]; then
-      say "  ${C_G}✓${C_0} the copy arrived (after ${waited}s)"
-      return 0
-    fi
-  done
-  return 1
-}
-
-NEED_WAIT=0
-
-if [ "$DIR_STATE" = "clone" ]; then
-  info "  $DIR is already there — skipping"
-  WANT_TEMPLATE_MARK=0
-elif [ "$DIR_STATE" = "unfinished" ]; then
-  say "  Finishing the clone at $DIR that the last run left half-filled."
-  WANT_TEMPLATE_MARK=0
-  NEED_WAIT=1
-elif [ "$PUBLIC_CLONE" -eq 1 ]; then
-  say "  Read-only clone of $TEMPLATE. Nothing is created on your account."
-  run git clone "https://github.com/$TEMPLATE.git" "$DIR"
-elif [ "$REMOTE_STATE" = "exists" ]; then
-  say "  $NAME already exists on your account — cloning it rather than creating a second one."
-  say "  (This is the second-machine path: the repo already knows your fleet.)"
-  run gh repo clone "$REPO_SLUG" "$DIR"
-  WANT_TEMPLATE_MARK=0
-else
-  say "  Creating a private $NAME from $TEMPLATE, then cloning it to $DIR."
-  run mkdir -p "$PARENT"
-  # Two commands rather than the README's single `--clone`, so that --dir can point anywhere
-  # and not just at ./<name> in the current directory.
-  run gh repo create "$NAME" --template "$TEMPLATE" --private
-  # Belt and braces: confirm what was actually created is private before a machine map is
-  # ever written into it. An org default or a flag that silently did not take would
-  # otherwise only show up much later, in a public repo.
-  if [ "$DRY" -eq 0 ]; then
-    if ! gh_repo_facts; then
-      die 6 "cannot confirm $REPO_SLUG is private — refusing to clone it as your fleet brain"
-    elif [ "$REPO_PRIVATE" != "true" ]; then
-      err "$REPO_SLUG was created but is not private."
-      say "Your instance holds a map of your machines, so this stops here. Fix it with:"
-      say "  gh repo edit $REPO_SLUG --visibility private"
-      say "then run this again — it will take the 'already exists → clone' path."
-      exit 6
-    fi
-    say "  ${C_G}✓${C_0} $REPO_SLUG is private"
-  fi
-  run gh repo clone "$NAME" "$DIR"
-  NEED_WAIT=1
-fi
-
-if [ "$NEED_WAIT" -eq 1 ]; then
-  if [ "$DRY" -eq 1 ]; then
-    show "# then poll the clone for up to 60s while GitHub copies the template"
-  elif ! wait_for_template_copy; then
-    err "GitHub has not finished copying the template into $NAME after 60 seconds."
-    say "Nothing is broken and re-running is safe: the repo exists now, so the next run takes"
-    say "the 'already exists → clone' path and picks up the half-filled clone at $DIR."
-    exit 1
-  fi
-fi
-
-if [ "$DRY" -eq 0 ]; then
-  for f in CLAUDE.md docs/FIRST-PROMPT.md; do
-    [ -e "$DIR/$f" ] || die 1 "the clone at $DIR is missing $f — it is not a copy of $TEMPLATE"
-  done
-  if [ "$WANT_TEMPLATE_MARK" -eq 1 ]; then
-    [ -e "$DIR/.template" ] || die 1 "the clone at $DIR has no .template — the copy did not come from $TEMPLATE"
-    say "  ${C_G}✓${C_0} CLAUDE.md, docs/FIRST-PROMPT.md and .template are all there"
-  else
-    say "  ${C_G}✓${C_0} CLAUDE.md and docs/FIRST-PROMPT.md are there"
-  fi
-fi
-# gitleaks scans every commit; without this the hook is inert.
-run git -C "$DIR" config core.hooksPath .githooks
+# ---- e. the product -------------------------------------------------------
+head2 "5/5 The product"
+install_product
 
 # ---- handover -------------------------------------------------------------
-STEP="the handover"
-head2 "Done. Three things left, and they are all yours."
-
-FIRST_PROMPT=""
-if [ -f "$DIR/docs/FIRST-PROMPT.md" ]; then
-  # The first fenced ```text block of the repo's own FIRST-PROMPT.md, so this can never
-  # drift from the file the README points at.
-  FIRST_PROMPT="$(awk '
-    /^```text$/ { if (!seen) { seen = 1; inb = 1; next } }
-    inb && /^```/ { exit }
-    inb { print }
-  ' "$DIR/docs/FIRST-PROMPT.md")"
-fi
-
-if [ -n "$FIRST_PROMPT" ] && command -v pbcopy >/dev/null 2>&1; then
-  if [ "$DRY" -eq 1 ]; then
-    show "awk '/^\`\`\`text\$/…' $DIR/docs/FIRST-PROMPT.md | pbcopy"
-  else
-    printf '%s\n' "$FIRST_PROMPT" | pbcopy
-  fi
-  COPIED=1
-else
-  COPIED=0
-fi
-
-say ""
-if [ "$BREW_IN_SHELL" -eq 1 ]; then
-  say "  1. ${C_B}cd $DISPLAY_DIR && claude${C_0}"
-else
-  say "  1. Open a new terminal window (or run ${C_B}exec zsh -l${C_0}), then ${C_B}cd $DISPLAY_DIR && claude${C_0}."
-  say "     This window started before Homebrew was on its PATH, so it cannot find ${C_B}claude${C_0} yet."
-fi
-say "  2. Log in to Claude Code, then check the status line reads ${C_B}⏵⏵ auto mode on${C_0}."
-say "     Shift+Tab cycles the modes. Never ${C_B}bypass permissions${C_0}."
-say "  3. Paste the first prompt and let it go."
-if [ "$COPIED" -eq 1 ]; then
-  say "     ${C_G}It is on your clipboard already${C_0} — ⌘V. It is also in docs/FIRST-PROMPT.md."
-else
-  say "     It is in $DIR/docs/FIRST-PROMPT.md."
-fi
-say ""
-info "  This script does not start Claude Code for you, and sets no permission mode. You do."
-say ""
+handover
 
 trap - ERR
 exit 0

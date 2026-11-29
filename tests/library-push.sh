@@ -20,7 +20,7 @@
 # bash 3.2: no arrays, no mapfile, no ${x^^}.
 set -uo pipefail
 
-cd "$(dirname "$0")/.." || exit 1
+cd -P "$(dirname "$0")/.." || exit 1
 ROOT="$PWD"
 SCRIPT="$ROOT/bin/library-push"
 [ -x "$SCRIPT" ] || { echo "bin/library-push is not executable" >&2; exit 1; }
