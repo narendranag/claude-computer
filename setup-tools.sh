@@ -25,6 +25,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 OMZ_INSTALLER="https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh"
+PYTHON_VERSION="3.13"
 PLAYWRIGHT_VERSION="1.63.0"   # keep in step with the header of packs/research/bin/browse
 # Agent Reach is pinned to a commit, never main: it installs a skill Claude follows. A commit
 # rather than a tag because the v1.5.0 tag predates `install --system` and hidden-input
@@ -60,7 +61,7 @@ if want runtimes; then
   step "mise: Python + Node LTS"
   if command -v mise >/dev/null; then
     if mise which python >/dev/null 2>&1 && mise which node >/dev/null 2>&1; then echo "  present"
-    else run mise use --global python@3.13 node@lts || fail=1; fi
+    else run mise use --global "python@$PYTHON_VERSION" node@lts || fail=1; fi
   else echo "  mise missing — run brew bundle first" >&2; fail=1; fi
 fi
 
