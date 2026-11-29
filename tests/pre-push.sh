@@ -17,7 +17,8 @@ HOOK="$(cd "$(dirname "$0")/.." && pwd)/.githooks/pre-push"
 [ -x "$HOOK" ] || { echo "pre-push is not executable" >&2; exit 1; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cc-pre-push-test.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+. "$(dirname "$0")/home.sh"
+trap 'rm -rf "$WORK" "$CC_HOME"' EXIT
 STUBS="$WORK/stubs"
 mkdir -p "$STUBS"
 export STUB_LOG="$WORK/log"
@@ -40,7 +41,7 @@ REPO="$WORK/repo"
 git init -q --bare -b main "$WORK/remote.git"
 git init -q -b main "$REPO"
 git -C "$REPO" remote add origin "$WORK/remote.git"
-mkdir -p "$REPO/bin" "$REPO/lib" "$REPO/tests" "$REPO/docs" "$REPO/claude-global"
+mkdir -p "$REPO/bin" "$REPO/lib" "$REPO/tests" "$REPO/docs" "$REPO/settings"
 printf '#!/usr/bin/env bash\necho a\n' > "$REPO/bin/a"
 printf '#!/usr/bin/env bash\necho c\n' > "$REPO/bin/c"
 printf '#!/usr/bin/env -S uv run --script\nprint(1)\n' > "$REPO/bin/p"
@@ -49,7 +50,7 @@ printf '#!/usr/bin/env bash\necho "ran a" >> "$STUB_LOG"\n' > "$REPO/tests/a.sh"
 printf '#!/usr/bin/env bash\necho "ran b" >> "$STUB_LOG"\n' > "$REPO/tests/b.sh"
 printf '#!/usr/bin/env bash\necho "ran c-dry-run" >> "$STUB_LOG"\n' > "$REPO/tests/c-dry-run.sh"
 printf '# docs\n' > "$REPO/docs/x.md"
-printf '{}\n' > "$REPO/claude-global/settings.json"
+printf '{}\n' > "$REPO/settings/base.json"
 chmod +x "$REPO"/bin/* "$REPO"/tests/*.sh
 git -C "$REPO" add -A
 git -C "$REPO" commit -q -m base
@@ -126,10 +127,10 @@ expect_log "ran b"
 expect_log "ran c-dry-run"
 expect_log "lib/common.sh"
 
-printf '\nsettings.json\n'
-change 'echo "{" > claude-global/settings.json'
+printf '\nsettings/base.json\n'
+change 'echo "{" > settings/base.json'
 push "refs/heads/main $(head_sha) refs/heads/main $BASE"
-expect_rc 1 "invalid settings.json refuses the push"
+expect_rc 1 "invalid settings/base.json refuses the push"
 
 printf '\na new branch compares against origin/main\n'
 change 'echo "# touched" >> tests/b.sh'

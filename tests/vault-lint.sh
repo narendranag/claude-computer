@@ -25,7 +25,8 @@ FIX="$ROOT/tests/fixtures/vault-lint"
 command -v uv > /dev/null || { echo "uv is required" >&2; exit 1; }
 
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-vault-lint-test.XXXXXX")" && pwd -P)"
-trap 'rm -rf "$WORK"' EXIT
+. tests/home.sh
+trap 'rm -rf "$WORK" "$CC_HOME"' EXIT
 unset CC_VAULT
 
 PASS=0

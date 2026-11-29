@@ -41,7 +41,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-repo="$(git -C "$CC_ROOT" rev-parse --show-toplevel 2>/dev/null)" || cc_die "$EX_CONFIG" "$CC_ROOT is not a git repo"
+repo="$(git -C "$CC_HOME" rev-parse --show-toplevel 2>/dev/null)" || cc_die "$EX_CONFIG" "$CC_HOME is not a git repo"
 g() { git -C "$repo" "$@"; }
 [ ! -f "$repo/.template" ] || cc_die "$EX_USAGE" "this is the template itself, not an instance (.template exists)"
 g remote get-url upstream > /dev/null 2>&1 \

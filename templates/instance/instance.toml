@@ -1,0 +1,8 @@
+# instance.toml — this instance's own settings. Copied to the root of your instance
+# ($CC_HOME, default ~/claude-computer) when it is made; the product never edits it afterwards.
+
+[instance]
+# The format of this instance's files. A product release that changes it ships a migration.
+schema = 1
+# A name for this instance, shown in `claude-computer version`. Free text.
+name = ""

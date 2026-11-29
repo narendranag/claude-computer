@@ -24,7 +24,8 @@ SCRIPT="$ROOT/bin/new-client"
 [ -x "$SCRIPT" ] || { echo "bin/new-client is not executable" >&2; exit 1; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cc-new-client-test.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+. tests/home.sh
+trap 'rm -rf "$WORK" "$CC_HOME"' EXIT
 
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com

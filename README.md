@@ -140,7 +140,7 @@ brew install --cask claude-code && claude
 Log in, and check the status line reads **⏵⏵ auto mode on** before the first prompt (Shift+Tab cycles modes). (Anthropic also ships a native installer, `curl -fsSL https://claude.ai/install.sh | bash`, which updates itself. I install through Homebrew so Claude Code lives in the Brewfile like everything else; the daily `brew autoupdate` agent keeps it current.)
 
 > [!IMPORTANT]
-> This template sets `"defaultMode": "auto"` in [`claude-global/settings.json`](claude-global/settings.json), which `bin/settings-build` combines with your own `settings.overlay.json` into `~/.claude/settings.json` — the user-level file, the only place outside managed settings where `auto` takes effect. It is also the built-in starting mode on Pro and Max; where auto mode isn't available for your account or model, sessions start in Manual and the same ask and deny rules apply. Auto mode reduces prompts; it does not guarantee safety. The ask list, the deny list, Time Machine and your own review of anything sensitive are what make it sane.
+> This template sets `"defaultMode": "auto"` in [`settings/base.json`](settings/base.json), which `bin/settings-build` combines with your own `settings.overlay.json` into `~/.claude/settings.json` — the user-level file, the only place outside managed settings where `auto` takes effect. It is also the built-in starting mode on Pro and Max; where auto mode isn't available for your account or model, sessions start in Manual and the same ask and deny rules apply. Auto mode reduces prompts; it does not guarantee safety. The ask list, the deny list, Time Machine and your own review of anything sensitive are what make it sane.
 
 **Phase 2 — The handover.** Your last solo act:
 
@@ -160,8 +160,8 @@ Start with this computer. This is a new machine, so run /setup:
 1. Identify this machine (hostname, hardware, macOS version). Tell me the
    hostname you will use as its name in the fleet and let me confirm it or
    rename the machine first. Then ask me its role (client, build, server) and a
-   one-line purpose. Write docs/machines/<host>.md from
-   docs/machines/_example.md, add it to docs/FLEET.md, and append the decision
+   one-line purpose. Write machines/<host>.md from
+   templates/instance/machines/_example.md, add it to docs/FLEET.md, and append the decision
    to docs/DECISIONS.md.
 2. Create an SSH key for this machine only, add it to GitHub with gh, and push
    this repo.
@@ -170,7 +170,7 @@ Start with this computer. This is a new machine, so run /setup:
 4. Install age and sops and run bin/secrets init (--first on the fleet's
    first machine, then walk me through the paper backup key). Confirm
    bin/secrets status.
-5. Link claude-global/ into ~/.claude so the hooks and commands are live.
+5. Build ~/.claude/settings.json and install the claude-computer plugin, so the rules, hooks and commands are live.
 6. Install the Brewfile layers for this role, link dotfiles, run
    macos-defaults.sh. Tell me before each step that needs a password or a
    macOS permission prompt.
@@ -183,7 +183,7 @@ docs/DECISIONS.md. When something is deferred, put it in TASKS.md under Later.
 At the end, commit and push docs/ and tell me what is left.
 ```
 
-**Phases 3–7 — Claude drives.** Foundation (map the host, SSH key, tailnet, link `~/.claude` so hooks are live), environment (Brewfiles by role, dotfiles, macOS defaults, runtimes, Playwright, Agent Reach, the `bin/` wrappers, a first `tg-send`), folders and brains, workflows, and a closing pass that re-captures the Brewfiles from what's actually installed. The order is deliberate: hooks go live before anything assumes sync; Time Machine and the security baseline land before folders fill with data; brains are created only after the tools they call exist.
+**Phases 3–7 — Claude drives.** Foundation (map the host, SSH key, tailnet, install the plugin so hooks are live), environment (Brewfiles by role, dotfiles, macOS defaults, runtimes, Playwright, Agent Reach, the `bin/` wrappers, a first `tg-send`), folders and brains, workflows, and a closing pass that re-captures the Brewfiles from what's actually installed. The order is deliberate: hooks go live before anything assumes sync; Time Machine and the security baseline land before folders fill with data; brains are created only after the tools they call exist.
 
 `/setup` covers foundation, environment and protection; it ends by queueing folders, brains and workflows in `TASKS.md` as the next jobs, so each gets its own conversation.
 
@@ -198,12 +198,12 @@ At the end, commit and push docs/ and tell me what is left.
 
 `~/claude-computer` is a private repo created from this template, cloned on every machine that runs Claude Code. Four files carry the weight:
 
-| File                      | Holds                                                | Rule                                                                                                         |
-| ------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `CLAUDE.md`               | operating instructions                               | identify the host → read its machine file → read `FLEET.md`; pull before acting, push after changing `docs/` |
-| `docs/machines/<host>.md` | this machine's state                                 | written only by that machine                                                                                 |
-| `docs/FLEET.md`           | every machine, role, Tailscale name, Brewfile layers | changes rarely                                                                                               |
-| `docs/DECISIONS.md`       | every decision, `[host] [date]` tagged               | append-only, so it always merges                                                                             |
+| File                 | Holds                                                | Rule                                                                                                         |
+| -------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `CLAUDE.md`          | operating instructions                               | identify the host → read its machine file → read `FLEET.md`; pull before acting, push after changing `docs/` |
+| `machines/<host>.md` | this machine's state                                 | written only by that machine                                                                                 |
+| `docs/FLEET.md`      | every machine, role, Tailscale name, Brewfile layers | changes rarely                                                                                               |
+| `docs/DECISIONS.md`  | every decision, `[host] [date]` tagged               | append-only, so it always merges                                                                             |
 
 **What goes in the map.** Identity and role; Tailscale name; what's installed beyond the Brewfile layers; VS Code extensions; launchd jobs; listening ports; services; where keys live (never the keys); sensitive locations; the security baseline. Sections marked _(checked)_ are parsed by `bin/map-check`, which diffs them against reality — `brew leaves`, `code --list-extensions`, the LaunchAgents directories, `lsof` — and then runs `bin/security-check`. **Drift is a bug**: fix the machine or fix the map, in the same session.
 
@@ -217,9 +217,9 @@ At the end, commit and push docs/ and tell me what is left.
 
 Auto mode is only sane with guard rails. These are mine.
 
-**Auto mode, never bypass.** A classifier model reviews every action before it runs and blocks anything that goes beyond what you asked for, reaches infrastructure it doesn't recognize, or looks steered by content Claude just read. Rules sit on top: in [`claude-global/settings.json`](claude-global/settings.json), `git push`, `rm`, every `rclone` command that writes or configures, `sudo` and the storage scripts are on the _ask_ list, which prompts even in auto mode (rclone's read-only listings don't ask); force-push, decrypting the secrets store (`sops decrypt`, `secrets env`), reading the age key, and reading browser profiles are on the _deny_ list, which blocks in every mode. Anything the classifier refuses three times in a row drops the session back to asking you. The lists raise the bar and remove whole categories of accident. They are not a sandbox — see below.
+**Auto mode, never bypass.** A classifier model reviews every action before it runs and blocks anything that goes beyond what you asked for, reaches infrastructure it doesn't recognize, or looks steered by content Claude just read. Rules sit on top: in [`settings/base.json`](settings/base.json), `git push`, `rm`, every `rclone` command that writes or configures, `sudo` and the storage scripts are on the _ask_ list, which prompts even in auto mode (rclone's read-only listings don't ask); force-push, decrypting the secrets store (`sops decrypt`, `secrets env`), reading the age key, and reading browser profiles are on the _deny_ list, which blocks in every mode. Anything the classifier refuses three times in a row drops the session back to asking you. The lists raise the bar and remove whole categories of accident. They are not a sandbox — see below.
 
-**Your rules are an overlay, not an edit.** Claude Code merges allow, ask and deny across its settings files and lets none take a rule away, so asking less than the template used to mean editing the template's file — and every release then conflicted there. Now `~/.claude/settings.json` is built by [`bin/settings-build`](bin/settings-build) from the template's `claude-global/settings.json` and your own `claude-global/settings.overlay.json`: rules you add, template rules you take out (each with a `why`), preferences you set. It refuses to remove a deny rule or an ask that guards secrets. When Claude Code changes `~/.claude/settings.json` itself — "don't ask again", `/model`, `/config` — `map-check` reports it, and `settings-build --adopt` keeps it in the overlay.
+**Your rules are an overlay, not an edit.** Claude Code merges allow, ask and deny across its settings files and lets none take a rule away, so asking less than the template used to mean editing the template's file — and every release then conflicted there. Now `~/.claude/settings.json` is built by [`bin/settings-build`](bin/settings-build) from the template's `settings/base.json` and your own `settings.overlay.json`: rules you add, template rules you take out (each with a `why`), preferences you set. It refuses to remove a deny rule or an ask that guards secrets. When Claude Code changes `~/.claude/settings.json` itself — "don't ask again", `/model`, `/config` — `map-check` reports it, and `settings-build --adopt` keeps it in the overlay.
 
 **One job runs unattended.** Everything else here assumes you are at the keyboard. The `daily-note` job in [`bin/schedule`](bin/schedule) is the exception: at 06:30 launchd runs `claude -p` with nobody to answer a prompt. So it is fenced in twice — its working directory is `~/vault`, which is the only tree it can edit, and `--allowedTools` limits it to `Read`, `Edit`, `Write`, `Glob`, `Grep` and `git status` / `add` / `commit`. Everything else is refused outright rather than queued for an approval that will never come. If you add a scheduled job that runs Claude, do the same, and say so in your `docs/DECISIONS.md`.
 
@@ -395,20 +395,21 @@ Paste [`docs/FIRST-PROMPT.md`](docs/FIRST-PROMPT.md) — the installer already p
 <details>
 <summary><b>What's in the box</b></summary>
 
-| Path                                                                                  | What                                                                                                           |
-| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| [`CLAUDE.md`](CLAUDE.md)                                                              | the fleet brain's operating instructions                                                                       |
-| [`install.sh`](install.sh)                                                            | the one-liner that puts the operator on a new Mac — [`docs/INSTALL.md`](docs/INSTALL.md) explains it           |
-| [`bin/`](bin)                                                                         | every script — each answers `--help` and uses exit codes                                                       |
-| [`lib/`](lib)                                                                         | the helpers and exit codes every script sources — `common.sh`, `cc.py`, `google_auth.py`                       |
-| [`claude-global/`](claude-global)                                                     | global `CLAUDE.md`, hooks and slash commands linked into `~/.claude`; settings built there by `settings-build` |
-| [`Brewfile`](Brewfile) · [`.dev`](Brewfile.dev) · [`.server`](Brewfile.server)        | packages by role                                                                                               |
-| [`setup-tools.sh`](setup-tools.sh) · [`vscode-extensions.txt`](vscode-extensions.txt) | what Homebrew can't install, and the VS Code extension list it reads                                           |
-| [`dotfiles/`](dotfiles) · [`macos-defaults.sh`](macos-defaults.sh)                    | shell, prompt, Ghostty, git; macOS settings                                                                    |
-| [`templates/`](templates)                                                             | app scaffolds (web, mobile, cli, desktop) and brains (vault, archive, camera, resources)                       |
-| [`docs/`](docs)                                                                       | first prompt, dev guidelines, secrets, fleet index, decisions, the example machine file                        |
-| [`docs/diagrams/render.py`](docs/diagrams/render.py)                                  | source for every diagram in this README                                                                        |
-| [`tests/`](tests)                                                                     | what CI runs beyond shellcheck — `install-dry-run.sh` drives `install.sh --dry-run`                            |
+| Path                                                                                  | What                                                                                                                      |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| [`CLAUDE.md`](CLAUDE.md)                                                              | the fleet brain's operating instructions                                                                                  |
+| [`install.sh`](install.sh)                                                            | the one-liner that puts the operator on a new Mac — [`docs/INSTALL.md`](docs/INSTALL.md) explains it                      |
+| [`bin/`](bin)                                                                         | every script — each answers `--help` and uses exit codes                                                                  |
+| [`lib/`](lib)                                                                         | the helpers and exit codes every script sources — `common.sh`, `cc.py`, `google_auth.py`                                  |
+| [`claude/`](claude)                                                                   | the plugin Claude Code installs: working rules, hooks, slash commands, agents; `.claude-plugin/marketplace.json` lists it |
+| [`settings/`](settings)                                                               | the settings base `settings-build` combines with your overlay into `~/.claude/settings.json`                              |
+| [`Brewfile`](Brewfile) · [`.dev`](Brewfile.dev) · [`.server`](Brewfile.server)        | packages by role                                                                                                          |
+| [`setup-tools.sh`](setup-tools.sh) · [`vscode-extensions.txt`](vscode-extensions.txt) | what Homebrew can't install, and the VS Code extension list it reads                                                      |
+| [`dotfiles/`](dotfiles) · [`macos-defaults.sh`](macos-defaults.sh)                    | shell, prompt, Ghostty, git; macOS settings                                                                               |
+| [`templates/`](templates)                                                             | app scaffolds (web, mobile, cli, desktop) and brains (vault, archive, camera, resources)                                  |
+| [`docs/`](docs)                                                                       | first prompt, dev guidelines, secrets, fleet index, decisions, the example machine file                                   |
+| [`docs/diagrams/render.py`](docs/diagrams/render.py)                                  | source for every diagram in this README                                                                                   |
+| [`tests/`](tests)                                                                     | what CI runs beyond shellcheck — `install-dry-run.sh` drives `install.sh --dry-run`                                       |
 
 </details>
 

@@ -1,1 +1,1 @@
-../../claude-global/commands/setup.md
+../../claude/commands/setup.md

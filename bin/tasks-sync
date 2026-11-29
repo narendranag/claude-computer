@@ -59,6 +59,9 @@ import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import cc  # noqa: E402
+
 SECTIONS = ("Now", "Next", "Later", "Done", "Unassigned")
 OPEN_SECTIONS = ("Now", "Next", "Later")
 UNASSIGNED_ALERT = 10
@@ -308,7 +311,7 @@ def alert_unassigned(count: int, today: dt.date, dry: bool) -> bool:
         state = {}
     if state.get("unassigned_alerted_on") == today.isoformat():
         return False
-    tg = Path(__file__).resolve().parent / "tg-send"
+    tg = cc.product_path("bin", "tg-send")
     r = subprocess.run([str(tg), f"{count} unassigned tasks in the vault — run /review to give them owners"],
                        capture_output=True, text=True, check=False)
     if r.returncode == 0:

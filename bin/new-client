@@ -44,7 +44,7 @@ done
 case "$parent" in /*) ;; *) parent="$PWD/$parent" ;; esac
 
 dir="$parent/$name"
-tpl="$CC_ROOT/templates/client"
+tpl="$(cc_product_path templates/client)"
 max_mb="${CC_MAX_FILE_MB:-95}"
 marker="# --- claude-computer template: client ---"
 [ -d "$tpl" ] || cc_die "$EX_CONFIG" "no template at $tpl"
@@ -114,7 +114,7 @@ step "docs/ from templates/docs, with a vendored build.py"
 if [ -e "$dir/docs" ]; then
   cc_info "  docs/ already exists; left as it is"
 elif command -v uv >/dev/null && command -v pandoc >/dev/null; then
-  { "$CC_ROOT/bin/docs-build" --init "$dir/docs" --title "$name" && "$CC_ROOT/bin/docs-build" --vendor "$dir/docs"; } >/dev/null \
+  { "$(cc_product_path bin/docs-build)" --init "$dir/docs" --title "$name" && "$(cc_product_path bin/docs-build)" --vendor "$dir/docs"; } >/dev/null \
     || cc_die "$EX_FAIL" "docs-build could not start $dir/docs"
 else
   cc_info "  skipped: docs-build needs uv and pandoc; later, run: docs-build --init docs --title $name && docs-build --vendor docs"
@@ -126,7 +126,7 @@ git init -q -b main
 # Until the first commit lands, a failure removes the .git this run created, so the folder is exactly
 # as adoptable as it was.
 undo() { rm -rf "$dir/.git"; }
-cp "$CC_ROOT/.githooks/pre-commit" .git/hooks/pre-commit
+cp "$(cc_product_path .githooks/pre-commit)" .git/hooks/pre-commit
 git add -A || { undo; cc_die "$EX_FAIL" "git add failed in $dir; nothing was committed"; }
 
 # A repo that slipped past the ignore list would be committed as a gitlink: a broken submodule.

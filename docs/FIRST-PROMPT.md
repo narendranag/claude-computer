@@ -13,8 +13,8 @@ Start with this computer. This is a new machine, so run /setup:
 1. Identify this machine (hostname, hardware, macOS version). Tell me the
    hostname you will use as its name in the fleet and let me confirm it or
    rename the machine first. Then ask me its role (client, build, server) and a
-   one-line purpose. Write docs/machines/<host>.md from
-   docs/machines/_example.md, add it to docs/FLEET.md, and append the decision
+   one-line purpose. Write machines/<host>.md from
+   templates/instance/machines/_example.md, add it to docs/FLEET.md, and append the decision
    to docs/DECISIONS.md.
 2. Create an SSH key for this machine only, add it to GitHub with gh, and push
    this repo.
@@ -23,7 +23,7 @@ Start with this computer. This is a new machine, so run /setup:
 4. Install age and sops and run bin/secrets init (--first on the fleet's
    first machine, then walk me through the paper backup key). Confirm
    bin/secrets status.
-5. Link claude-global/ into ~/.claude so the hooks and commands are live.
+5. Build ~/.claude/settings.json and install the claude-computer plugin, so the rules, hooks and commands are live.
 6. Install the Brewfile layers for this role, link dotfiles, run
    macos-defaults.sh. Tell me before each step that needs a password or a
    macOS permission prompt.

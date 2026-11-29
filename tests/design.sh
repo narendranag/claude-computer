@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/design.sh — claude-global/DESIGN.md and the dashboard's stylesheet say the same thing, and
+# tests/design.sh — claude/DESIGN.md and the dashboard's stylesheet say the same thing, and
 # the text pairs DESIGN.md names are readable.
 #
 # Usage: ./tests/design.sh
@@ -19,7 +19,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 command -v python3 > /dev/null || { echo "python3 is required" >&2; exit 1; }
 
-python3 -I - claude-global/DESIGN.md lib/dashboard/style.css <<'PY'
+python3 -I - claude/DESIGN.md lib/dashboard/style.css <<'PY'
 import re
 import sys
 

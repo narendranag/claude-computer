@@ -6,7 +6,7 @@
 """dashboard — a live progress page for a long task, in the project's .dashboard/ folder.
 
 One fixed design, the same for every task: lib/dashboard/page.html and lib/dashboard/style.css,
-whose tokens are the ones in claude-global/DESIGN.md. Nothing is designed per task and no model is
+whose tokens are the ones in claude/DESIGN.md. Nothing is designed per task and no model is
 called; every command changes facts and renders them. Every timestamp comes from this computer's
 clock, and a row keeps its timestamp when its contents don't change.
 
@@ -70,7 +70,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import cc  # noqa: E402
 
-LIB = cc.ROOT / "lib" / "dashboard"
+LIB = cc.product_path("lib", "dashboard")
 
 STATUSES = ("pending", "in_progress", "done", "blocked", "cancelled")
 DEFAULTS = ("proposed", "applied", "hold")

@@ -1,0 +1,12 @@
+{
+  "name": "operator",
+  "version": "0.9.0",
+  "description": "Claude's side of claude-computer: the working rules, slash commands and the session hooks.",
+  "license": "MIT",
+  "keywords": [
+    "fleet",
+    "operator",
+    "secrets",
+    "dashboard"
+  ]
+}

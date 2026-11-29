@@ -40,7 +40,8 @@ INSTALL="$PWD/install.sh"
 [ -x "$INSTALL" ] || { echo "install.sh is not executable" >&2; exit 1; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cc-install-test.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+. tests/home.sh
+trap 'rm -rf "$WORK" "$CC_HOME"' EXIT
 
 PASS=0
 FAIL=0
@@ -765,7 +766,7 @@ unset CC_TEST_REMOTE
 # --------------------------------------------------------------------------
 # The repo name and the clone directory are different things. --name moves the repo on
 # GitHub; the directory stays ~/claude-computer, because the hooks (CC_HOME), every rule in
-# claude-global/settings.json and /setup itself are written against that path.
+# settings/base.json and /setup itself are written against that path.
 #
 # HOME is moved into the case's own temp tree first: with --dir gone from the command line,
 # the installer computes $HOME/claude-computer, and a test must not read the real one.

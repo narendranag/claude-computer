@@ -18,7 +18,7 @@
 # (the template itself, or a public fork).
 set -euo pipefail
 
-VERSION="0.8.0"
+VERSION="0.9.0"
 TEMPLATE="${CC_INSTALL_TEMPLATE:-narendranag/claude-computer}"
 BREW_INSTALLER_URL="https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh"
 
@@ -138,7 +138,7 @@ while [ $# -gt 0 ]; do
 done
 
 # The directory is load-bearing in a way the repo name is not. The hooks fall back to
-# ~/claude-computer through CC_HOME, every rule in claude-global/settings.json is written
+# ~/claude-computer through CC_HOME, every rule in settings/base.json is written
 # against ~/claude-computer/bin/…, and /setup refuses to run anywhere else. So --name moves
 # the repo on GitHub and nothing on disk: the default destination is ~/claude-computer
 # whatever the repo is called, and only an explicit --dir changes it.

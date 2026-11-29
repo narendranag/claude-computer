@@ -70,7 +70,7 @@ A `NAME` the wrappers already know maps to their path (`TAVILY_API_KEY` → `tav
 
 ## Rules for Claude
 
-- Never decrypt. `sops decrypt`, `sops edit`, `sops exec-env`, `secrets env`, `age -d`, `age-keygen` and reading `~/.config/sops/` are denied in `claude-global/settings.json`; use the wrappers.
+- Never decrypt. `sops decrypt`, `sops edit`, `sops exec-env`, `secrets env`, `age -d`, `age-keygen` and reading `~/.config/sops/` are denied in `settings/base.json`; use the wrappers.
 - `secrets status`, `secrets check` and `secrets recipients --check` are allowed. `secrets init`, `set --from-file`, `import-env`, `recipients`, `admit`, `revoke`, `push` and `exec` ask first — `exec` runs a command with secrets in its environment, which can send them anywhere, so it is never allowed outright.
 - Never print, log, commit or message a secret or a fragment of one.
 - The human types every value, makes and keeps the paper key, and does every login.

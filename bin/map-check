@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""map-check — diff what is installed on this machine against docs/machines/<host>.md.
+"""map-check — diff what is installed on this machine against machines/<host>.md in your instance.
 
 Compares, for this host:
   brew       `brew leaves` + casks   vs  Brewfile layers in the frontmatter + "## Brew (checked)"
@@ -15,7 +15,7 @@ Compares, for this host:
                RIPGREP_CONFIG_PATH pointing at it — otherwise every agent's `rg` runs unconfigured
   agent-reach  installed from the commit pinned in setup-tools.sh, yt-dlp and mcporter on PATH, the skill
                in ~/.claude/skills, and `agent-reach doctor --json` for the zero-config channels
-  settings     ~/.claude/settings.json is what `settings-build` makes from claude-global/settings.json and
+  settings     ~/.claude/settings.json is what `settings-build` makes from settings/base.json and
                settings.overlay.json: an edit made there (by Claude Code or by hand) or a pending build is drift
   secrets      this machine's age key matches the age_recipient in its machine file, .sops.yaml matches
                the machine files and secrets/backup.pub, and the store is encrypted to exactly those
@@ -46,7 +46,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import cc  # noqa: E402
+
 LAYER_FILES = {"base": "Brewfile", "dev": "Brewfile.dev", "server": "Brewfile.server"}
 CHECKS = ("brew", "vscode", "launchd", "ports", "macparakeet", "ripgrep", "agent-reach", "secrets", "settings", "security")
 # The channels setup-tools.sh installs. doctor reports github and exa_search as "warn" when they
@@ -125,7 +127,7 @@ def brew_expected(layers: list[str]) -> tuple[set[str], list[str]]:
     names: set[str] = set()
     problems: list[str] = []
     for layer in layers:
-        f = ROOT / LAYER_FILES.get(layer, f"Brewfile.{layer}")
+        f = cc.product_path(LAYER_FILES.get(layer, f"Brewfile.{layer}"))
         if not f.is_file():
             problems.append(f"layer '{layer}' has no file {f.name}")
             continue
@@ -158,7 +160,7 @@ def check_brew(fm: dict, text: str) -> list[str]:
 def check_vscode(text: str) -> list[str]:
     if not shutil.which("code"):
         return []
-    listfile = ROOT / "vscode-extensions.txt"
+    listfile = cc.product_path("vscode-extensions.txt")
     expected = set()
     if listfile.is_file():
         expected = {l.strip().lower() for l in listfile.read_text().splitlines() if l.strip() and not l.startswith("#")}
@@ -243,7 +245,7 @@ def check_macparakeet() -> list[str]:
 def check_ripgrep() -> list[str]:
     if not shutil.which("rg"):
         return []  # check_brew reports a missing ripgrep
-    src = ROOT / "dotfiles" / "ripgreprc"
+    src = cc.product_path("dotfiles", "ripgreprc")
     dst = Path.home() / ".config" / "ripgrep" / "ripgreprc"
     out = []
     if not dst.is_file():
@@ -273,7 +275,7 @@ def check_agent_reach() -> list[str]:
     if not cli:
         return [f"not installed ({fix})"]
     out = []
-    pin = re.search(r'^AGENT_REACH_COMMIT="([0-9a-f]{40})"', (ROOT / "setup-tools.sh").read_text(), re.M)
+    pin = re.search(r'^AGENT_REACH_COMMIT="([0-9a-f]{40})"', cc.product_path("setup-tools.sh").read_text(), re.M)
     # Upstream's version string does not change between commits, so read what uv installed from.
     receipt = Path(run(["uv", "tool", "dir"]).strip() or Path.home() / ".local/share/uv/tools") / "agent-reach/uv-receipt.toml"
     source = re.search(r'url = "([^"]+)"', receipt.read_text()) if receipt.is_file() else None
@@ -294,7 +296,7 @@ def check_agent_reach() -> list[str]:
 
 
 def check_settings() -> list[str]:
-    r = subprocess.run([str(ROOT / "bin" / "settings-build"), "--check"], capture_output=True, text=True, check=False)
+    r = subprocess.run([str(cc.product_path("bin", "settings-build")), "--check"], capture_output=True, text=True, check=False)
     if r.returncode == 0:
         return []
     text = (r.stdout + r.stderr).splitlines()
@@ -304,8 +306,8 @@ def check_settings() -> list[str]:
 
 
 def check_secrets(fm: dict[str, str | list[str]]) -> list[str]:
-    store = ROOT / "secrets" / "secrets.yaml"
-    if not store.is_file() and not (ROOT / ".sops.yaml").is_file():
+    store = cc.home_path("secrets", "secrets.yaml")
+    if not store.is_file() and not cc.home_path(".sops.yaml").is_file():
         return []  # this instance doesn't use the store yet
     key = Path(os.environ.get("SOPS_AGE_KEY_FILE") or Path.home() / ".config/sops/age/keys.txt")
     recorded = str(fm.get("age_recipient") or "").strip("\"'")
@@ -321,7 +323,7 @@ def check_secrets(fm: dict[str, str | list[str]]) -> list[str]:
             out.append("age key present but no age_recipient in the machine file (secrets init)")
         elif derived != recorded:
             out.append("age_recipient in the machine file is not this machine's key (secrets init)")
-    rc = subprocess.run([str(ROOT / "bin" / "secrets"), "recipients", "--check"], capture_output=True, text=True, check=False)
+    rc = subprocess.run([str(cc.product_path("bin", "secrets")), "recipients", "--check"], capture_output=True, text=True, check=False)
     if rc.returncode != 0:
         out += [line.strip() for line in rc.stdout.splitlines() if "—" in line and ("out of date" in line or "different" in line)]
         out += [line.strip() for line in rc.stderr.splitlines() if line.strip()]
@@ -346,9 +348,9 @@ def main() -> int:
         return 2
 
     host = args.host or host_name()
-    mf = ROOT / "docs" / "machines" / f"{host}.md"
+    mf = cc.machine_file(host)
     if not mf.is_file():
-        print(f"[{host}] map-check: no machine file at docs/machines/{host}.md — run /setup", file=sys.stderr)
+        print(f"[{host}] map-check: no machine file at machines/{host}.md — run /setup", file=sys.stderr)
         return 5
     text = mf.read_text()
     fm = frontmatter(text)
@@ -365,7 +367,7 @@ def main() -> int:
         "secrets": lambda: check_secrets(fm),
         "settings": check_settings,
     }
-    print(f"[{host}] map-check against docs/machines/{host}.md")
+    print(f"[{host}] map-check against machines/{host}.md")
     for name in only:
         if name == "security":
             continue
@@ -378,7 +380,7 @@ def main() -> int:
     sec_rc = 0
     if "security" in only:
         print("\n## security")
-        sec_rc = subprocess.run([str(ROOT / "bin" / "security-check")], check=False).returncode
+        sec_rc = subprocess.run([str(cc.product_path("bin", "security-check"))], check=False).returncode
 
     print(f"\n[{host}] {'no drift' if drift == 0 else f'{drift} drift items'}; security {'ok' if sec_rc == 0 else 'FAIL'}")
     return 0 if drift == 0 and sec_rc == 0 else 1

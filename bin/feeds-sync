@@ -40,7 +40,10 @@ import sys
 import time
 from pathlib import Path
 
-BIN = Path(__file__).resolve().parent
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import cc  # noqa: E402
+
+BIN = cc.product_path("bin")
 SEEN_DAYS = 60
 MIN_FULL_TEXT = 1200  # shorter than this from firecrawl = a teaser or an unrendered page
 

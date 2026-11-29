@@ -1,6 +1,6 @@
 /*
   The dashboard's one stylesheet, inlined into every page by bin/dashboard. Its tokens are the ones
-  in claude-global/DESIGN.md, with the same names and values: tests/design.sh fails when they
+  in claude/DESIGN.md, with the same names and values: tests/design.sh fails when they
   drift. Components use the variables only, never a hex value. Dark follows the system. A token
   that does not change in dark (the state colours, the stacks) is defined once.
 */
