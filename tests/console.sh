@@ -612,7 +612,8 @@ undo_of() { jq -c '.undo' "$OUT"; }
 
 printf '\n(11) /act is shut to anything but the console'"'"'s own page\n'
 [ -n "$TOKEN2" ] && ok "the server made a token" || bad "no token in $S2/console.token"
-is "$(stat -f '%Lp' "$S2/console.token" 2> /dev/null || stat -c '%a' "$S2/console.token")" "600" "the token file is mode 0600"
+if [ "$(uname -s)" = Darwin ]; then mode="$(stat -f '%Lp' "$S2/console.token")"; else mode="$(stat -c '%a' "$S2/console.token")"; fi
+is "$mode" "600" "the token file is mode 0600"
 is "${#TOKEN2}" "64" "the token is 64 hex characters"
 get3 /
 says_page() { if grep -qF -- "$1" "$OUT"; then ok "page says: $1"; else bad "page lacks '$1'"; fi; }
