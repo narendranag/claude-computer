@@ -195,5 +195,15 @@ def main() -> int:
     return 0
 
 
+def run() -> int:
+    """main(), with a Google API error as one line and exit 1 instead of a traceback."""
+    from googleapiclient.errors import HttpError
+
+    try:
+        return main()
+    except HttpError as e:
+        raise cc.CCError(cc.EX_FAIL, f"Google API {e.status_code}: {e.reason}") from None
+
+
 if __name__ == "__main__":
-    cc.run_main(main)
+    cc.run_main(run)

@@ -6,7 +6,15 @@ ROOT="${CC_HOME:-$HOME/claude-computer}"
 to() { local s="$1"; shift; if command -v timeout >/dev/null; then timeout "$s" "$@"; elif command -v gtimeout >/dev/null; then gtimeout "$s" "$@"; else "$@"; fi; }
 [ -d "$ROOT/.git" ] || { echo "claude-computer: no repo at $ROOT — run /setup"; exit 0; }
 
-if out="$(to 20 git -C "$ROOT" pull --rebase --autostash -q 2>&1)"; then
+# Fetch, then rebase onto the upstream branch, rather than `git pull --rebase`: sessions that start
+# together fetch at once, and two fetches can leave FETCH_HEAD naming the branch twice, which pull
+# refuses ("Cannot rebase onto multiple branches"). A second fetch covers a lost ref-lock race, and
+# with nothing new upstream there is no rebase at all, so parallel sessions don't trip over each other.
+sync() {
+  to 20 git -C "$ROOT" fetch -q || { sleep 1; to 20 git -C "$ROOT" fetch -q; } || return 1
+  git -C "$ROOT" merge-base --is-ancestor '@{u}' HEAD || git -C "$ROOT" rebase --autostash -q '@{u}'
+}
+if out="$(sync 2>&1)"; then
   echo "claude-computer: pulled ($(git -C "$ROOT" log -1 --format='%h %s' | cut -c1-72))"
 else
   echo "claude-computer: pull FAILED — working from local copy. Resolve before editing docs/. ${out:0:200}"

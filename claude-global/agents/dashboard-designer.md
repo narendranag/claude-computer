@@ -69,6 +69,7 @@ Style these classes; they are the whole vocabulary.
   A `+` selector matches only the very next sibling: `.dash-badge + .dash-time` never matches, because the text sits between them. Use `~`, or style each part on its own. The page is rejected if a `+` joins two parts that are never neighbours.
 - **Tasks** (`.dash-task`) carry `data-status`: `pending`, `in_progress`, `done`, `blocked` or `cancelled`. Give each a distinct, colour-blind-safe treatment that also works without colour (the badge text says the status). Done and cancelled should recede; in progress and blocked should stand out.
 - **Questions** (`.dash-question`) carry `data-default`: `proposed` (a default exists, not applied), `applied` (the agent applied its default and carried on) or `hold` (it needs an answer; nothing proceeds on it). They contain `.dash-text` (the question) and `.dash-default` holding `.dash-label` and the proposed default. `hold` should be the most prominent thing on the page.
+- **Never take an item part out of the flow.** `position: absolute` or `fixed` on `.dash-badge`, `.dash-text`, `.dash-note`, `.dash-default`, `.dash-label` or `.dash-time` puts it on top of the text beside it; the page is rejected.
 - **Deliverables** (`.dash-deliverable`) contain `a.dash-link`.
 - **Blockers** (`.dash-blocker`) should read as urgent without shouting.
 - **Summary**: `<div class="dash-summary">` with `<progress class="dash-progress">` and one `<span class="dash-count" data-status="…">` per status.
@@ -80,5 +81,6 @@ Style these classes; they are the whole vocabulary.
 - Readable at a glance from across a desk: clear hierarchy, generous contrast (WCAG AA at least), the accent used sparingly for what needs attention.
 - "dense" means more rows on one screen; "airy" means more space and larger type. Both must work from a phone's width to a wide monitor without horizontal scrolling.
 - Long text wraps; it never overflows its column.
+- Name grid areas after the part (`proposal`, `stamp`), never with a CSS keyword: `default`, `initial`, `inherit`, `unset`, `revert`, `revert-layer`, `auto` or `span` can't be an area name, so `grid-area: default` is dropped and the part falls into the first free cell. The script renames any it finds to `<word>-area`.
 
 Anything outside these rules is rejected and the page keeps its last good layout, so stay inside them.
