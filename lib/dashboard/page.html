@@ -1,12 +1,13 @@
 <!doctype html>
 <!--
-  The page skeleton bin/dashboard renders into .dashboard/index.html. It is trusted; the designer's
-  CSS and layout are not, and are validated before they are put in {{CSS}} and {{LAYOUT}}.
-  The Content-Security-Policy allows inline styles and exactly one script, the clock below, by its
-  hash ({{SCRIPT_HASH}}, computed by bin/dashboard): no network, no other script, no forms.
-  The page reloads itself every 10 seconds; a snapshot ({{REFRESH}} empty) does not.
+  The page bin/dashboard renders into .dashboard/index.html: one fixed design, the same for every
+  task. Its stylesheet is lib/dashboard/style.css, whose tokens come from claude/DESIGN.md.
+  Each double-brace name below is filled by bin/dashboard in one pass, and facts are escaped. The
+  Content-Security-Policy allows inline styles and exactly one script, the clock below, by its
+  hash (computed by bin/dashboard): no network, no other script, no forms. The page reloads itself
+  every 10 seconds; a snapshot does not.
 -->
-<html lang="en" data-theme="{{THEME}}">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -18,31 +19,48 @@
     <meta name="generator" content="bin/dashboard" />
     <title>{{PAGE_TITLE}}</title>
     <style>
-      *,
-      *::before,
-      *::after {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-      }
-      .dash-snapshot {
-        margin: 0;
-        padding: 0.6rem 1rem;
-        background: #b00020;
-        color: #fff;
-        font:
-          600 0.95rem/1.4 system-ui,
-          sans-serif;
-        text-align: center;
-      }
-    </style>
-    <style>
       {{CSS}}
     </style>
   </head>
   <body>
-    {{SNAPSHOT}} {{LAYOUT}}
+    {{SNAPSHOT}}
+    <div class="page">
+      <header class="top">
+        <div class="heading">
+          <h1 class="title">{{TITLE}}</h1>
+          <p class="goal">{{GOAL}}</p>
+        </div>
+        <div class="stamps">
+          <div class="stamp">
+            <span class="stamp-label">Now</span>
+            {{CLOCK}}
+          </div>
+          <div class="stamp stamp-last">
+            <span class="stamp-label">Last update</span>
+            <span>{{UPDATED}}</span>
+          </div>
+        </div>
+      </header>
+      {{SUMMARY}}
+      <main class="board">
+        <section class="card card-questions" aria-labelledby="h-questions">
+          <h2 class="card-head" id="h-questions">Waiting for you</h2>
+          {{QUESTIONS}}
+        </section>
+        <section class="card card-blockers" aria-labelledby="h-blockers">
+          <h2 class="card-head" id="h-blockers">Blockers</h2>
+          {{BLOCKERS}}
+        </section>
+        <section class="card card-tasks" aria-labelledby="h-tasks">
+          <h2 class="card-head" id="h-tasks">Tasks</h2>
+          {{TASKS}}
+        </section>
+        <section class="card card-deliverables" aria-labelledby="h-deliverables">
+          <h2 class="card-head" id="h-deliverables">Deliverables</h2>
+          {{DELIVERABLES}}
+        </section>
+      </main>
+    </div>
     <script>
       (function () {
         function pad(n) {

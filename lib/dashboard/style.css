@@ -1,0 +1,185 @@
+/*
+  The dashboard's one stylesheet, inlined into every page by bin/dashboard. Its tokens are the ones
+  in claude/DESIGN.md, with the same names and values: tests/design.sh fails when they
+  drift. Components use the variables only, never a hex value. Dark follows the system. A token
+  that does not change in dark (the state colours, the stacks) is defined once.
+*/
+:root {
+  --bg: #f4f4f5;
+  --canvas: #fafafa;
+  --card: #ffffff;
+  --soft: #ececee;
+  --ink: #18181b;
+  --ink-2: #3f3f46;
+  --muted: #62626a;
+  --faint: #a1a1aa;
+  --line: #d9d9de;
+  --rule-soft: #ededf0;
+  --green: #3aa76d;
+  --green-ink: #2f6b4a;
+  --amber: #e0a020;
+  --amber-bg: #fbf3dc;
+  --amber-ink: #8a5f0c;
+  --red: #b8403a;
+  --blue: #2b65a8;
+  --grey: #a1a1aa;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --shadow: 0 1px 2px rgba(0,0,0,.08), 0 2px 8px rgba(0,0,0,.05);
+  --shadow-pop: 0 4px 14px rgba(0,0,0,.12);
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111113;
+    --canvas: #18181b;
+    --card: #1c1c1f;
+    --soft: #26262a;
+    --ink: #ececef;
+    --ink-2: #c8c8ce;
+    --muted: #93939b;
+    --faint: #55555c;
+    --line: #2c2c31;
+    --rule-soft: #2a2a2e;
+    --green-ink: #7fcf9f;
+    --amber-bg: #3a2f12;
+    --amber-ink: #f0cf7a;
+    --red: #e06a5e;
+    --blue: #6aa3e0;
+    --grey: #5a5a61;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 2px 8px rgba(0,0,0,.3);
+    --shadow-pop: 0 4px 14px rgba(0,0,0,.45);
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.45 var(--sans);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 2px; }
+
+.dash-snapshot {
+  margin: 0;
+  padding: 8px 12px;
+  background: var(--amber-bg);
+  border-bottom: 1px solid var(--amber);
+  color: var(--amber-ink);
+  font-weight: 600;
+  text-align: center;
+}
+
+.page { max-width: 1100px; margin: 0 auto; padding: 28px 24px 40px; }
+
+/* the top bar: title and goal on the left, the clock and the last update on the right */
+.top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; margin-bottom: 20px; }
+.heading { min-width: 0; flex: 1 1 22rem; }
+.title { margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; overflow-wrap: anywhere; }
+.goal { margin: 6px 0 0; max-width: 70ch; color: var(--ink-2); overflow-wrap: anywhere; }
+.goal:empty { display: none; }
+.stamps { display: flex; gap: 24px; color: var(--muted); font-size: 12px; }
+.stamp { display: flex; flex-direction: column; gap: 2px; }
+.stamp-label { font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
+.dash-clock { color: var(--ink); font-size: 40px; font-weight: 300; letter-spacing: -.02em; line-height: 1; }
+.stamp-last { justify-content: flex-end; }
+.dash-updated { color: var(--ink-2); }
+
+/* the progress summary */
+.dash-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 20px; color: var(--muted); font-size: 12px; }
+.dash-progress { flex: 1 1 12rem; max-width: 24rem; height: 8px; appearance: none; -webkit-appearance: none; border: 0; border-radius: 999px; background: var(--soft); overflow: hidden; }
+.dash-progress::-webkit-progress-bar { background: var(--soft); }
+.dash-progress::-webkit-progress-value { background: var(--green); }
+.dash-progress::-moz-progress-bar { background: var(--green); }
+.dash-count { display: inline-flex; align-items: center; gap: 6px; }
+.dash-count::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--grey); }
+.dash-count[data-status="in_progress"]::before, .dash-count[data-status="done"]::before { background: var(--green); }
+.dash-count[data-status="blocked"]::before { background: var(--red); }
+.dash-count[data-status="pending"]::before { background: transparent; box-shadow: inset 0 0 0 2px var(--grey); }
+
+/* the board: one column on a phone, tasks beside the rest on a desktop */
+.board { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.card { min-width: 0; padding: 12px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+.card-head { margin: 0 0 4px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
+.card-questions { order: 1; }
+.card-blockers { order: 2; }
+.card-tasks { order: 3; }
+.card-deliverables { order: 4; }
+@media (min-width: 860px) {
+  .board { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); grid-auto-flow: dense; }
+  .card-tasks { grid-column: 1; grid-row: 1 / span 3; order: 0; }
+  .card-questions, .card-blockers, .card-deliverables { grid-column: 2; order: 0; }
+}
+
+/* lists and rows */
+.dash-list { margin: 0; padding: 0; list-style: none; }
+.dash-empty { margin: 8px 0 4px; color: var(--muted); }
+.dash-item {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr) auto;
+  grid-template-areas: "badge text time" ". note time";
+  column-gap: 12px;
+  row-gap: 2px;
+  align-items: baseline;
+  padding: 10px 0;
+  border-top: 1px solid var(--rule-soft);
+}
+.dash-item:first-child { border-top: 0; }
+.dash-badge { grid-area: badge; display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.dash-badge::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--grey); }
+.dash-text { grid-area: text; margin: 0; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+.dash-note, .dash-default { grid-area: note; margin: 0; min-width: 0; color: var(--ink-2); font-size: 13px; overflow-wrap: anywhere; }
+.dash-label { color: var(--muted); font-weight: 600; }
+.dash-time { grid-area: time; color: var(--muted); font-size: 12px; white-space: nowrap; }
+
+/* a task's state: a dot and the status word; shape differs too, so colour is never alone */
+.dash-task[data-status="pending"] .dash-badge::before { background: transparent; box-shadow: inset 0 0 0 2px var(--grey); }
+.dash-task[data-status="in_progress"] .dash-badge::before { background: var(--green); animation: pulse 1.6s ease-in-out infinite; }
+.dash-task[data-status="in_progress"] .dash-badge { color: var(--green-ink); }
+.dash-task[data-status="done"] .dash-badge::before { background: var(--green); }
+.dash-task[data-status="done"] .dash-text { color: var(--muted); }
+.dash-task[data-status="blocked"] .dash-badge::before { background: var(--red); }
+.dash-task[data-status="blocked"] .dash-badge { color: var(--red); }
+.dash-task[data-status="cancelled"] .dash-text { color: var(--muted); text-decoration: line-through; }
+
+/* a question: amber is "waiting on you"; the ones that need an answer stand out */
+.dash-question .dash-badge::before { background: var(--amber); }
+.dash-question[data-default="applied"] .dash-badge::before { background: var(--green); }
+.dash-question[data-default="hold"] {
+  margin: 4px 0;
+  padding: 10px 12px;
+  background: var(--amber-bg);
+  border: 1px solid var(--amber);
+  border-radius: 8px;
+}
+.dash-question[data-default="hold"] .dash-badge, .dash-question[data-default="hold"] .dash-label { color: var(--amber-ink); }
+.dash-question[data-default="hold"] .dash-default { color: var(--ink); }
+.dash-question[data-default="hold"] .dash-time { color: var(--amber-ink); }
+
+/* a question's text is long: it gets the full width under its status word */
+.dash-question { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "badge time" "text text" "note note"; }
+.dash-deliverable, .dash-blocker { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "text time" "note time"; }
+.dash-link { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
+.dash-blocker .dash-text::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--red); }
+
+@keyframes pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+@media (max-width: 600px) {
+  body { font-size: 16px; }
+  .page { padding: 20px 16px 32px; padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
+  .title { font-size: 22px; font-weight: 650; }
+  .dash-clock { font-size: 32px; }
+  .dash-time { font-size: 13px; }
+  .dash-note, .dash-default { font-size: 14px; }
+  .dash-task {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "badge time" "text text" "note note";
+  }
+  .dash-item { min-height: 44px; }
+}

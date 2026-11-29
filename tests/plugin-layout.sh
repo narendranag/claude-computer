@@ -48,7 +48,7 @@ plugin_n="$(jq -r .name claude/.claude-plugin/plugin.json)"
 is "marketplace lists one plugin" "$(jq -r '.plugins | length' .claude-plugin/marketplace.json)" "1"
 is "marketplace plugin name = plugin.json name" "$(jq -r '.plugins[0].name' .claude-plugin/marketplace.json)" "$plugin_n"
 is "marketplace plugin source" "$(jq -r '.plugins[0].source' .claude-plugin/marketplace.json)" "./claude"
-for d in commands agents hooks skills; do
+for d in commands hooks skills; do
   if [ -d "claude/$d" ]; then ok "claude/$d exists"; else bad "claude/$d is missing"; fi
 done
 
