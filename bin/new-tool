@@ -1,0 +1,275 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""new-tool — make a one-file Python tool with its test: bin/NAME, tests/NAME.sh, and in the product a CI step.
+
+Usage:
+  new-tool NAME [--repo DIR] [--dry-run] [--json]
+
+  NAME        lowercase letters, digits and dashes, starting with a letter
+  --repo DIR  the repository to write into; default: your instance ($CC_HOME), where your own tools live
+  --dry-run   print what would be written and change nothing
+  --json      print the result as JSON
+
+Writes bin/NAME, a PEP 723 `uv run --script` file: argparse, `--help` printed from its docstring, `--json`,
+the shared exit codes and `cc.run_main`, with a `run()` to fill in; and tests/NAME.sh, a bash 3.2 test of
+`--help`, `--json` and a usage error. In your instance the tool finds the product's lib/cc.py through
+$CC_PRODUCT, or through the claude-computer command, so it runs from anywhere; put the instance's bin/ on
+your PATH ahead of the product's. When DIR is the product's own checkout (it has .claude-plugin/marketplace.json)
+the tool loads the lib beside it, and the step that runs the test is added to .github/workflows/ci.yml
+(skipped when the file already runs it); then regenerate docs/TOOLS.md with
+`claude-computer tools --markdown --product-only`.
+
+Refused, exit 2: a name that is not valid; a tool or a test of that name already in DIR; a name that is
+already a product tool (yours would hide it). It does not write the tool's logic: fill in `run()`, put a
+one-line description on the first line of the docstring, and extend the test. The contract it follows:
+the `cli-tool` skill and docs/DEV-GUIDELINES.md, "CLI tools".
+
+Exit codes: 0 ok · 2 usage, a bad name, or the tool already exists
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import cc  # noqa: E402
+
+NAME = re.compile(r"^[a-z][a-z0-9-]*$")
+MARKER = "      - name: --help works"  # the product's CI: new steps go before this one, after setup-uv
+
+# ---------------------------------------------------------------- what is written
+# The pieces of the new tool that differ between your instance and the product's own checkout.
+
+BOOT_INSTANCE = '''
+
+def product_lib() -> Path:
+    """The product's lib/: $CC_PRODUCT, else the release the `claude-computer` command runs."""
+    if os.environ.get("CC_PRODUCT"):
+        return Path(os.environ["CC_PRODUCT"]) / "lib"
+    exe = shutil.which("claude-computer")
+    if exe:
+        real = Path(exe).resolve()
+        if (real.parent.parent / "lib" / "cc.py").is_file():  # a link to the release's own bin/
+            return real.parent.parent / "lib"
+        try:  # the one-line wrapper `claude-computer install` writes: exec '<release>/bin/claude-computer' "$@"
+            for line in real.read_text().splitlines():
+                if line.startswith("exec "):
+                    return Path(shlex.split(line)[1]).resolve().parent.parent / "lib"
+        except (OSError, UnicodeDecodeError, IndexError, ValueError):
+            pass
+    print("@NAME@: cannot find the product's lib: set CC_PRODUCT, or put claude-computer on your PATH", file=sys.stderr)
+    sys.exit(5)
+
+
+sys.path.insert(0, str(product_lib()))
+'''
+IMPORTS_INSTANCE = "import argparse\nimport json\nimport os\nimport shlex\nimport shutil\nimport sys\nfrom pathlib import Path\n"
+BOOT_PRODUCT = '\nsys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))\n'
+IMPORTS_PRODUCT = "import argparse\nimport json\nimport sys\nfrom pathlib import Path\n"
+
+# The PEP 723 block, written so that this file does not hold a second one: uv rejects two.
+HEADER = "\n".join(["#!/usr/bin/env -S uv run --script", "# /" + "// script", '# requires-python = ">=3.11"', "# dependencies = []", "# /" + "//"])
+
+TOOL = '''@HEADER@
+"""@NAME@ — TODO: one line saying what this tool does.
+
+What it reads, what it changes (nothing unless it says so), and what it needs.
+
+Usage:
+  @NAME@ [--json]
+
+  --json    print the result as JSON
+
+Exit codes: 0 ok · 1 it ran and found a problem · 2 usage · 3 a dependency is missing · 5 not configured · 75 try later
+"""
+
+from __future__ import annotations
+
+@IMPORTS@@BOOT@import cc  # noqa: E402
+
+
+def run(args: argparse.Namespace) -> int:
+    """Do the work and return the exit code. Raise cc.CCError(code, "message") to stop with a message.
+
+    Secrets come only from the store, where they are used: cc.secret("name", "field"). Print no secret.
+    """
+    result = {"ok": True}  # replace with what the tool finds
+    if args.json:
+        print(json.dumps(result, indent=2))
+    else:
+        print("ok")
+    return cc.EX_OK
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="@NAME@", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--json", action="store_true", help="print the result as JSON")
+    return run(ap.parse_args())
+
+
+if __name__ == "__main__":
+    cc.run_main(main)
+'''
+
+HOME_INSTANCE = '''# A throwaway instance, so the test never reads or writes yours.
+CC_HOME="$(mktemp -d "${TMPDIR:-/tmp}/@NAME@-test.XXXXXX")" || exit 1
+export CC_HOME
+trap 'rm -rf "$CC_HOME"' EXIT
+command -v uv > /dev/null || { echo "@NAME@ test: not checked: uv is required" >&2; exit 1; }
+if [ -z "${CC_PRODUCT:-}" ] && ! command -v claude-computer > /dev/null; then
+  echo "@NAME@ test: not checked: no product to load lib/cc.py from; set CC_PRODUCT or put claude-computer on PATH" >&2
+  exit 1
+fi
+'''
+HOME_PRODUCT = '''. tests/home.sh
+command -v uv > /dev/null || { echo "uv is required" >&2; exit 1; }
+'''
+
+TEST = '''#!/usr/bin/env bash
+# tests/@NAME@.sh — bin/@NAME@: --help, --json and a usage error.
+#
+# Usage: ./tests/@NAME@.sh
+#
+# Exit codes: 0 every case passed · 1 a case failed
+#
+# bash 3.2: no arrays, no mapfile.
+set -uo pipefail
+
+cd -P "$(dirname "$0")/.." || exit 1
+@HOME@
+TOOL="$PWD/bin/@NAME@"
+
+PASS=0
+FAIL=0
+ok()  { printf '    ok   %s\\n' "$*"; PASS=$((PASS + 1)); }
+bad() { printf '    FAIL %s\\n' "$*" >&2; FAIL=$((FAIL + 1)); }
+is()  { if [ "$1" = "$2" ]; then ok "$3"; else bad "$3: want '$2', got '$1'"; fi; }
+banner() { printf '\\n%s\\n' "== $1"; }
+
+banner "--help"
+out="$("$TOOL" --help 2>&1)"; rc=$?
+is "$rc" 0 "--help exits 0"
+case "$out" in *"Usage:"*"Exit codes:"*) ok "--help prints the docstring: Usage and Exit codes" ;; *) bad "--help lacks Usage or Exit codes" ;; esac
+
+banner "--json"
+out="$("$TOOL" --json 2> /dev/null)"; rc=$?
+is "$rc" 0 "--json exits 0"
+is "$(printf '%s' "$out" | python3 -c 'import json, sys; print(json.load(sys.stdin)["ok"])' 2> /dev/null)" True "--json prints JSON with ok"
+out="$("$TOOL" 2> /dev/null)"; rc=$?
+is "$rc" 0 "plain output exits 0"
+
+banner "a usage error"
+out="$("$TOOL" --no-such-flag 2>&1)"; rc=$?
+is "$rc" 2 "an unknown flag exits 2"
+case "$out" in *"usage:"*) ok "it says how to use the tool" ;; *) bad "no usage message: $out" ;; esac
+
+printf '\\n%s passed, %s failed\\n' "$PASS" "$FAIL"
+[ "$FAIL" -eq 0 ]
+'''
+
+CI_STEP = """      # bin/@NAME@: --help, --json and a usage error.
+      - name: @NAME@ matrix
+        run: ./tests/@NAME@.sh
+
+"""
+
+
+def render(template: str, name: str, **parts: str) -> str:
+    template = template.replace("@HEADER@", HEADER)
+    for key, value in parts.items():
+        template = template.replace(f"@{key}@", value)
+    return template.replace("@NAME@", name)
+
+
+def is_product(repo: Path) -> bool:
+    return (repo / ".claude-plugin" / "marketplace.json").is_file()
+
+
+def add_ci_step(repo: Path, name: str, dry: bool) -> str:
+    """added | exists | no workflow | no place. Inserts the step before the --help step, or after the last test step."""
+    f = repo / ".github" / "workflows" / "ci.yml"
+    if not f.is_file():
+        return "no workflow"
+    text = f.read_text(encoding="utf-8")
+    if f"./tests/{name}.sh" in text:
+        return "exists"
+    step = render(CI_STEP, name)
+    if MARKER in text:
+        new = text.replace(MARKER, step + MARKER, 1)
+    else:
+        runs = list(re.finditer(r"^ +run: \./tests/[\w.-]+\.sh\n", text, re.M))
+        if not runs:
+            return "no place"
+        end = runs[-1].end()
+        new = text[:end] + "\n" + step.rstrip("\n") + "\n" + text[end:]
+    if not dry:
+        f.write_text(new, encoding="utf-8")
+    return "added"
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="new-tool", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("name")
+    ap.add_argument("--repo")
+    ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args()
+
+    name = a.name
+    if not NAME.match(name):
+        raise cc.CCError(cc.EX_USAGE, f"{name!r} is not a name: use lowercase letters, digits and dashes, starting with a letter")
+    repo = Path(a.repo).expanduser().resolve() if a.repo else cc.HOME.resolve()
+    if not repo.is_dir():
+        raise cc.CCError(cc.EX_USAGE, f"{repo} is not a folder" + ("" if a.repo else ": claude-computer setup makes your instance, or pass --repo DIR"))
+    product = is_product(repo)
+    tool, test = repo / "bin" / name, repo / "tests" / f"{name}.sh"
+    for p in (tool, test):
+        if p.exists():
+            raise cc.CCError(cc.EX_USAGE, f"{p} already exists; new-tool never overwrites")
+    if not product and cc.product_path("bin", name).exists():
+        raise cc.CCError(cc.EX_USAGE, f"the product already has a tool called {name}; yours would hide it. Pick another name")
+
+    if product:
+        tool_text = render(TOOL, name, IMPORTS=IMPORTS_PRODUCT, BOOT=BOOT_PRODUCT)
+        test_text = render(TEST, name, HOME=HOME_PRODUCT.rstrip("\n"))
+    else:
+        tool_text = render(TOOL, name, IMPORTS=IMPORTS_INSTANCE, BOOT=BOOT_INSTANCE)
+        test_text = render(TEST, name, HOME=HOME_INSTANCE.rstrip("\n"))
+    ci = add_ci_step(repo, name, dry=True) if product else "not the product"
+    written = [str(tool), str(test)]
+    if not a.dry_run:
+        for p, text in ((tool, tool_text), (test, test_text)):
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+            p.chmod(0o755)
+        ci = add_ci_step(repo, name, dry=False) if product else ci
+
+    if a.json:
+        print(json.dumps({"name": name, "repo": str(repo), "product": product, "dry_run": a.dry_run, "written": written, "ci": ci}, indent=2))
+        return cc.EX_OK
+    verb = "would write" if a.dry_run else "wrote"
+    for p in written:
+        print(f"{verb} {p}")
+    if product:
+        say = {"added": "the step that runs the test", "exists": "no new step: ci.yml already runs the test"}
+        if ci in say:
+            print(f"{'would add' if a.dry_run and ci == 'added' else 'ci:'} {say[ci]}" + (" to .github/workflows/ci.yml" if ci == "added" else ""))
+        else:
+            print(f"ci: {ci}; add a step that runs ./tests/{name}.sh to the workflow by hand", file=sys.stderr)
+        print("then: claude-computer tools --markdown --product-only > docs/TOOLS.md")
+    if not a.dry_run:
+        print(f"next: fill in run() in bin/{name}, give its docstring a one-line description, extend tests/{name}.sh, then ./tests/{name}.sh")
+        if not product:
+            print("      your instance's bin/ goes on your PATH ahead of the product's, so the tool runs by name")
+    return cc.EX_OK
+
+
+if __name__ == "__main__":
+    cc.run_main(main)

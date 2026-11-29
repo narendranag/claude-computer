@@ -86,7 +86,7 @@ case "$mf" in "$WORK/inst/machines/"*.md) ok "cc_machine_file with no host is th
 
 banner "(5) the skeleton an instance starts from"
 for f in machines/_example.md secrets/README.md secrets/secrets.example.yaml settings.overlay.example.json \
-  analytics.defaults.example.yaml instance.toml packs.toml brains.toml README.md .gitignore; do
+  analytics.defaults.example.yaml instance.toml packs.toml brains.toml README.md .gitignore .github/workflows/ci.yml; do
   [ -f "templates/instance/$f" ] && ok "templates/instance/$f" || bad "templates/instance/$f is missing"
 done
 for old in docs/machines secrets settings/overlay.example.json analytics.defaults.example.yaml; do
@@ -102,13 +102,15 @@ if [ -z "$hits" ]; then ok "no CC_ROOT"; else bad "CC_ROOT is still used:"; prin
 
 banner "(7) no script computes a root of its own"
 # Allowed in bin/: the two bootstrap lines that load the lib. docs-build is the exception on purpose:
-# it vendors itself into repos that have neither lib/ nor an instance.
+# it vendors itself into repos that have neither lib/ nor an instance; new-tool holds the text of the
+# tools it writes, which locate the product themselves.
 boot_sh='^[0-9]+:\. "\$\(dirname "\$0"\)/\.\./lib/common\.sh"$'
 boot_py='^[0-9]+:sys\.path\.insert\(0, str\(Path\(__file__\)\.resolve\(\)\.parent\.parent / "lib"\)\)$'
 bad_lines=""
 for f in bin/*; do
   [ -f "$f" ] || continue
   [ "$f" = bin/docs-build ] && continue
+  [ "$f" = bin/new-tool ] && continue # it writes tools that locate the product (its templates are text)
   hits="$(grep -nE 'dirname "\$0"|dirname \$0|BASH_SOURCE|__file__|\.\./\.\.' "$f" | grep -vE "$boot_sh" | grep -vE "$boot_py" || true)"
   [ -z "$hits" ] || bad_lines="$bad_lines
 $f: $hits"
