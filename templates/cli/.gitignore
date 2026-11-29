@@ -7,3 +7,6 @@
 !.env.example
 .venv/
 __pycache__/
+.pytest_cache/
+.ruff_cache/
+dist/

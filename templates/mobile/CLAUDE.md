@@ -8,8 +8,7 @@
 
 ## Context
 
-- System and fleet: `~/claude-computer/docs/` (start with `FLEET.md`).
-- How every project is built: `~/claude-computer/docs/DEV-GUIDELINES.md`. Deviations are listed below with the reason.
+- Your instance (`$CC_HOME`) holds your machines, secrets and decisions. How every project is built: `docs/DEV-GUIDELINES.md` in the claude-computer product. Deviations are listed below with the reason.
 - Tasks: `TASKS.md` in this folder. Decisions: `DECISIONS.md`.
 
 ## Stack
@@ -26,8 +25,8 @@ Deviations from DEV-GUIDELINES: _none_
 
 EAS Build + EAS Submit.
 
-Secrets come from the fleet's sops store: `secrets exec --only NAME,… -- <cmd>` locally (or `.envrc` + direnv with `secrets env`), and into deploy targets with the platform's secret command. Never committed, never in a `.env`.
+Secrets come from your instance's sops store: `secrets exec --only NAME,… -- <cmd>` locally (or `.envrc` + direnv with `secrets env`), and into deploy targets with the platform's secret command. Never committed, never in a `.env`.
 
 ## Analytics and errors
 
-PostHog (key: `posthog.__NAME__` in the secrets store), unless this project is private/zero-cost, in which case Bugsink on the fleet.
+None yet. When this project needs a hosted service, keep its key in the secrets store (`secrets set <name>.<field>`, which a person runs) and name it in `.envrc`; never in a file.
