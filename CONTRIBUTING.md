@@ -25,7 +25,8 @@ bash -n <each of those>
 ./tests/pre-push.sh                 # the pre-push hook, on a throwaway repo with stubbed shellcheck and uvx
 ./tests/ci-changes.sh               # lib/ci: which commits need the code jobs, and the deploy gate, on stubbed gh
 ./tests/google-account.sh           # lib/google_auth.py's --account and ACCOUNT_SCOPES, on fake Google libraries
-jq -e . settings/base.json settings/overlay.example.json .claude-plugin/marketplace.json claude/.claude-plugin/plugin.json claude/hooks/hooks.json
+./tests/paths.sh                    # CC_PRODUCT and CC_HOME: found through symlinks, overridable, no script finding a root itself
+jq -e . settings/base.json templates/instance/settings.overlay.example.json .claude-plugin/marketplace.json claude/.claude-plugin/plugin.json claude/hooks/hooks.json
 ruff check lib docs/diagrams
 npx prettier --check README.md CONTRIBUTING.md SECURITY.md TASKS.md 'docs/**/*.md'
 ```

@@ -66,22 +66,22 @@ Scripted, or if you would rather not be asked — and this is the form to use on
 ```text
   → octocat/sys-admin already exists on GitHub — cloning it instead of creating it (this is the second-machine path)
   ✓ it is private and not a template — an instance, as expected
-  same repo on every machine: this one will appear as docs/machines/mini.md
+  same repo on every machine: this one will appear as machines/mini.md
 ```
 
 `/setup` then asks only what is specific to that machine. It does not offer to initialise a fresh instance: `.template` was deleted on the first machine, so a clone does not have it.
 
 ### Where per-machine identity comes from
 
-**The hostname. The repo name plays no part.** [`CLAUDE.md`](../CLAUDE.md) has Claude run `scutil --get LocalHostName`, read or write `docs/machines/<host>.md`, and tag its commits `[<host>]`.
+**The hostname. The repo name plays no part.** [`CLAUDE.md`](../CLAUDE.md) has Claude run `scutil --get LocalHostName`, read or write `machines/<host>.md`, and tag its commits `[<host>]`.
 
-So if you want machines to show up as `mini` and `air`, set those as the hostnames — the fleet files become `docs/machines/mini.md` and `docs/machines/air.md`. The unambiguous route is one command per machine, and it is yours to run because it needs `sudo`:
+So if you want machines to show up as `mini` and `air`, set those as the hostnames — the fleet files become `machines/mini.md` and `machines/air.md`. The unambiguous route is one command per machine, and it is yours to run because it needs `sudo`:
 
 ```bash
 sudo scutil --set LocalHostName mini
 ```
 
-The same name in the GUI lives in System Settings, under Sharing, as the local hostname; the exact wording moves between macOS releases, and the command above is the same thing without the hunt. Do it before `/setup`, or you will have a `docs/machines/Someones-MacBook-Pro.md` to rename. The installer says which file this machine will be, and warns when the hostname is one macOS made up.
+The same name in the GUI lives in System Settings, under Sharing, as the local hostname; the exact wording moves between macOS releases, and the command above is the same thing without the hunt. Do it before `/setup`, or you will have a `machines/Someones-MacBook-Pro.md` to rename. The installer says which file this machine will be, and warns when the hostname is one macOS made up.
 
 A name like `fleet` or `sys-admin` for the one shared repo fits this better than a per-machine name does.
 
@@ -93,7 +93,7 @@ The repo name does not move the directory: `--name sys-admin` alone still clones
 
 ### If you get it wrong
 
-**Two repos, one per machine.** Pick the one to keep. Move the other's `docs/machines/<host>.md` across, add its row to `docs/FLEET.md` and its lines to `docs/DECISIONS.md`, then on that machine point the clone at the keeper and pull:
+**Two repos, one per machine.** Pick the one to keep. Move the other's `machines/<host>.md` across, add its row to `docs/FLEET.md` and its lines to `docs/DECISIONS.md`, then on that machine point the clone at the keeper and pull:
 
 ```bash
 cd ~/claude-computer

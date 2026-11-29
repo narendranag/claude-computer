@@ -160,8 +160,8 @@ Start with this computer. This is a new machine, so run /setup:
 1. Identify this machine (hostname, hardware, macOS version). Tell me the
    hostname you will use as its name in the fleet and let me confirm it or
    rename the machine first. Then ask me its role (client, build, server) and a
-   one-line purpose. Write docs/machines/<host>.md from
-   docs/machines/_example.md, add it to docs/FLEET.md, and append the decision
+   one-line purpose. Write machines/<host>.md from
+   templates/instance/machines/_example.md, add it to docs/FLEET.md, and append the decision
    to docs/DECISIONS.md.
 2. Create an SSH key for this machine only, add it to GitHub with gh, and push
    this repo.
@@ -198,12 +198,12 @@ At the end, commit and push docs/ and tell me what is left.
 
 `~/claude-computer` is a private repo created from this template, cloned on every machine that runs Claude Code. Four files carry the weight:
 
-| File                      | Holds                                                | Rule                                                                                                         |
-| ------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `CLAUDE.md`               | operating instructions                               | identify the host → read its machine file → read `FLEET.md`; pull before acting, push after changing `docs/` |
-| `docs/machines/<host>.md` | this machine's state                                 | written only by that machine                                                                                 |
-| `docs/FLEET.md`           | every machine, role, Tailscale name, Brewfile layers | changes rarely                                                                                               |
-| `docs/DECISIONS.md`       | every decision, `[host] [date]` tagged               | append-only, so it always merges                                                                             |
+| File                 | Holds                                                | Rule                                                                                                         |
+| -------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `CLAUDE.md`          | operating instructions                               | identify the host → read its machine file → read `FLEET.md`; pull before acting, push after changing `docs/` |
+| `machines/<host>.md` | this machine's state                                 | written only by that machine                                                                                 |
+| `docs/FLEET.md`      | every machine, role, Tailscale name, Brewfile layers | changes rarely                                                                                               |
+| `docs/DECISIONS.md`  | every decision, `[host] [date]` tagged               | append-only, so it always merges                                                                             |
 
 **What goes in the map.** Identity and role; Tailscale name; what's installed beyond the Brewfile layers; VS Code extensions; launchd jobs; listening ports; services; where keys live (never the keys); sensitive locations; the security baseline. Sections marked _(checked)_ are parsed by `bin/map-check`, which diffs them against reality — `brew leaves`, `code --list-extensions`, the LaunchAgents directories, `lsof` — and then runs `bin/security-check`. **Drift is a bug**: fix the machine or fix the map, in the same session.
 

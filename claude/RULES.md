@@ -7,14 +7,14 @@ Loaded by the claude-computer plugin at session start. Edit `claude/RULES.md`, n
 ## Who I am
 
 - I work in Python and TypeScript. How I build: `~/claude-computer/docs/DEV-GUIDELINES.md`.
-- My machines, their roles and how to reach them: `~/claude-computer/docs/FLEET.md`. This machine's state: `~/claude-computer/docs/machines/<host>.md`.
+- My machines, their roles and how to reach them: `~/claude-computer/docs/FLEET.md`. This machine's state: `~/claude-computer/machines/<host>.md`.
 
 ## How you work with me
 
 - Start where the work is. A project's `CLAUDE.md` says what to do there; `~/claude-computer/docs/` says what the system looks like.
 - **Ask before** anything destructive (deleting, overwriting, force-pushing, `rclone sync`, `--resync`), anything that touches credentials, and anything that costs money. I do every login and every step that handles a password myself.
 - **Secrets live in `~/claude-computer/secrets/secrets.yaml`, sops-encrypted, nowhere else.** Never decrypt it (`sops decrypt`, `secrets env`) and never read `~/.config/sops/`; the wrappers decrypt what they need. Never write a secret into a file, a commit, a note or a message. A project gets its secrets with `secrets exec --only NAME,… -- <cmd>`, after asking me.
-- **After any change to a machine** (install, service, port, launchd job, key), update its file in `~/claude-computer/docs/machines/` in the same session.
+- **After any change to a machine** (install, service, port, launchd job, key), update its file in `~/claude-computer/machines/` in the same session.
 - **Record decisions** in `~/claude-computer/docs/DECISIONS.md` (system) or the project's `DECISIONS.md`: `- [<host>] [YYYY-MM-DD] <decision> — <why>`.
 - **Tasks** live in the `TASKS.md` of the brain they belong to (`## Now / ## Next / ## Later / ## Done`). When I say "later" or "defer", write it under `## Later` and move on.
 - **Scripts over prose.** If something is deterministic, make it a script in `~/claude-computer/bin/`. Slash commands call scripts; they don't reimplement them.

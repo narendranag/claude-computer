@@ -27,6 +27,14 @@ Python and TypeScript. Nothing else unless a platform forces it (Swift for a Mac
 - a `justfile` (or `Makefile`) with `setup`, `test`, `lint`, `run`
 - a pre-commit secret scan (`gitleaks`)
 
+## Two roots
+
+A tool in `bin/` works with two folders, never one. `CC_PRODUCT` is the release it runs from: `bin/`, `lib/`, `templates/`, `claude/`, `settings/base.json`, `packs/`. The libs find it from their own location, symlinks resolved; the env value is for development. `CC_HOME` is your instance, your own private repo: `machines/<host>.md`, `secrets/secrets.yaml` and `.sops.yaml`, `settings.overlay.json`, `instance.toml`, `packs.toml`, `brains.toml`, `TASKS.md`, `DECISIONS.md`. It comes from the env; the default is `~/claude-computer`.
+
+- A script reads a product file with `cc_product_path <rel>` (bash) or `cc.product_path(...)` (Python), and an instance file with `cc_home_path <rel>` or `cc.home_path(...)`; `cc_machine_file [host]` and `cc.machine_file(host)` name a machine's file. It never joins a root and a name by hand, and never works a root out from `$0` or `__file__`: the one line that loads the lib (`. "$(dirname "$0")/../lib/common.sh"`, or `sys.path.insert(…/"lib")`) is the only exception. `tests/paths.sh` checks it.
+- Every test sets `CC_HOME` to a temp dir (`. tests/home.sh`), so none reads or writes a real instance.
+- What an instance starts from is under `templates/instance/`: the machine-file example, the secrets README and example, the overlay and analytics-defaults examples, and stubs for `instance.toml`, `packs.toml` and `brains.toml`.
+
 ## Secrets
 
 - Values live in the instance's sops store (`docs/SECRETS.md`). Locally, run with `secrets exec --only NAME,… -- <cmd>`, or let `.envrc` (direnv) `eval "$(secrets env --only NAME,…)"`; `.env` files are git-ignored.

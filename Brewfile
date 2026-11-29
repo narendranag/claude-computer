@@ -1,6 +1,6 @@
 # Brewfile — every machine. Layers: Brewfile.dev (build machines), Brewfile.server (headless).
 # Install: brew bundle --file Brewfile   ·   Check: brew bundle check --file Brewfile
-# Anything installed beyond these layers goes in docs/machines/<host>.md, or map-check reports drift.
+# Anything installed beyond these layers goes in machines/<host>.md, or map-check reports drift.
 # Sections say who a tool is for: the setup, Claude, or you at the terminal.
 
 tap "domt4/autoupdate"                  # `brew autoupdate start 86400 --upgrade --cleanup`
