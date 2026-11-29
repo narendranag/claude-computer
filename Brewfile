@@ -65,12 +65,11 @@ cask "ghostty"
 cask "tailscale-app"
 cask "google-chrome"
 cask "visual-studio-code"
-cask "obsidian"
 cask "claude"
 cask "telegram"
 cask "iina"
 cask "libreoffice"                      # headless document conversion as a build tool
-cask "macparakeet" if Hardware::CPU.arm? # on-device dictation + transcription → vault inbox; Apple silicon, macOS 14+
+cask "macparakeet" if Hardware::CPU.arm? # on-device dictation + transcription → the vault pack's inbox; Apple silicon, macOS 14+
 cask "font-meslo-lg-nerd-font"
 cask "qlmarkdown"                       # Quick Look: markdown
 cask "syntax-highlight"                 # Quick Look: source code

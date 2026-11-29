@@ -30,6 +30,12 @@
       "source": "./packs/google/plugin",
       "description": "Claude's side of the google pack: Calendar, Gmail, Drive, Tasks and Analytics from the shell.",
       "category": "productivity"
+    },
+    {
+      "name": "operator-vault",
+      "source": "./packs/vault/plugin",
+      "description": "Claude's side of the vault pack: the inbox, transcripts, the daily note and graduating a project, and how audio becomes notes.",
+      "category": "productivity"
     }
   ]
 }

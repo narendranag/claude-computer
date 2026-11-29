@@ -1,0 +1,53 @@
+# vault — the Obsidian vault, its memory graph and the jobs that keep it. See docs/PACKS.md for the format.
+schema = 1
+name = "vault"
+summary = "A second brain in Obsidian: vault-setup, the nightly filing, tasks and commitments, transcripts and capture."
+version = "1.0.0"
+
+# No other pack is needed. Two are used when they are on: capture reads Gmail through the google pack's gmail and
+# Telegram with the telegram pack's secrets, each only when set up; /transcripts matches meetings with gcal.
+[needs]
+packs = []
+# Obsidian itself. MacParakeet (the transcripts' source, Apple silicon only) stays in the Brewfile, which can say "if arm".
+brew = ["obsidian"]
+secrets = []
+accounts = [
+  "optionally, a private GitHub repository for the vault, if you want it synced (vault-setup --create-remote makes it)",
+  "optionally, for capture: a Telegram bot of your own (telegram.token and telegram.chat_id, as the telegram pack names them) and the google pack for Gmail; a source that is not set up is skipped",
+  "optionally, for transcripts-sync: the MacParakeet app on Apple silicon",
+]
+
+# The vault's jobs. capture polls Telegram, which hands each message to the first machine that asks: have the pack on
+# where you want captures, and remove it from the others.
+[[job]]
+name = "tasks-sync"
+schedule = "interval:3600"
+command = "tasks-sync"
+
+[[job]]
+name = "capture"
+schedule = "interval:300"
+command = "capture"
+
+# The one job that runs Claude with nobody watching, so it is fenced in twice: the working directory is the vault
+# (Claude's workspace, and the only tree it may edit), and --allowedTools is the shortest list that can draft and
+# commit a note (`commitments brief` only reads). Anything else is refused outright; there is no terminal to approve it.
+[[job]]
+name = "daily-note"
+schedule = "daily:06:30"
+command = "cd $HOME/vault && claude -p 'Draft the daily note for today, per /today steps 1-2 only. If it exists, keep its ## Overnight section exactly as it is. Edit only files under ~/vault. Commit the vault.' --permission-mode auto --allowedTools 'Read,Edit,Write,Glob,Grep,Bash(commitments brief:*),Bash(git status:*),Bash(git add:*),Bash(git commit:*)'"
+
+# The other unattended Claude: vault-nightly fences it itself (a worktree, dontAsk, its own --allowedTools) and lands
+# nothing that fails the vault-lint gate.
+[[job]]
+name = "vault-nightly"
+schedule = "daily:04:30"
+command = "vault-nightly"
+
+[[job]]
+name = "transcripts-sync"
+schedule = "watch:~/Library/Application Support/MacParakeet/macparakeet.db"
+command = "transcripts-sync"
+
+[ci]
+keep = ["packs/vault/*"]

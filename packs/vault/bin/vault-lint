@@ -58,7 +58,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent / "lib"))
 import cc  # noqa: E402
 
 import yaml  # noqa: E402

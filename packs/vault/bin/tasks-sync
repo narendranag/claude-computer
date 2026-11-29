@@ -39,7 +39,7 @@ Usage:
   --json       print all tasks as JSON on stdout (for /today and /review); implies no writes
 
 Overflow: ## Unassigned items render at the top of maps/tasks.md. /review must give each one an owner or
-move it to ## Later. When there are more than 10, tasks-sync sends one tg-send alert per day.
+move it to ## Later. When there are more than 10, tasks-sync sends one `notify --urgent` alert per day.
 
 Brains searched: claude-computer, archive, vault, resources, library/camera,
 and every child of clients/, projects/, products/, personal/ that has a CLAUDE.md.
@@ -59,7 +59,7 @@ import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent / "lib"))
 import cc  # noqa: E402
 
 SECTIONS = ("Now", "Next", "Later", "Done", "Unassigned")
@@ -302,7 +302,7 @@ def write(path: Path, content: str, dry: bool, changes: list[str]) -> None:
 
 
 def alert_unassigned(count: int, today: dt.date, dry: bool) -> bool:
-    """One tg-send per day while the Unassigned pile is over the limit."""
+    """One urgent notify per day while the Unassigned pile is over the limit."""
     if count <= UNASSIGNED_ALERT or dry:
         return False
     try:
@@ -311,8 +311,8 @@ def alert_unassigned(count: int, today: dt.date, dry: bool) -> bool:
         state = {}
     if state.get("unassigned_alerted_on") == today.isoformat():
         return False
-    tg = cc.product_path("bin", "tg-send")
-    r = subprocess.run([str(tg), f"{count} unassigned tasks in the vault — run /review to give them owners"],
+    notify = cc.product_path("bin", "notify")
+    r = subprocess.run([str(notify), "--urgent", "--from", "tasks-sync", f"{count} unassigned tasks in the vault — run /review to give them owners"],
                        capture_output=True, text=True, check=False)
     if r.returncode == 0:
         STATE.parent.mkdir(parents=True, exist_ok=True)

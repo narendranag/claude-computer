@@ -8,9 +8,7 @@ Every tool in the product's `bin/`, with the first line of its `--help`, then th
 - `brains-audit` — every brain against the brain standard (docs/DEV-GUIDELINES.md, "Every brain has"). Reads only.
 - `bye-check` — is this brain safe to close?
 - `camera-ingest` — copy a memory card into the camera library, verified, then cold-push to R2.
-- `capture` — bring what you send from your phone, and what you label in Gmail, into the vault's inbox/.
 - `claude-computer` — install, update, roll back and check the product, release by release.
-- `commitments` — the vault's commitments: list them, brief the day on them, and close or reopen one.
 - `console` — local pages over the six files (docs/CONTRACTS.md), and the buttons to act on them, on this Mac only.
 - `dashboard` — a live progress page for a long task, in the project's .dashboard/ folder.
 - `docs-build` — validate a project's docs/ and build what is generated from it.
@@ -27,12 +25,7 @@ Every tool in the product's `bin/`, with the first line of its `--help`, then th
 - `session-open` — open a Claude session in a folder, with a brief as its first prompt.
 - `settings-build` — build ~/.claude/settings.json from the template's base and this instance's overlay.
 - `tasks` — read every brain's TASKS.md in one list, check one for mistakes, and change a task.
-- `tasks-sync` — collect TASKS.md from every brain into read-only copies in the vault.
 - `template-pull` — bring a release of the template into this instance.
-- `transcripts-sync` — export completed MacParakeet transcriptions into the vault inbox, one note each.
-- `vault-lint` — check vault notes against the schema in the vault's CLAUDE.md ("Properties", "Rules").
-- `vault-nightly` — the vault's unattended night shift: transcripts and inbox captures into the memory graph.
-- `vault-setup` — create the Obsidian vault and install the plugins the vault brain depends on.
 - `wt` — create a git worktree for a branch and open a Claude Code session in it.
 
 ## Pack: google
@@ -59,3 +52,15 @@ Web search, pages as markdown and a headless browser: tavily, exa, firecrawl and
 Urgent messages to your phone: tg-send, and the channel `notify --urgent` uses. Turn it on with `claude-computer pack add telegram`.
 
 - `tg-send` — send a plain-text Telegram message, prefixed with this machine's name.
+
+## Pack: vault
+
+A second brain in Obsidian: vault-setup, the nightly filing, tasks and commitments, transcripts and capture. Turn it on with `claude-computer pack add vault`.
+
+- `capture` — bring what you send from your phone, and what you label in Gmail, into the vault's inbox/.
+- `commitments` — the vault's commitments: list them, brief the day on them, and close or reopen one.
+- `tasks-sync` — collect TASKS.md from every brain into read-only copies in the vault.
+- `transcripts-sync` — export completed MacParakeet transcriptions into the vault inbox, one note each.
+- `vault-lint` — check vault notes against the schema in the vault's CLAUDE.md ("Properties", "Rules").
+- `vault-nightly` — the vault's unattended night shift: transcripts and inbox captures into the memory graph.
+- `vault-setup` — create the Obsidian vault and install the plugins the vault brain depends on.

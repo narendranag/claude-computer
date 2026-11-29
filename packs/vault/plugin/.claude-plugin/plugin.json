@@ -1,0 +1,12 @@
+{
+  "name": "operator-vault",
+  "version": "1.0.0",
+  "description": "Claude's side of the vault pack: the inbox, transcripts, the daily note and graduating a project, a hook that refreshes the vault, and how audio becomes notes.",
+  "license": "MIT",
+  "keywords": [
+    "vault",
+    "obsidian",
+    "memory",
+    "transcripts"
+  ]
+}

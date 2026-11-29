@@ -5,7 +5,7 @@ Two layers in one Obsidian vault. **Structure is Claude's job; thinking is the o
 - **`notes/` and `daily/` are the owner's layer** — ideas and days in their own words. Claude adds links and properties around them, never rewrites them.
 - **`memory/` is Claude's layer** — a graph of entities (people, orgs, meetings, decisions, commitments, topics, projects), built only from evidence in `sources/`, every fact cited. It exists so Claude can answer "what did I promise Sam?" with a query and a citation, and so the owner's views (Home, maps) can be generated from it.
 
-System context: `~/claude-computer/docs/`. Tasks are not kept here (Rule 2).
+System context: `$CC_HOME/docs/`. Tasks are not kept here (Rule 2).
 
 ## Shape
 
@@ -127,19 +127,19 @@ A project's identity is its repo, not a folder on this machine. `memory/projects
 
 ## Maintaining the vault
 
-Work on the vault itself (its schema, jobs and tools) happens in a session started here; read the latest `maps/handover-*.md` first. The vault holds data and this file; the code that serves it lives in the fleet brain, `~/claude-computer`:
+Work on the vault itself (its schema, jobs and tools) happens in a session started here; read the latest `maps/handover-*.md` first. The vault holds data and this file; the code that serves it ships in the product's vault pack (`claude-computer pack add vault`), which is read-only on this Mac:
 
 | What | Where |
 | --- | --- |
-| scripts | `~/claude-computer/bin/`: `vault-nightly`, `vault-lint`, `tasks-sync`, `commitments`, `capture`, `transcripts-sync`, `gcal` (each answers `--help`) |
-| tests | `~/claude-computer/tests/<script>.sh`; CI runs them on every push |
-| slash commands | `~/claude-computer/claude/commands/` (`inbox`, `transcripts`, `today`, `review`, `archive`, `graduate`) |
-| this file's template | `~/claude-computer/templates/vault/CLAUDE.md`: keep the two identical |
-| scheduled jobs | on the vault's home machine (`~/claude-computer/machines/<host>.md`, launchd jobs); logs in `~/Library/Logs/claude-computer/<job>.log` |
+| scripts | the pack's tools: `vault-nightly`, `vault-lint`, `tasks-sync`, `commitments`, `capture`, `transcripts-sync`, `vault-setup` (and `gcal`, which is the google pack's); each answers `--help`, and `claude-computer tools` lists them |
+| tests | the product's `packs/vault/tests/`; its CI runs them on every push |
+| slash commands | the pack's plugin: `inbox`, `transcripts`, `today`, `graduate`; `review` and `archive` come with the product and the storage pack |
+| this file's template | the pack's `templates/vault/CLAUDE.md`; this copy is yours to change |
+| scheduled jobs | the pack's jobs on this Mac (`schedule list`, `claude-computer pack doctor vault`), recorded in `$CC_HOME/machines/<host>.md`; logs in `~/Library/Logs/claude-computer/<job>.log` |
 | night-shift runs | `~/.cache/claude-computer/vault-nightly/<stamp>/` (Claude's JSON output; a failed run's worktree) |
-| decisions | system ones in `~/claude-computer/docs/DECISIONS.md`; the vault's own under its Rules here |
+| decisions | system ones in `$CC_HOME/docs/DECISIONS.md`; the vault's own under its Rules here |
 
-A change to a script or command is a commit in `~/claude-computer` (fleet-wide: say so; run its test). A change to a scheduled job also updates that machine's file. Vault content is committed here. Tasks for the vault and its tooling live in this `TASKS.md`, tagged `#vault`.
+A change to a script or command is a change to the product: make it in a checkout of the product, run its test, and send it upstream. A change to a scheduled job also updates that machine's file. Vault content is committed here. Tasks for the vault and its tooling live in this `TASKS.md`, tagged `#vault`.
 
 ## Plugins
 

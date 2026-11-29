@@ -1,0 +1,16 @@
+{
+  "description": "claude-computer vault pack: refresh the vault's transcripts and task copies at session start.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}\"/hooks/session-start.sh",
+            "timeout": 70
+          }
+        ]
+      }
+    ]
+  }
+}

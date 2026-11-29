@@ -21,12 +21,12 @@ it passes the gate. Order:
      (read/edit, git mv/add/commit, vault-lint, gcal at/day/search), so anything else is refused, not asked.
      Tasks for other brains go to .nightly/tasks.jsonl, never straight into their TASKS.md.
   5. The gate: vault-lint over memory/ and over every other note the run touched; no file deleted outside
-     inbox/; nothing left uncommitted. Fail → tg-send, keep the worktree for a look, exit 1.
+     inbox/; nothing left uncommitted. Fail → notify --urgent, keep the worktree for a look, exit 1.
   6. Merge nightly/<stamp> into ~/vault. Then apply each routed task to its brain's TASKS.md under
      `## Next` and commit there (`tasks: from vault <source>`), pulling first and pushing after.
   7. `## Overnight` in daily/<today>.md, between vault-nightly markers: commits, new memory notes, filed
      captures, tasks routed (with the brain's commit), what was left, and Claude's own report. Commit,
-     push the vault, tasks-sync, one tg-send line. The worktree and branch are removed.
+     push the vault, tasks-sync, one notify --urgent line (the telegram pack, when it is on, carries it to your phone). The worktree and branch are removed.
 
 Usage:
   vault-nightly [--dry-run] [--vault DIR] [--max-transcripts N] [--max-captures N] [--timeout MIN]
@@ -38,7 +38,7 @@ Usage:
   --timeout          minutes for the claude run (default 90)
   --no-route         list routed tasks under ## Overnight but don't touch any brain (for a trial on a
                      copy of the vault: --vault <clone> --no-route --quiet)
-  --quiet            no tg-send
+  --quiet            no notify
 
 Logs: ~/Library/Logs/claude-computer/vault-nightly.log (when scheduled). Run dirs:
 ~/.cache/claude-computer/vault-nightly/<stamp>/ (claude's JSON output; the worktree, while it exists).
@@ -63,10 +63,11 @@ import sys
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent / "lib"))
 import cc  # noqa: E402
 
-BIN = cc.product_path("bin")
+BIN = cc.product_path("packs", "vault", "bin")  # the pack's own tools; the core's notify is NOTIFY
+NOTIFY = cc.product_path("bin", "notify")
 CACHE = Path.home() / ".cache" / "claude-computer" / "vault-nightly"
 START, END = "<!-- vault-nightly:start -->", "<!-- vault-nightly:end -->"
 FM_RE = re.compile(r"\A---\n(.*?)\n---\n", re.S)
@@ -125,7 +126,7 @@ def tg(text: str) -> None:
     if QUIET:
         log(f"(quiet) {text}")
     else:
-        run([str(BIN / "tg-send"), text])
+        run([str(NOTIFY), "--urgent", "--from", "vault-nightly", text])
 
 
 def prop(text: str, key: str) -> str:
@@ -574,7 +575,8 @@ def main() -> int:
             fh.write("\n/.nightly/\n")
 
     log(f"claude -p in {wt}")
-    # bin/ first: launchd's PATH lacks it, and vault-lint and gcal are called by name (--allowedTools).
+    # The pack's bin/ first, so vault-lint is the one that ships with this release; gcal (the google pack's) is called by
+    # name (--allowedTools) and found on the PATH the wrappers are on, or not at all.
     env = {**os.environ, "CC_VAULT": str(wt), "PATH": f"{BIN}{os.pathsep}{os.environ.get('PATH', '')}"}
     prompt = ("/inbox nightly\n\nYou are the vault's unattended night shift. The vault is the current directory "
               "(a git worktree); never read or write ~/vault itself. Start by reading .nightly/run.md.")

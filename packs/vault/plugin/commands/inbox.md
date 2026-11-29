@@ -24,6 +24,6 @@ Work in the vault (the current directory when the nightly job runs, else `~/vaul
 
 **Then, nightly only, the hubs** `.nightly/run.md` lists under _Projects_, as it says there (the vault's `CLAUDE.md` → _Projects_).
 
-Then `vault-lint` must pass; `~/claude-computer/bin/tasks-sync`; commit the vault (`inbox: filed <n>`) and every brain whose `TASKS.md` changed. Report in five lines: what was filed where, entities created, tasks routed, anything unsure or left in the inbox.
+Then `vault-lint` must pass; `tasks-sync`; commit the vault (`inbox: filed <n>`) and every brain whose `TASKS.md` changed. Report in five lines: what was filed where, entities created, tasks routed, anything unsure or left in the inbox.
 
 Never delete a capture's content: filing moves it (`git mv`) or splits it; the words survive (Rule 9).

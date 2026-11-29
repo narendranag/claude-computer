@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# tests/tasks-sync.sh — bin/tasks-sync against a throwaway home: where hubs go and what the map shows.
+# packs/vault/tests/tasks-sync.sh — packs/vault/bin/tasks-sync against a throwaway home: where hubs go and what the map shows.
 #
-# Usage: ./tests/tasks-sync.sh
+# Usage: ./packs/vault/tests/tasks-sync.sh
 #
 # The home has three brains: projects/alpha (a GitHub origin, no hub yet), clients/beta (a GitHub origin
 # and a hub Claude wrote, with a ## Log) and archive (no remote). Nothing reaches the network.
@@ -18,7 +18,7 @@
 # bash 3.2: no arrays, no mapfile, no ${x^^}.
 set -uo pipefail
 
-cd -P "$(dirname "$0")/.." || exit 1
+cd -P "$(dirname "$0")/../../.." || exit 1
 ROOT="$PWD"
 command -v uv > /dev/null || { echo "uv is required" >&2; exit 1; }
 
@@ -106,8 +106,8 @@ gone_hub() {  # <name> <local line or ->
 gone_hub delta 'local: "~/projects/delta"'
 gone_hub zeta -
 
-"$ROOT/bin/tasks-sync" --home "$H" > "$WORK/out" 2>&1 || bad "tasks-sync failed: $(cat "$WORK/out")"
-"$ROOT/bin/tasks-sync" --home "$H" > /dev/null 2>&1
+"$ROOT/packs/vault/bin/tasks-sync" --home "$H" > "$WORK/out" 2>&1 || bad "tasks-sync failed: $(cat "$WORK/out")"
+"$ROOT/packs/vault/bin/tasks-sync" --home "$H" > /dev/null 2>&1
 
 echo "1. a new hub"
 A="$V/memory/projects/alpha.md"
@@ -162,14 +162,14 @@ contains "$M" "- [[memory/projects/delta|delta]] — status: active"
 contains "$V/memory/projects/zeta.md" "<!-- tasks-sync:start"
 lacks "$M" "zeta|zeta]] — status"
 sed -i.bak 's/^status: active$/status: abandoned/' "$D" && rm -f "$D.bak"
-"$ROOT/bin/tasks-sync" --home "$H" > /dev/null 2>&1
+"$ROOT/packs/vault/bin/tasks-sync" --home "$H" > /dev/null 2>&1
 lacks "$M" "## Hubs to close"
 
 echo "5. vault-lint"
-if "$ROOT/bin/vault-lint" --vault "$V" > "$WORK/lint" 2>&1; then ok "hubs pass vault-lint"; else bad "vault-lint: $(tail -3 "$WORK/lint")"; fi
+if "$ROOT/packs/vault/bin/vault-lint" --vault "$V" > "$WORK/lint" 2>&1; then ok "hubs pass vault-lint"; else bad "vault-lint: $(tail -3 "$WORK/lint")"; fi
 
 echo "6. --json"
-if "$ROOT/bin/tasks-sync" --home "$H" --json | grep -qF '"Ship alpha"'; then ok "json lists tasks"; else bad "json"; fi
+if "$ROOT/packs/vault/bin/tasks-sync" --home "$H" --json | grep -qF '"Ship alpha"'; then ok "json lists tasks"; else bad "json"; fi
 
 echo
 echo "tasks-sync: $PASS passed, $FAIL failed"

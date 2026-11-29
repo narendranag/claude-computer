@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# tests/vault-setup.sh — drive bin/vault-setup through eight simulated machines.
+# packs/vault/tests/vault-setup.sh — drive packs/vault/bin/vault-setup through eight simulated machines.
 #
-# Usage: ./tests/vault-setup.sh
+# Usage: ./packs/vault/tests/vault-setup.sh
 #
 # Every case gets its own temporary HOME and CC_VAULT and a PATH of stub executables over a
 # hermetic $SYSBIN — symlinks to a named list of system tools and nothing else — so no tool
@@ -26,10 +26,10 @@
 # bash 3.2: no arrays, no mapfile, no ${x^^}.
 set -uo pipefail
 
-cd -P "$(dirname "$0")/.." || exit 1
+cd -P "$(dirname "$0")/../../.." || exit 1
 ROOT="$PWD"
-SCRIPT="$ROOT/bin/vault-setup"
-[ -x "$SCRIPT" ] || { echo "bin/vault-setup is not executable" >&2; exit 1; }
+SCRIPT="$ROOT/packs/vault/bin/vault-setup"
+[ -x "$SCRIPT" ] || { echo "packs/vault/bin/vault-setup is not executable" >&2; exit 1; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cc-vault-test.XXXXXX")"
 . tests/home.sh

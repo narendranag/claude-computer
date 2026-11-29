@@ -21,8 +21,14 @@ Two sources, each a plain copy into <vault>/inbox/ for /inbox to file. Nothing i
 
 Each run commits what it wrote to the vault (`capture: n from telegram, m from gmail`).
 
-Run it on one machine only (`schedule install capture` there): Telegram hands each message to whichever
-machine asks first, and the offset that says what has been seen is kept per machine.
+Each source is optional. Telegram needs the bot's secrets (the telegram pack's names, telegram.token and
+telegram.chat_id); Gmail needs the google pack's `gmail` on the PATH. With no source argument, a source that is
+not set up (exit 5) is skipped and said so on the last line, and is not a failure; asked for by name, it is
+an error.
+
+Run it on one machine only (the vault pack's `capture` job runs on every machine that has the pack on): Telegram
+hands each message to whichever machine asks first, and the offset that says what has been seen is kept per
+machine.
 
 Usage:
   capture [telegram|gmail|all] [--vault DIR] [--dry-run]     (default: all)
@@ -31,7 +37,7 @@ Usage:
               labels stay as they are), write nothing
 
 Exit codes: 0 ok (or nothing new) · 1 a source failed (the other still ran) · 2 usage · 4 no key / not
-admitted · 5 a secret is not set, or no vault
+admitted · 5 a secret is not set, or no vault (a source left out of `all` for that is not a failure)
 """
 
 from __future__ import annotations
@@ -42,6 +48,7 @@ import email.utils
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -50,10 +57,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent / "lib"))
 import cc  # noqa: E402
 
-BIN = cc.product_path("bin")
 STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "claude-computer/capture.json"
 LABEL, FILED = "vault", "vault/filed"
 MAX_FILE = 20 * 1024 * 1024  # the Bot API's download limit
@@ -223,7 +229,10 @@ def capture_telegram(vault: Path, dry: bool, state: dict) -> list[Path]:
 
 
 def gmail(*args: str) -> subprocess.CompletedProcess:
-    return subprocess.run([str(BIN / "gmail"), *args], capture_output=True, text=True, check=False)
+    exe = shutil.which("gmail")  # on the PATH when the google pack is on
+    if not exe:
+        raise cc.CCError(cc.EX_CONFIG, "gmail is not here: the google pack is off (claude-computer pack add google)")
+    return subprocess.run([exe, *args], capture_output=True, text=True, check=False)
 
 
 def capture_gmail(vault: Path, dry: bool) -> list[Path]:
@@ -304,7 +313,7 @@ def main() -> int:
     if not (vault / "inbox").is_dir():
         raise cc.CCError(cc.EX_CONFIG, f"no vault inbox at {vault}/inbox")
     state = load_state()
-    counts, saved, failed = {}, [], 0
+    counts, saved, failed, unset = {}, [], 0, []
     for src in ("telegram", "gmail"):
         if a.source not in (src, "all"):
             continue
@@ -313,6 +322,9 @@ def main() -> int:
         except cc.CCError as e:
             if a.source == src:
                 raise  # the only source asked for: its error and exit code are the run's
+            if e.code == cc.EX_CONFIG:
+                unset.append(src)  # not set up: that is the owner's choice, not a failure
+                continue
             print(f"capture: {src}: {e}", file=sys.stderr)
             failed += 1
             continue
@@ -321,7 +333,7 @@ def main() -> int:
     summary = ", ".join(f"{n} from {s}" for s, n in counts.items() if n)
     if saved and not a.dry_run:
         commit(vault, saved, f"capture: {summary}")
-    print(f"capture: {summary or 'nothing new'}")
+    print(f"capture: {summary or 'nothing new'}" + (f" (not set up: {', '.join(unset)})" if unset else ""))
     return cc.EX_FAIL if failed else cc.EX_OK
 
 

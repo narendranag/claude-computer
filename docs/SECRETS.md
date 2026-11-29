@@ -41,7 +41,7 @@ Set each when you first need it — nothing breaks until a wrapper that uses it 
 
 - **Typed:** `secrets set tavily.api_key` in a terminal; the prompt is hidden. Only a human types values.
 - **From a file:** `secrets set google.credentials --from-file ~/Downloads/credentials.json`, then delete the file. Claude may run this after asking; the value never enters its context.
-- **From a program:** `… | secrets set <name>.<field> --stdin` (what `lib/google_auth.py` does). Denied to Claude.
+- **From a program:** `… | secrets set <name>.<field> --stdin` (what the google pack's `google_auth.py` does). Denied to Claude.
 
 Each write takes a lock, commits `[<host>] secrets: set <name>.<field>` and pushes — only if origin is private. Other machines see it at their next `git pull`.
 

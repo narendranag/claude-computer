@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# tests/commitments.sh — drive bin/commitments against a throwaway vault.
+# packs/vault/tests/commitments.sh — drive packs/vault/bin/commitments against a throwaway vault.
 #
-# Usage: ./tests/commitments.sh
+# Usage: ./packs/vault/tests/commitments.sh
 #
 # Cases: (1) the owner is the person note with `me: true`: their commitments list first and count as
 # "yours" · (2) without `me: true`, the note named after `git config user.name` · (3) with neither,
@@ -17,11 +17,11 @@
 # bash 3.2: no arrays, no mapfile, no ${x^^}.
 set -uo pipefail
 
-cd -P "$(dirname "$0")/.." || exit 1
+cd -P "$(dirname "$0")/../../.." || exit 1
 ROOT="$PWD"
-SCRIPT="$ROOT/bin/commitments"
-[ -x "$SCRIPT" ] || { echo "bin/commitments is not executable" >&2; exit 1; }
-command -v uv > /dev/null || { echo "uv is required (bin/commitments is a uv script)" >&2; exit 1; }
+SCRIPT="$ROOT/packs/vault/bin/commitments"
+[ -x "$SCRIPT" ] || { echo "packs/vault/bin/commitments is not executable" >&2; exit 1; }
+command -v uv > /dev/null || { echo "uv is required (packs/vault/bin/commitments is a uv script)" >&2; exit 1; }
 
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-commitments-test.XXXXXX")" && pwd -P)"
 . tests/home.sh

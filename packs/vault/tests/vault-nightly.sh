@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# tests/vault-nightly.sh — drive bin/vault-nightly end to end with a stand-in `claude` on the PATH.
+# packs/vault/tests/vault-nightly.sh — drive packs/vault/bin/vault-nightly end to end with a stand-in `claude` on the PATH.
 #
-# Usage: ./tests/vault-nightly.sh
+# Usage: ./packs/vault/tests/vault-nightly.sh
 #
 # Everything happens under a throwaway HOME: a vault (a git repo with one capture in inbox/), and one
 # brain, ~/projects/demo, with a TASKS.md. The stand-in claude does what the real one is told to do in the
@@ -20,10 +20,10 @@
 # bash 3.2: no arrays, no mapfile, no ${x^^}.
 set -uo pipefail
 
-cd -P "$(dirname "$0")/.." || exit 1
+cd -P "$(dirname "$0")/../../.." || exit 1
 ROOT="$PWD"
-SCRIPT="$ROOT/bin/vault-nightly"
-[ -x "$SCRIPT" ] || { echo "bin/vault-nightly is not executable" >&2; exit 1; }
+SCRIPT="$ROOT/packs/vault/bin/vault-nightly"
+[ -x "$SCRIPT" ] || { echo "packs/vault/bin/vault-nightly is not executable" >&2; exit 1; }
 command -v uv > /dev/null || { echo "uv is required" >&2; exit 1; }
 
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-vault-nightly-test.XXXXXX")" && pwd -P)"

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# tests/vault-lint.sh — run bin/vault-lint against the fixture vault in tests/fixtures/vault-lint/.
+# packs/vault/tests/vault-lint.sh — run packs/vault/bin/vault-lint against the fixture vault in packs/vault/tests/fixtures/vault-lint/.
 #
-# Usage: ./tests/vault-lint.sh
+# Usage: ./packs/vault/tests/vault-lint.sh
 #
 # The fixture holds a valid note of every memory/ type, a generated repo snapshot and catalogue, and
-# notes that break each rule once or twice (markers: a hub whose block start line an edit cut). tests/fixtures/vault-lint.expected is the exact output.
+# notes that break each rule once or twice (markers: a hub whose block start line an edit cut). packs/vault/tests/fixtures/vault-lint.expected is the exact output.
 #
 # Cases: (1) the default scope (memory/ and sources/repos/) gives exactly the expected findings, exit 1 ·
 # (2) --json carries the same findings · (3) PATHs narrow the check, and a duplicate is still found
@@ -17,11 +17,11 @@
 # bash 3.2: no arrays, no mapfile, no ${x^^}.
 set -uo pipefail
 
-cd -P "$(dirname "$0")/.." || exit 1
+cd -P "$(dirname "$0")/../../.." || exit 1
 ROOT="$PWD"
-SCRIPT="$ROOT/bin/vault-lint"
-FIX="$ROOT/tests/fixtures/vault-lint"
-[ -x "$SCRIPT" ] || { echo "bin/vault-lint is not executable" >&2; exit 1; }
+SCRIPT="$ROOT/packs/vault/bin/vault-lint"
+FIX="$ROOT/packs/vault/tests/fixtures/vault-lint"
+[ -x "$SCRIPT" ] || { echo "packs/vault/bin/vault-lint is not executable" >&2; exit 1; }
 command -v uv > /dev/null || { echo "uv is required" >&2; exit 1; }
 
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-vault-lint-test.XXXXXX")" && pwd -P)"
@@ -47,7 +47,7 @@ run() { "$SCRIPT" "$@" > "$OUT" 2>&1; }
 case_new "the default scope gives exactly the expected findings"
 run --vault "$FIX"
 check_exit 1 $?
-if diff -u "$ROOT/tests/fixtures/vault-lint.expected" "$OUT"; then ok "output matches vault-lint.expected"; else bad "output differs"; fi
+if diff -u "$ROOT/packs/vault/tests/fixtures/vault-lint.expected" "$OUT"; then ok "output matches vault-lint.expected"; else bad "output differs"; fi
 for rule in frontmatter type required enum date folder link link-format filename duplicate log-citation markers ties; do
   if grep -q ": $rule: " "$OUT"; then ok "rule $rule fires"; else bad "rule $rule never fires"; fi
 done
@@ -60,7 +60,7 @@ contains "$OUT" "priya-shah.md:6: ties: tie 3: since 2026-09-01 is after until 2
 case_new "--json carries the same findings"
 run --vault "$FIX" --json
 check_exit 1 $?
-if python3 - "$OUT" "$ROOT/tests/fixtures/vault-lint.expected" <<'EOF'; then ok "json == text"; else bad "json and text disagree"; fi
+if python3 - "$OUT" "$ROOT/packs/vault/tests/fixtures/vault-lint.expected" <<'EOF'; then ok "json == text"; else bad "json and text disagree"; fi
 import json, sys
 data = json.load(open(sys.argv[1]))
 text = [l for l in open(sys.argv[2]).read().splitlines() if not l.startswith("vault-lint:")]

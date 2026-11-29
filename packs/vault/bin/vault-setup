@@ -41,7 +41,7 @@
 # Exit codes: 0 ok · 1 a step failed · 2 usage / the directory is not a vault · 3 missing tool
 #             5 no templates/vault in this repo
 set -euo pipefail
-. "$(dirname "$0")/../lib/common.sh"
+. "$(dirname "$0")/../../../lib/common.sh"
 cc_wants_help "$@"
 
 REGISTRY="${CC_OBSIDIAN_REGISTRY:-https://raw.githubusercontent.com/obsidianmd/obsidian-releases/master/community-plugins.json}"
@@ -63,7 +63,7 @@ while [ $# -gt 0 ]; do
 done
 
 cc_need git jq curl
-tpl="$(cc_product_path templates/vault)"
+tpl="$(cc_product_path packs/vault/templates/vault)"
 [ -d "$tpl" ] || cc_die "$EX_CONFIG" "no vault template at $tpl"
 
 step() { cc_info "→ $*"; }

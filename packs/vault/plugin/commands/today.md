@@ -4,7 +4,7 @@ description: Open or draft today's daily note from tasks across every brain
 
 Work in `~/vault`, following its `CLAUDE.md`.
 
-1. `~/claude-computer/bin/tasks-sync --json` for the task picture, then `tasks-sync` to refresh the vault copies. `~/claude-computer/bin/commitments brief --json` for the memory picture: open commitments overdue and due in the next 7 days, and the people met yesterday. The script does the selecting; don't redo it by reading `memory/`.
+1. `tasks-sync --json` for the task picture, then `tasks-sync` to refresh the vault copies. `commitments brief --json` for the memory picture: open commitments overdue and due in the next 7 days, and the people met yesterday. The script does the selecting; don't redo it by reading `memory/`.
 2. Open `daily/<YYYY-MM-DD>.md`. If the scheduled job already drafted it, review it; otherwise create it from `_templates/daily.md`. `## Overnight` (what `vault-nightly` did, between its markers) belongs to that job: keep it as it is, first after the title. Then:
    - **Now** — open `## Now` tasks across all brains, grouped by brain, overdue first (⚠️).
    - **Due this week** — anything with `📅` in the next 7 days.

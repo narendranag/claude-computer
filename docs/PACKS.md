@@ -112,10 +112,11 @@ Each pack's `tests/*.sh` run offline in the product's CI, in the same job as the
 
 ## The packs
 
-| Pack       | What it adds                                                                                  |
-| ---------- | --------------------------------------------------------------------------------------------- |
-| `research` | `tavily`, `exa`, `firecrawl` and `browse`, and a skill that picks one.                        |
-| `google`   | `gcal`, `gmail`, `gdrive`, `gtasks` and `analytics` (GA4, Tag Manager), and a skill for them. |
-| `telegram` | `tg-send`, and the channel that makes `notify --urgent` reach your phone.                     |
+| Pack       | What it adds                                                                                                                                                                                            |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `research` | `tavily`, `exa`, `firecrawl` and `browse`, and a skill that picks one.                                                                                                                                  |
+| `google`   | `gcal`, `gmail`, `gdrive`, `gtasks` and `analytics` (GA4, Tag Manager), and a skill for them.                                                                                                           |
+| `vault`    | `vault-setup`, `vault-nightly`, `vault-lint`, `capture`, `transcripts-sync`, `tasks-sync` and `commitments`; `/inbox`, `/transcripts`, `/today` and `/graduate`; the skill for audio; the vault's jobs. |
+| `telegram` | `tg-send`, and the channel that makes `notify --urgent` reach your phone.                                                                                                                               |
 
 More packs move out of the core one at a time; `claude-computer pack list` shows what your release has.
