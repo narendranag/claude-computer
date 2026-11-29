@@ -1,0 +1,30 @@
+# seconds path — how long each test takes in CI, for lib/ci/shard.sh to balance the shards.
+# A test not listed here counts as the default below, so a new test needs no entry; list one only
+# when it is heavy enough to matter. A rough figure is enough. Remeasure when a test grows or
+# shrinks a lot (each test's time is in its group in the CI log; a local run is about as slow).
+default 2
+# new-tool and docs-build count the time their shard spends installing shellcheck and pandoc.
+27 tests/setup.sh
+17 tests/console.sh
+15 tests/secrets.sh
+15 tests/packs.sh
+11 tests/claude-computer.sh
+9 tests/tools-list.sh
+7 tests/install-dry-run.sh
+5 tests/plugin-layout.sh
+5 tests/install-product.sh
+5 tests/bye-check.sh
+5 tests/new-app.sh
+5 tests/questions.sh
+5 packs/research/tests/research.sh
+5 packs/vault/tests/vault-nightly.sh
+7 tests/new-tool.sh
+4 tests/template-pull.sh
+11 tests/docs-build.sh
+3 tests/tasks-write.sh
+3 tests/contracts.sh
+3 tests/session-open.sh
+3 tests/ci-changes.sh
+3 tests/brains-audit.sh
+3 tests/dashboard.sh
+3 tests/pre-push.sh

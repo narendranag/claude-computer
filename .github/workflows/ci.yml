@@ -44,15 +44,21 @@ jobs:
   docs:
     name: docs
     runs-on: ubuntu-latest
+    env:
+      PRETTIER_VERSION: "3.6.2"
     steps:
       - uses: actions/checkout@v4
+      # npx's download of Prettier, kept between runs, keyed on the pinned version.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npx-prettier-${{ env.PRETTIER_VERSION }}
       - name: Markdown is Prettier-formatted
-        env:
-          PRETTIER_VERSION: "3.6.2"
         run: npx --yes "prettier@${PRETTIER_VERSION}" --check README.md CONTRIBUTING.md SECURITY.md TASKS.md 'docs/**/*.md'
 
-  shell:
-    name: shell
+  # The scripts, linted. One quick job; the tests are the `shard` jobs below.
+  shellcheck:
+    name: shellcheck
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
@@ -64,22 +70,6 @@ jobs:
       # clean locally.
       - name: Install shellcheck
         run: pipx install 'shellcheck-py>=0.11,<0.12' && shellcheck --version
-
-      # bin/secrets and tests/secrets.sh run real sops and age on throwaway keys. sops is pinned
-      # to the oldest release the scripts accept (3.11.0, the first with `sops set --value-stdin`),
-      # so CI proves the floor; age comes from apt. gitleaks is pinned too: tests/secrets.sh checks
-      # it passes ciphertext and catches an age private key.
-      - name: Install sops, age and gitleaks
-        run: |
-          set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y -qq age
-          curl -fsSLo /tmp/sops https://github.com/getsops/sops/releases/download/v3.11.0/sops-v3.11.0.linux.amd64
-          echo "775f1384d55decfad228e7196a3f683791914f92a473f78fc47700531c29dfef  /tmp/sops" | sha256sum -c -
-          sudo install -m 755 /tmp/sops /usr/local/bin/sops
-          curl -fsSLo /tmp/gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
-          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tgz" | sha256sum -c -
-          sudo tar -xzf /tmp/gitleaks.tgz -C /usr/local/bin gitleaks
-          sops --disable-version-check --version && age --version && gitleaks version
 
       # Not every bin/ script is bash: some are Python behind a `uv run --script` shebang,
       # and neither has a file extension. Sort them by shebang so a new script needs no
@@ -118,164 +108,6 @@ jobs:
           set -euo pipefail
           while read -r f; do bash -n "$f"; done < shell-scripts.txt
 
-      # install.sh runs before this repo exists on the machine, so it is the one script with
-      # no lib/common.sh under it. Its dry-run matrix stubs every probe; CC_INSTALL_TEST_UNAME_S
-      # in the test itself is the only way past the macOS gate, so this passes on ubuntu without
-      # the gate being weakened for anyone else.
-      - name: install.sh dry-run matrix
-        run: ./tests/install-dry-run.sh
-
-      # bin/secrets end to end: two machines, admit, revoke, import-env, exec, the paper key
-      # through a pty — real sops and age, throwaway keys, a hermetic HOME.
-      - name: secrets matrix
-        run: ./tests/secrets.sh
-
-      # bin/dashboard is a uv script with one fixed design and no model; a fake `claude` on the
-      # PATH fails any case that calls one.
-      - uses: astral-sh/setup-uv@v5
-      - name: dashboard matrix
-        run: ./tests/dashboard.sh
-
-      # The six files (docs/CONTRACTS.md): lib/contracts.py against good, bad, stale and newer
-      # fixtures, then brains, tasks, notify and `dashboard check` in a throwaway HOME, CC_HOME
-      # and CC_STATE with a stub osascript. Its tools are uv scripts, so it runs after setup-uv.
-      - name: contracts
-        run: ./tests/contracts.sh
-
-      # bin/console on a random loopback port with a stub browser opener and a fixed clock: every page,
-      # the Host and method rules, the headers, path traversal, blocks that are missing, stale, broken
-      # or newer, `open` and `stop`, and the map-check summary it reads; then /act (the Origin, the token,
-      # the content type, the size, the list of actions, each with its Undo), the Sessions page and the
-      # blocked-session watch with stand-ins for herdr, tmux, ccusage and launchctl, and the login job's
-      # plist. Needs curl, jq and uv.
-      - name: console
-        run: ./tests/console.sh
-
-      # bin/tasks add, done, undone, move, edit and remove: byte-for-byte round trips, the --sha check,
-      # unknown lines kept, CRLF and a missing final newline, refusals.
-      - name: tasks write
-        run: ./tests/tasks-write.sh
-
-      # bin/session-open and lib/sessions.py against stand-ins for herdr, tmux, claude and ccusage: the
-      # calls in order, the brief as one argument, one session per folder, the listing.
-      - name: session-open
-        run: ./tests/session-open.sh
-
-      # bin/questions: the owner's answer, accept, park, drop and reopen, the inbox, and the
-      # SessionStart hook's line, in a throwaway HOME, CC_HOME and CC_STATE with two fake brains.
-      - name: questions
-        run: ./tests/questions.sh
-
-      # bin/bye-check on throwaway repos with local bare origins: clean, dirty, unpushed, a stash, no
-      # upstream, nested repos, the Resume line, and --json --save into a throwaway CC_STATE.
-      - name: bye-check
-        run: ./tests/bye-check.sh
-
-      # bin/brains-audit on throwaway brains: one that meets the brain standard, a code brain with no
-      # justfile, CI that runs everything and CI with change detection, a missing folder, a bad
-      # TASKS.md, the hook, the summary it writes and its exit codes. Reads only.
-      - name: brains-audit
-        run: ./tests/brains-audit.sh
-
-      # bin/new-app for cli, web, mobile and desktop with stand-ins for pnpm, gh and `uv init`: each
-      # scaffold has the brain standard's files, the pre-commit hook in the repo, a fast-CI workflow
-      # that parses with its own byte-identical ci-changes.sh, and `brains-audit` finds nothing in it.
-      # Nothing is installed and nothing reaches the network. Needs uv (above) and ruby.
-      - name: new-app matrix
-        run: ./tests/new-app.sh
-
-      # install.sh's phase 5 for real, in a throwaway HOME: the product from a checkout and from a
-      # file:// URL, the ~/.zshrc block, the handover to setup. Its test seam skips phases 1-4;
-      # it needs uv (claude-computer is a uv script), so it runs after setup-uv.
-      - name: install.sh product phase
-        run: ./tests/install-product.sh
-
-      # claude/DESIGN.md against lib/dashboard/style.css: the same token values, and every
-      # text pair the file names at 4.5:1 or better, in both themes.
-      - name: design tokens
-        run: ./tests/design.sh
-
-      # bin/template-pull against a throwaway template and instance; no network.
-      - name: template-pull matrix
-        run: ./tests/template-pull.sh
-
-      # bin/settings-build: the template's base plus an owner's overlay into ~/.claude/settings.json.
-      - name: settings-build matrix
-        run: ./tests/settings-build.sh
-
-      # bin/claude-computer: install, update, rollback and doctor against a local source repo, a throwaway
-      # data folder and instance, and a stub `claude`; no network, nothing outside the temp folders.
-      - name: claude-computer matrix
-        run: ./tests/claude-computer.sh
-
-      # claude-computer setup against a throwaway HOME, data folder and instance: gh and claude are stubs
-      # (repo creation goes to a local bare repo), age and sops are the real ones installed above.
-      - name: setup matrix
-        run: ./tests/setup.sh
-
-      # claude/ as a plugin: one version with the product, hooks.json paths, RULES.md under its cap,
-      # the SessionStart hook's JSON; and every pack's manifest, plugin, hooks and marketplace entry.
-      - name: plugin-layout checks
-        run: ./tests/plugin-layout.sh
-
-      # The two roots: CC_PRODUCT from the lib's own location (links resolved), CC_HOME from the env,
-      # and no script finding a root of its own.
-      - name: paths checks
-        run: ./tests/paths.sh
-
-      # The public-repo guard (cc_refuse_public_repo, cc.refuse_public_repo) and EX_TEMPFAIL, on a stand-in gh.
-      - name: public-repo guard
-        run: ./tests/public-repo-guard.sh
-
-      # The rm-guard hook: rm without a prompt only inside temporary folders; every other rm asks.
-      - name: rm-guard hook
-        run: ./tests/rm-guard.sh
-
-      # lib/ci/ci-changes.sh and ci-green.sh, the scripts behind the changes job above, on throwaway
-      # git repos and a stub gh.
-      - name: ci-changes matrix
-        run: ./tests/ci-changes.sh
-
-      # .githooks/pre-push against a throwaway repo and bare remote; shellcheck and uvx are stubs.
-      - name: pre-push hook
-        run: ./tests/pre-push.sh
-
-      # docs-build renders with pandoc (uv is set up above).
-      - name: docs-build matrix
-        run: sudo apt-get install -y -qq pandoc && ./tests/docs-build.sh
-
-      # setup-tools.sh --only vscode and --only agent-reach; `code`, `uv` and `npm` are stubs,
-      # so nothing is ever installed.
-      - name: setup-tools.sh dry-run and failure matrix
-        run: ./tests/setup-tools-dry-run.sh
-
-      # bin/new-tool: a tool and its test in a throwaway instance and in a stand-in for the product's checkout,
-      # the CI step inserted once, every refusal; the generated tests run for real. Needs uv.
-      - name: new-tool matrix
-        run: ./tests/new-tool.sh
-
-      # claude-computer pack list, add, remove and doctor against a throwaway data folder and instance, a toy release and
-      # stand-ins for claude, brew, launchctl, plutil, uname and sops: wrappers, the plugin, packs.toml with its comments,
-      # a pack that needs another, a circle, the job through schedule, doctor, update and rollback. Nothing is installed.
-      - name: packs matrix
-        run: ./tests/packs.sh
-
-      # claude-computer tools: docs/TOOLS.md is current, every tool has a purpose line, and every tool in
-      # bin/ answers --help in a throwaway HOME with no secrets, and no network for one without packages.
-      - name: tools list
-        run: ./tests/tools-list.sh
-
-      # The packs (docs/PACKS.md): each one's own tests, offline. They run when the code lane does, which is whenever
-      # anything under packs/ or the core changed: a pack's tests run when that pack changed or the core did.
-      - name: pack tests
-        run: |
-          set -euo pipefail
-          for t in packs/*/tests/*.sh; do
-            [ -f "$t" ] || continue
-            echo "--- $t"
-            "./$t"
-          done
-
       - name: --help works
         run: |
           set -euo pipefail
@@ -286,6 +118,125 @@ jobs:
             "$f" --help > /dev/null || { echo "no --help: $f"; rc=1; }
           done < shell-scripts.txt
           exit "$rc"
+
+  # The tests, in SHARDS parallel shards. lib/ci/shard.sh deals tests/*.sh and packs/*/tests/*.sh out
+  # by the weights in lib/ci/test-weights.txt, so every test lands in exactly one shard and a new one
+  # needs no step here (tests/ci-shard.sh proves it). SHARDS is the length of the matrix below; the
+  # same test checks that they agree. Each shard runs when the code lane does, as `shell` used to.
+  # first-hour (a Mac) is its own job and tests/home.sh is a helper; shard.sh skips both.
+  shard:
+    name: shard ${{ matrix.shard }}
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      SHARDS: "4"
+      # bin/secrets and tests/secrets.sh run real sops and age on throwaway keys. sops is pinned to
+      # the oldest release the scripts accept (3.11.0, the first with `sops set --value-stdin`), so CI
+      # proves the floor. gitleaks is pinned too: tests/secrets.sh checks it passes ciphertext and
+      # catches an age private key. The checksums are of the release files; a changed version or
+      # checksum changes the cache key, so the files are downloaded again.
+      SOPS_VERSION: "3.11.0"
+      SOPS_SHA256: "775f1384d55decfad228e7196a3f683791914f92a473f78fc47700531c29dfef"
+      AGE_VERSION: "1.2.1"
+      AGE_SHA256: "7df45a6cc87d4da11cc03a539a7470c15b1041ab2b396af088fe9990f7c79d50"
+      GITLEAKS_VERSION: "8.30.1"
+      GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+    steps:
+      - uses: actions/checkout@v4
+
+      # Most tools here are `uv run --script` files; the cache holds their packages and the interpreters.
+      # The key follows the scripts, and a miss restores the newest earlier cache.
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            bin/*
+            packs/*/bin/*
+            lib/*.py
+
+      - name: This shard's tests
+        run: |
+          set -euo pipefail
+          lib/ci/shard.sh "${{ matrix.shard }}" "$SHARDS" | tee shard-tests.txt
+          [ -s shard-tests.txt ] || { echo "shard ${{ matrix.shard }} has no tests"; exit 1; }
+
+      # Every shard restores the binaries, because a test can reach sops or age through bin/secrets or
+      # lib/cc.py without naming them, so a scan of the test files would miss a shard that needs them.
+      # A hit costs a few seconds; only a miss downloads.
+      - name: Restore sops, age and gitleaks
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/cc-ci-bin
+          key: ci-bin-${{ runner.os }}-sops-${{ env.SOPS_VERSION }}-${{ env.SOPS_SHA256 }}-age-${{ env.AGE_VERSION }}-${{ env.AGE_SHA256 }}-gitleaks-${{ env.GITLEAKS_VERSION }}-${{ env.GITLEAKS_SHA256 }}
+
+      - name: Install sops, age and gitleaks on a cache miss
+        run: |
+          set -euo pipefail
+          d="$HOME/.cache/cc-ci-bin"
+          mkdir -p "$d"
+          if [ ! -x "$d/sops" ]; then
+            curl -fsSLo /tmp/sops "https://github.com/getsops/sops/releases/download/v${SOPS_VERSION}/sops-v${SOPS_VERSION}.linux.amd64"
+            echo "$SOPS_SHA256  /tmp/sops" | sha256sum -c -
+            install -m 755 /tmp/sops "$d/sops"
+          fi
+          if [ ! -x "$d/age" ] || [ ! -x "$d/age-keygen" ]; then
+            curl -fsSLo /tmp/age.tgz "https://github.com/FiloSottile/age/releases/download/v${AGE_VERSION}/age-v${AGE_VERSION}-linux-amd64.tar.gz"
+            echo "$AGE_SHA256  /tmp/age.tgz" | sha256sum -c -
+            tar -xzf /tmp/age.tgz -C "$d" --strip-components=1 age/age age/age-keygen
+          fi
+          if [ ! -x "$d/gitleaks" ]; then
+            curl -fsSLo /tmp/gitleaks.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+            echo "$GITLEAKS_SHA256  /tmp/gitleaks.tgz" | sha256sum -c -
+            tar -xzf /tmp/gitleaks.tgz -C "$d" gitleaks
+          fi
+          echo "$d" >> "$GITHUB_PATH"
+          PATH="$d:$PATH"
+          sops --disable-version-check --version && age --version && gitleaks version
+
+      # Two tests need more than the runner has: docs-build renders with pandoc, and new-tool also
+      # shellchecks the test it generates, with the same shellcheck as the shellcheck job. Only the
+      # shard that holds them installs them.
+      - name: Install what this shard's tests need
+        run: |
+          set -euo pipefail
+          if grep -qx tests/docs-build.sh shard-tests.txt; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq pandoc
+          fi
+          if grep -qx tests/new-tool.sh shard-tests.txt; then
+            pipx install 'shellcheck-py>=0.11,<0.12' && shellcheck --version
+          fi
+
+      # Every test of the shard runs, then the run fails if any did: one red test does not hide another.
+      - name: Tests
+        run: |
+          failed=""
+          while read -r t; do
+            echo "::group::$t"
+            if "./$t" < /dev/null; then echo "::endgroup::"; else echo "::endgroup::"; echo "::error::$t failed"; failed="$failed $t"; fi
+          done < shard-tests.txt
+          [ -z "$failed" ] || { echo "failed:$failed"; exit 1; }
+
+  # The one required check. It runs even when the shards were skipped (a skipped job leaves a run green,
+  # lib/ci/ci-green.sh), and fails when any shard failed or was cancelled, or when `changes` itself failed,
+  # since a failed `changes` skips the shards too.
+  tests:
+    name: tests
+    needs: [changes, shard]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          CHANGES: ${{ needs.changes.result }}
+          SHARD: ${{ needs.shard.result }}
+        run: |
+          echo "changes: $CHANGES, shards: $SHARD"
+          [ "$CHANGES" = success ] || { echo "the changes job did not succeed"; exit 1; }
+          case "$SHARD" in success | skipped) ;; *) echo "a shard did not succeed"; exit 1 ;; esac
 
   json:
     name: json
@@ -343,6 +294,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: .github/workflows/ci.yml   # the ruff pin
       - name: ruff
         run: |
           set -euo pipefail
@@ -371,6 +325,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: .github/workflows/ci.yml
       # claude-computer is a uv script that needs Python 3.11 or newer; the test hands uv this one.
       - name: Install Python for uv, age, sops and Claude Code
         run: |
