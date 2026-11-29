@@ -1,0 +1,97 @@
+/*
+  The console's components, added after lib/dashboard/style.css (its tokens, body, .page, .top, .title,
+  .goal, .card, .card-head, .dash-list, .dash-link and the rest are reused as they are). Variables only:
+  no hex value and no token of its own, so the one design stays one design (tests/design.sh checks it).
+  Status colours mean state and nothing else, and every state also has a word.
+*/
+
+/* the nav: plain links across the pages */
+.nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin: 0 0 20px; border-bottom: 1px solid var(--line); }
+.nav-brand { margin-right: 8px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
+.nav a { display: inline-flex; align-items: center; min-height: 34px; margin-bottom: -1px; border-bottom: 2px solid transparent; color: var(--ink-2); font-weight: 600; text-decoration: none; }
+.nav a:hover { color: var(--ink); }
+.nav a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--ink); }
+
+/* layout: a stack of cards, and a wide column beside a narrow one on a desktop */
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.split > div { display: grid; gap: 16px; min-width: 0; }
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 16px; align-items: start; }
+@media (min-width: 860px) {
+  .split { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}
+.card-head .count { margin-left: 6px; font-weight: 400; letter-spacing: 0; }
+.group-head { margin: 12px 0 4px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; }
+.group-head:first-child { margin-top: 0; }
+
+/* rows: text on the left, a time on the right; the time drops under the text on a phone */
+.rows { margin: 0; padding: 0; list-style: none; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; align-items: baseline; padding: 10px 0; border-top: 1px solid var(--rule-soft); }
+.row:first-child { border-top: 0; }
+.row-main { min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+.row-sub { grid-column: 1; margin: 0; min-width: 0; color: var(--ink-2); font-size: 13px; overflow-wrap: anywhere; }
+.row-time { grid-row: 1; grid-column: 2; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.meta { color: var(--muted); font-size: 12px; }
+.mono { font-family: var(--mono); }
+.empty { margin: 8px 0 4px; color: var(--muted); }
+.note { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+.label { color: var(--muted); font-weight: 600; }
+
+/* a reader's status in place of data: a dot, then the word. ok is filled green, missing is hollow */
+.status { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.status::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--grey); }
+.status[data-status="ok"]::before { background: var(--green); }
+.status[data-status="ok"] { color: var(--green-ink); }
+.status[data-status="missing"]::before { background: transparent; box-shadow: inset 0 0 0 2px var(--grey); }
+.status[data-status="stale"]::before, .status[data-status="newer"]::before, .status[data-status="waiting"]::before { background: var(--amber); }
+.status[data-status="broken"]::before, .status[data-status="fail"]::before { background: var(--red); }
+.status[data-status="broken"], .status[data-status="fail"] { color: var(--red); }
+.problem { margin: 6px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--soft); color: var(--ink-2); overflow-wrap: anywhere; }
+.problem .status { margin-right: 8px; }
+
+/* a question waiting on you */
+.ask { padding: 10px 0; border-top: 1px solid var(--rule-soft); }
+.ask:first-child { border-top: 0; }
+.ask-text { margin: 4px 0 2px; color: var(--ink); overflow-wrap: anywhere; }
+.ask-default { margin: 0; color: var(--ink-2); font-size: 13px; overflow-wrap: anywhere; }
+.ask-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.ask-head .row-time { margin-left: auto; }
+
+/* a brain on Home */
+.brain { padding: 10px 0; border-top: 1px solid var(--rule-soft); }
+.brain:first-child { border-top: 0; }
+.brain-name { margin: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.brain-name a { color: var(--ink); text-decoration: none; }
+.brain-name a:hover { text-decoration: underline; text-underline-offset: 2px; }
+.brain .rows .row { padding: 6px 0; }
+.bar { display: inline-block; vertical-align: middle; width: 6rem; height: 8px; appearance: none; -webkit-appearance: none; border: 0; border-radius: 999px; background: var(--soft); overflow: hidden; }
+.bar::-webkit-progress-bar { background: var(--soft); }
+.bar::-webkit-progress-value { background: var(--green); }
+.bar::-moz-progress-bar { background: var(--green); }
+
+/* the tasks page: Now, Next, Later and Done */
+.task { padding: 8px 0; border-top: 1px solid var(--rule-soft); overflow-wrap: anywhere; }
+.task:first-child { border-top: 0; }
+.task[data-done="true"] .task-text { color: var(--muted); text-decoration: line-through; }
+.task-text { color: var(--ink); }
+.task-meta { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
+.sha { color: var(--muted); font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
+
+/* the machine record's checked sections */
+details { padding: 8px 0; border-top: 1px solid var(--rule-soft); }
+details:first-of-type { border-top: 0; }
+summary { cursor: pointer; color: var(--ink); font-weight: 600; }
+details ul { margin: 6px 0 0; padding-left: 20px; color: var(--ink-2); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; }
+.facts dt { color: var(--muted); font-weight: 600; }
+.facts dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+
+@media (max-width: 600px) {
+  .nav { gap: 0 16px; }
+  .nav a { min-height: 44px; }
+  .row { grid-template-columns: minmax(0, 1fr); }
+  .row-time { grid-row: auto; grid-column: 1; font-size: 13px; }
+  .row-sub { font-size: 14px; }
+  .row { min-height: 44px; }
+  .ask-head .row-time { margin-left: 0; }
+}

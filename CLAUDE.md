@@ -39,6 +39,7 @@ You are the operator for this user's machines. This repo is the shared brain for
 | `lib/common.sh`                               | the `cc_*` helpers and `EX_*` exit codes every bash script sources                                        |
 | `lib/contracts.py`, `docs/CONTRACTS.md`       | readers and writers for the six files the console reads, and what each one is                             |
 | `bin/brains`, `bin/tasks`, `bin/notify`       | the registry, the task list across brains, and the notify log: each reads or writes one of the six        |
+| `bin/console`, `docs/CONSOLE.md`              | the local console: read-only pages over the six files, on `127.0.0.1` only; `console open` starts it      |
 | `bin/questions`                               | the questions your sessions ask: you answer, accept, park or drop them, and the session reads its inbox   |
 | `bin/bye-check`                               | is this brain safe to close: nothing unsaved or unpushed, and a Resume line; `/bye` runs it               |
 | `bin/brains-audit`                            | every brain against the brain standard (`docs/DEV-GUIDELINES.md`): files, scan hook, fast CI              |
