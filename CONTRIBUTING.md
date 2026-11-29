@@ -27,6 +27,7 @@ bash -n <each of those>
 ./tests/google-account.sh           # lib/google_auth.py's --account and ACCOUNT_SCOPES, on fake Google libraries
 ./tests/design.sh                   # claude/DESIGN.md and the dashboard's stylesheet: same tokens, text at 4.5:1
 ./tests/paths.sh                    # CC_PRODUCT and CC_HOME: found through symlinks, overridable, no script finding a root itself
+./tests/claude-computer.sh          # bin/claude-computer: install, update, rollback, doctor on a throwaway data folder and a stub claude
 jq -e . settings/base.json templates/instance/settings.overlay.example.json .claude-plugin/marketplace.json claude/.claude-plugin/plugin.json claude/hooks/hooks.json
 ruff check lib docs/diagrams
 npx prettier --check README.md CONTRIBUTING.md SECURITY.md TASKS.md 'docs/**/*.md'
@@ -79,10 +80,17 @@ One change per PR. Conventional commit subjects (`fix:`, `feat:`, `docs:`, `ci:`
 
 Security problems do not go in a pull request: see [`SECURITY.md`](SECURITY.md).
 
+## The `claude-computer` command
+
+`bin/claude-computer` installs releases of the product side by side under `~/.local/share/claude-computer` (`CC_DATA` moves it), switches between them, and checks the wiring: `install`, `update` (`--check`, `--to`, `--yes`), `rollback`, `doctor`, `version`; `setup` and `pack` come later. A release is the tag's files, checked out read-only; `current` is a link to one of them, switched in one step; every tool of the current release has a small wrapper in the data folder's `bin/`. `update` shows the CHANGELOG between the two releases, runs the migrations for them on your instance, checks the new release, and only then switches, so a failure leaves you on the release you had. `claude-computer --help` has the rest; `tests/claude-computer.sh` runs all of it against a local source repo and a stub `claude`.
+
+A release that needs something changed in an instance carries a script, `migrations/vX.Y.Z.sh`: [`migrations/README.md`](migrations/README.md) is the contract (one script per release, idempotent, gets `CC_HOME`, non-zero exit aborts the update).
+
 ## Releasing
 
 For the maintainer. A release is one PR, then a tag:
 
 1. `CHANGELOG.md`: `## [Unreleased]` becomes `## [X.Y.Z] — YYYY-MM-DD` above a fresh empty `## [Unreleased]`, with a `### Migrating from <previous>` section for anything an instance must do by hand; update the compare links at the bottom.
-2. `.template-version` → `vX.Y.Z`, `VERSION` in `install.sh` → `X.Y.Z`, and `version` in `claude/.claude-plugin/plugin.json` → `X.Y.Z` (Claude Code caches the plugin per version, so an update is only seen when it changes). `tests/template-pull.sh` and `tests/plugin-layout.sh` fail until they agree.
-3. After the merge: `git tag vX.Y.Z <merge commit> && git push origin vX.Y.Z`. Instances see it in `template-pull`.
+2. `.template-version` → `vX.Y.Z`, `VERSION` in `install.sh` → `X.Y.Z`, and `version` in `claude/.claude-plugin/plugin.json` → `X.Y.Z` (Claude Code caches the plugin per version, so an update is only seen when it changes). `tests/template-pull.sh` and `tests/plugin-layout.sh` fail until they agree. The plugin's version is the release: `claude-computer update` moves Claude Code's plugin to it, and Claude Code only sees a new plugin when `version` changes.
+3. If an instance has to change, add `migrations/vX.Y.Z.sh` and say in the `### Migrating from <previous>` section what it does.
+4. After the merge: `git tag vX.Y.Z <merge commit> && git push origin vX.Y.Z`. Instances see it in `template-pull`, and `claude-computer update` installs it.

@@ -34,7 +34,7 @@ jobs:
           EVENT: ${{ github.event_name }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
           CI_SKIP: "TASKS.md README.md CONTRIBUTING.md SECURITY.md docs/*"
-          CI_KEEP: ".claude/* .claude-plugin/* claude/* settings/* templates/* tests/* lib/* bin/* docs/FIRST-PROMPT.md docs/diagrams/*"
+          CI_KEEP: ".claude/* .claude-plugin/* claude/* settings/* templates/* migrations/* tests/* lib/* bin/* docs/FIRST-PROMPT.md docs/diagrams/*"
         run: lib/ci/ci-changes.sh
 
   # The one check that always runs, including when only notes changed. The scope is the notes
@@ -181,6 +181,11 @@ jobs:
       # bin/settings-build: the template's base plus an owner's overlay into ~/.claude/settings.json.
       - name: settings-build matrix
         run: ./tests/settings-build.sh
+
+      # bin/claude-computer: install, update, rollback and doctor against a local source repo, a throwaway
+      # data folder and instance, and a stub `claude`; no network, nothing outside the temp folders.
+      - name: claude-computer matrix
+        run: ./tests/claude-computer.sh
 
       # claude/ as a plugin: one version with the product, hooks.json paths, RULES.md under its cap,
       # the SessionStart hook's JSON.
