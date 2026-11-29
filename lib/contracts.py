@@ -16,6 +16,9 @@ The six: brains.toml, TASKS.md, .dashboard/state.json (version 1), summary/<name
 record machines/<host>.md, and notify.jsonl. Writers exist for the two that $CC_STATE holds
 (write_summary, append_notify) and for state.json (write_dashboard_state, used by `questions`); the
 others have one writer each, named in docs/CONTRACTS.md.
+
+Beside them, `read_pack_manifest` reads a pack's PACK.toml (docs/PACKS.md). That file, like packs.toml,
+is configuration, not one of the six: it has a reader because several tools need the same answer.
 """
 
 from __future__ import annotations
@@ -531,6 +534,91 @@ def read_machine(path: Path | None = None) -> Read:
     if not fm.get("host"):
         return Read(BROKEN, {"frontmatter": fm, "checked": checked}, f"{p.name}: front matter has no host")
     return Read(OK, {"frontmatter": fm, "checked": checked})
+
+
+# ------------------------------------------------------------------ PACK.toml
+
+PACK_SLUG = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
+PACK_VERSION = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
+PACK_BREW = re.compile(r"^[A-Za-z0-9][A-Za-z0-9@._+/-]*$")
+PACK_SECRET = re.compile(r"^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")
+PACK_SCHEDULE = re.compile(r"^(interval:\d+|daily:\d{1,2}:\d{2}|weekly:[0-6]:\d{1,2}:\d{2}|watch:\S.*)$")
+
+
+def _string_list(table: dict, key: str, ok, what: str, where: str, problems: list[str]) -> list[str]:
+    """table[key] as a list of strings that all pass ok(); a fault is added to problems and the list is empty."""
+    v = table.get(key, [])
+    if not isinstance(v, list) or not all(isinstance(x, str) and x.strip() and ok(x) for x in v):
+        problems.append(f"{where}: {key} must be a list of {what}")
+        return []
+    if len(set(v)) != len(v):
+        problems.append(f"{where}: {key} lists one twice")
+        return []
+    return list(v)
+
+
+def read_pack_manifest(path: Path) -> Read:
+    """A pack's PACK.toml. data: {name, summary, version, dir, needs: {packs, brew, secrets, accounts},
+    jobs: [{name, schedule, command}], ci: {keep}}. The folder holding it must be named for the pack."""
+    p = Path(path)
+    text, early = _load_text(p)
+    if early:
+        return Read(early.status, None, early.reason)
+    try:
+        doc = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        return Read(BROKEN, {}, f"{p.parent.name}/{p.name}: {e}")
+    where = f"{p.parent.name}/{p.name}"
+    schema = doc.get("schema", 1)
+    if isinstance(schema, bool) or not isinstance(schema, int) or schema < 1:
+        return Read(BROKEN, {}, f"{where}: schema must be a whole number from 1")
+    if schema > 1:
+        return Read(NEWER, None, f"{where}: schema {schema} is newer than this release reads (1)")
+    problems: list[str] = []
+    name, summary, version = doc.get("name"), doc.get("summary"), doc.get("version")
+    if not isinstance(name, str) or not PACK_SLUG.match(name):
+        problems.append(f"{where}: name must be lowercase letters, digits and '-', starting with a letter")
+    elif name != p.parent.name:
+        problems.append(f"{where}: name {name!r} is not the folder's name")
+    if not isinstance(summary, str) or not summary.strip():
+        problems.append(f"{where}: summary is missing")
+    if not isinstance(version, str) or not PACK_VERSION.match(version):
+        problems.append(f"{where}: version must be MAJOR.MINOR.PATCH")
+    needs = doc.get("needs", {})
+    if not isinstance(needs, dict):
+        problems.append(f"{where}: [needs] must be a table")
+        needs = {}
+    packs = _string_list(needs, "packs", lambda x: bool(PACK_SLUG.match(x)) and x != name, "other packs' names", where, problems)
+    brew = _string_list(needs, "brew", lambda x: bool(PACK_BREW.match(x)), "Homebrew package names", where, problems)
+    secrets = _string_list(needs, "secrets", lambda x: bool(PACK_SECRET.match(x)), "secret names as name.field", where, problems)
+    accounts = _string_list(needs, "accounts", lambda x: True, "short descriptions", where, problems)
+    jobs, seen = [], set()
+    entries = doc.get("job", [])
+    if not isinstance(entries, list) or not all(isinstance(j, dict) for j in entries):
+        problems.append(f"{where}: `job` must be a list of [[job]] tables")
+        entries = []
+    for i, j in enumerate(entries, 1):
+        jname, sched, cmd = j.get("name"), j.get("schedule"), j.get("command")
+        if not isinstance(jname, str) or not PACK_SLUG.match(jname):
+            problems.append(f"{where}: job #{i}: name must be lowercase letters, digits and '-'")
+        elif jname in seen:
+            problems.append(f"{where}: job {jname!r} is listed twice")
+        elif not isinstance(sched, str) or not PACK_SCHEDULE.match(sched):
+            problems.append(f"{where}: job {jname!r}: schedule must be interval:SECONDS, daily:HH:MM, weekly:DAY:HH:MM or watch:PATH")
+        elif not isinstance(cmd, str) or not cmd.strip():
+            problems.append(f"{where}: job {jname!r}: command is missing")
+        else:
+            seen.add(jname)
+            jobs.append({"name": jname, "schedule": sched, "command": cmd})
+    ci = doc.get("ci", {})
+    keep = _string_list(ci if isinstance(ci, dict) else {}, "keep", lambda x: True, "globs", where, problems)
+    if not isinstance(ci, dict):
+        problems.append(f"{where}: [ci] must be a table")
+    data = {"name": name if isinstance(name, str) else p.parent.name, "summary": summary if isinstance(summary, str) else "",
+            "version": version if isinstance(version, str) else "", "dir": str(p.parent),
+            "needs": {"packs": packs, "brew": brew, "secrets": secrets, "accounts": accounts},
+            "jobs": jobs, "ci": {"keep": keep}}
+    return Read(BROKEN if problems else OK, data, "; ".join(problems))
 
 
 # ------------------------------------------------------------------ notify.jsonl

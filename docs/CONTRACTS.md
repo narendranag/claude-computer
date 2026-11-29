@@ -44,6 +44,10 @@ Each contract carries its version, and a version never changes shape. Any change
 | `machines/<host>.md`    | optional front matter `schema: N`     | 1 (default) |
 | `notify.jsonl`          | `"v": N` on every line                | 1           |
 
+## `packs.toml` and `PACK.toml` are configuration, not contracts
+
+Two more files are read the same careful way but are not among the six: `packs.toml` (your instance's list of packs that are on) and each pack's `PACK.toml` (what the pack is and needs). Neither is shown in the console or written by a job. `lib/contracts.py` has `read_pack_manifest(path)` for `PACK.toml` because several tools need the same answer; it returns the same statuses (`ok`, `missing`, `broken`, `newer`), keeps the parts of a broken manifest it could read, and ignores unknown keys. The format is in `docs/PACKS.md`.
+
 ## `brains.toml`
 
 The one registry of your brains: every folder that has its own `CLAUDE.md` and `TASKS.md`. One `[[brain]]` table each.
