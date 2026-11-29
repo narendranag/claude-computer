@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# pre-commit — scan what is staged for secrets with gitleaks before every commit in this instance.
+# `claude-computer setup` points core.hooksPath at this folder:
+#   git config core.hooksPath .githooks
+# Without gitleaks the commit goes through, with a note that it was not scanned: install it
+# (brew install gitleaks) so the next one is.
+set -euo pipefail
+
+if ! command -v gitleaks > /dev/null 2>&1; then
+  echo "pre-commit: gitleaks is not installed, so this commit was not scanned for secrets. brew install gitleaks" >&2
+  exit 0
+fi
+exec gitleaks git --pre-commit --staged --redact --no-banner

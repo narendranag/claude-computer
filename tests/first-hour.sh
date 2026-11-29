@@ -264,6 +264,10 @@ is "$(git -C "$CC_HOME" rev-list --count HEAD)" 2 "the instance has two commits:
 is "$(git -C "$CC_HOME" log --format=%s | tail -n 1)" "[firsthour] setup: the instance, from the product's templates" "the first commit"
 case "$(git -C "$CC_HOME" log -n 1 --format=%s)" in "[firsthour] secrets:"*) ok "the second commit is secrets init's" ;; *) bad "the second commit: $(git -C "$CC_HOME" log -n 1 --format=%s)" ;; esac
 is "$(git -C "$CC_HOME" status --porcelain | wc -l | tr -d ' ')" 0 "the instance is clean"
+is "$(git -C "$CC_HOME" config --get core.hooksPath)" ".githooks" "the instance scans for secrets on commit"
+inzsh 'brains-audit claude-computer --json'
+is "$(jq -r '.[0].checks.hook.state' "$WORK/out")" pass "brains-audit: the new instance's secret-scan hook meets the standard"
+echo "    (brains-audit findings besides the hook: $(jq -c '[.[0].findings[] | select(.check != "hook") | .check]' "$WORK/out"))"
 is "$(git -C "$CC_HOME" log --format=%ae | sort -u)" "firsthour@localhost" "committed under an identity of its own: git had none"
 git -C "$CC_HOME" remote get-url origin > /dev/null 2>&1 && bad "a remote was set" || ok "no remote"
 # the machine file
