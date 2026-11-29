@@ -252,7 +252,8 @@ git -C "$CC_HOME" rm -rq .githooks
 git -C "$CC_HOME" config --unset core.hooksPath
 git -C "$CC_HOME" commit -q -am "first mac" --allow-empty
 setup --non-interactive --json; check_exit 0 $?
-is "$(step instance)" done "adopted, and given the secret scan"
+is "$(step instance)" skipped "adopted, not remade"
+jq -e '.steps[] | select(.name == "instance") | .detail | contains("secret scan")' "$WORK/out" > /dev/null && ok "and the detail says the secret scan was put on" || bad "no secret-scan note"
 is "$(git -C "$CC_HOME" config --get core.hooksPath)" ".githooks" "adopting sets core.hooksPath"
 [ -x "$CC_HOME/.githooks/pre-commit" ] && ok "adopting restores the hook, executable" || bad "no hook after adopting"
 setup --non-interactive --json; check_exit 0 $?
