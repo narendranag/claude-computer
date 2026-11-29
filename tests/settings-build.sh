@@ -11,7 +11,9 @@
 # pending base change · (7) --adopt --from turns a whole file into an overlay that rebuilds it · (8) a
 # link in the output's place is refused until --replace-link · (9) the shipped base builds with the example
 # overlay, and with this repo's own overlay when it has one (an instance) · (10) the build declares the
-# claude-computer marketplace and plugin, which an overlay can still change, and the base carries no hooks
+# claude-computer marketplace and plugin, which an overlay can still change, and the base carries no hooks ·
+# (11) the build writes env.CC_HOME and env.CC_PRODUCT (resolved), the marketplace is `current`
+# when run from an installed release and the checkout otherwise, and $CLAUDE_CONFIG_DIR moves the output
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -19,7 +21,7 @@
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
-ROOT="$PWD"
+ROOT="$(pwd -P)"  # resolved: settings-build writes resolved paths (macOS /var -> /private/var)
 SCRIPT="$ROOT/bin/settings-build"
 [ -x "$SCRIPT" ] || { echo "bin/settings-build is not executable" >&2; exit 1; }
 command -v uv > /dev/null || { echo "uv is required (bin/settings-build is a uv script)" >&2; exit 1; }
@@ -88,7 +90,7 @@ run; check_exit 0 $?
 is '.permissions.allow' "$OUT" '["Bash(ls:*)","Bash(cat:*)","Bash(git push:*)","Bash(tree:*)"]'
 is '.permissions.ask' "$OUT" '["Bash(rm:*)","Bash(secrets exec:*)"]'
 is '.permissions.deny' "$OUT" '["Bash(sops decrypt:*)","Read(**/.env)"]'
-is '.env' "$OUT" '{"PAGER":"cat","EDITOR":"vi"}'
+is '.env | del(.CC_HOME, .CC_PRODUCT)' "$OUT" '{"PAGER":"cat","EDITOR":"vi"}'
 is '.statusLine' "$OUT" '{"type":"command","command":"mine.sh"}'
 is '.theme' "$OUT" '"dark"'
 printf '{ "allow": { "add": ["Bash(rm:*)"] } }\n' > "$O"
@@ -199,6 +201,29 @@ printf '{ "set": { "enabledPlugins": { "%s": false } } }\n' "$PID" > "$O"
 run --force; check_exit 0 $?
 is ".enabledPlugins[\"$PID\"]" "$OUT" 'false'
 run --check; check_exit 0 $?
+
+banner "(11) the two roots, an installed release, CLAUDE_CONFIG_DIR"
+fresh
+run; check_exit 0 $?
+is '.env.CC_HOME' "$OUT" "\"${CC_HOME//\/\///}\""
+is '.env.CC_PRODUCT' "$OUT" "\"$ROOT\""
+is '.env.PAGER' "$OUT" '"cat"'
+printf '{ "set": { "env": { "CC_HOME": "/elsewhere" } } }\n' > "$O"
+run --force; check_exit 0 $?
+is '.env.CC_HOME' "$OUT" '"/elsewhere"'
+# An installed release is <data>/releases/<tag>/ with a `current` link beside it.
+INST="$WORK/data"
+mkdir -p "$INST/releases/v1.0.0"
+cp -R "$ROOT/bin" "$ROOT/lib" "$ROOT/settings" "$ROOT/.claude-plugin" "$ROOT/claude" "$INST/releases/v1.0.0/"
+ln -s releases/v1.0.0 "$INST/current"
+REL="$(cd -P "$INST/releases/v1.0.0" && pwd)"
+fresh
+"$INST/current/bin/settings-build" --base "$B" --overlay "$O" --out "$OUT" > "$LOG" 2>&1; check_exit 0 $?
+is ".extraKnownMarketplaces[\"$MKT\"].source.path" "$OUT" "\"${REL%/releases/*}/current\""
+is '.env.CC_PRODUCT' "$OUT" "\"$REL\""
+fresh
+CLAUDE_CONFIG_DIR="$WORK/cfg" "$SCRIPT" --base "$B" --overlay "$O" > "$LOG" 2>&1; check_exit 0 $?
+if [ -f "$WORK/cfg/settings.json" ] && [ ! -f "$OUT" ]; then ok "CLAUDE_CONFIG_DIR/settings.json is the default output"; else bad "CLAUDE_CONFIG_DIR is not honoured"; fi
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -11,12 +11,16 @@
                                                 removes. The product never ships or touches it (it
                                                 ships templates/instance/settings.overlay.example.json)
   out      ~/.claude/settings.json              what Claude Code reads: a file this script writes,
-                                                not a link into the repo
+                                                not a link into the repo ($CLAUDE_CONFIG_DIR/settings.json
+                                                when that is set)
 
 The build also declares Claude's side: `extraKnownMarketplaces.<marketplace>` (the product root, whose
 .claude-plugin/marketplace.json lists the plugin in claude/) and `enabledPlugins` for `<plugin>@<marketplace>`,
-both names read from that manifest. Both are in the base before the overlay applies, so the overlay can
-still change or unset them.
+both names read from that manifest, and `env.CC_HOME` (your instance) and `env.CC_PRODUCT` (the product this
+runs from, links resolved), so hooks and jobs Claude starts find the same two roots. All of it is in the base
+before the overlay applies, so the overlay can still change or unset it. Run from an installed release (a
+folder under `<data>/releases/`), the marketplace is `<data>/current`, which `claude-computer update` and
+`rollback` move; run from a checkout, it is the checkout.
 
 Claude Code merges allow, ask and deny across its settings scopes and can't take a rule away, so a
 personal setup that asks less than the template could only edit the shared file, and every release
@@ -53,7 +57,8 @@ Usage:
   --replace-link                     replace a ~/.claude/settings.json that is still a link (the layout
                                      before this script) with the built file
   --base F / --overlay F / --out F   other paths (tests)
-  --marketplace DIR                  the folder to declare as the marketplace (default: the product root)
+  --marketplace DIR                  the folder to declare as the marketplace (default: `current` beside the
+                                     releases when run from an installed release, else the product root)
 
 Exit codes: 0 ok, or in step · 1 differences (--check), or refused: edits in the output, a link in
 its place, an overlay rule that may not be removed · 2 usage, or an overlay that isn't valid ·
@@ -97,10 +102,20 @@ def plugin_names() -> tuple[str, str]:
         raise Refused(EX_CONFIG, f"no usable marketplace at {tilde(MANIFEST)}: {e}") from e
 
 
-def wire_plugin(base: dict, root: Path = cc.PRODUCT) -> dict:
-    """The base plus the product's marketplace and plugin, as Claude Code writes them in user settings."""
+def default_marketplace() -> Path:
+    """`current` beside the releases when this runs from one; otherwise the product root (a checkout)."""
+    data = cc.PRODUCT.resolve().parent
+    if data.name == "releases" and (data.parent / "current").is_symlink():
+        return data.parent / "current"
+    return cc.PRODUCT
+
+
+def wire_plugin(base: dict, root: Path) -> dict:
+    """The base plus the product's marketplace and plugin, as Claude Code writes them in user settings,
+    and the two roots hooks and jobs need."""
     marketplace, plugin = plugin_names()
     out = copy.deepcopy(base)
+    out.setdefault("env", {}).update({"CC_HOME": str(cc.HOME), "CC_PRODUCT": str(cc.PRODUCT.resolve())})
     out.setdefault("extraKnownMarketplaces", {})[marketplace] = {"source": {"source": "directory", "path": str(root)}}
     out.setdefault("enabledPlugins", {})[plugin] = True
     return out
@@ -385,8 +400,8 @@ def main() -> int:
     ap.add_argument("--replace-link", action="store_true")
     ap.add_argument("--base", default=str(cc.product_path("settings", "base.json")))
     ap.add_argument("--overlay", default=str(cc.home_path("settings.overlay.json")))
-    ap.add_argument("--marketplace", default=str(cc.PRODUCT))
-    ap.add_argument("--out", default=str(Path.home() / ".claude" / "settings.json"))
+    ap.add_argument("--marketplace", default=str(default_marketplace()))
+    ap.add_argument("--out", default=str(Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json"))
     try:
         args = ap.parse_args()
     except SystemExit:
