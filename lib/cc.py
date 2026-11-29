@@ -25,6 +25,12 @@ EX_TEMPFAIL = 75  # try later: offline, a service busy (sysexits' EX_TEMPFAIL); 
 # A script reads a product file with product_path and an instance file with home_path.
 PRODUCT = Path(os.environ.get("CC_PRODUCT") or Path(__file__).resolve().parent.parent)
 HOME = Path(os.environ.get("CC_HOME") or Path.home() / "claude-computer")
+# STATE is per-Mac state that never goes in git (summaries, the notify log): $CC_STATE, else
+# $XDG_STATE_HOME/claude-computer, else ~/.local/state/claude-computer.
+STATE = Path(
+    os.environ.get("CC_STATE")
+    or Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "claude-computer"
+)
 SECRETS_FILE = Path(os.environ.get("CC_SECRETS_FILE") or HOME / "secrets" / "secrets.yaml")
 # sops's macOS default is ~/Library/Application Support/sops/age/keys.txt; launchd jobs and
 # hooks never read ~/.zshenv, so the one path is set here too (as lib/common.sh does).
@@ -46,6 +52,11 @@ def product_path(*parts: str) -> Path:
 def home_path(*parts: str) -> Path:
     """A path under the instance root: home_path("secrets", "secrets.yaml")."""
     return HOME.joinpath(*parts)
+
+
+def state_path(*parts: str) -> Path:
+    """A path under the per-Mac state folder: state_path("summary", "mail.json")."""
+    return STATE.joinpath(*parts)
 
 
 def host() -> str:

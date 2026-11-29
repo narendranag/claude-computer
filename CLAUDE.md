@@ -37,6 +37,8 @@ You are the operator for this user's machines. This repo is the shared brain for
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | `bin/`                                        | every script; run any with `--help`                                                                       |
 | `lib/common.sh`                               | the `cc_*` helpers and `EX_*` exit codes every bash script sources                                        |
+| `lib/contracts.py`, `docs/CONTRACTS.md`       | readers and writers for the six files the console reads, and what each one is                             |
+| `bin/brains`, `bin/tasks`, `bin/notify`       | the registry, the task list across brains, and the notify log: each reads or writes one of the six        |
 | `lib/cc.py`, `lib/google_auth.py`             | the same for the `uv run --script` scripts; Google OAuth                                                  |
 | `claude/`                                     | the plugin Claude Code installs — `RULES.md`, hooks, slash commands, skills                               |
 | `settings/base.json`                          | the product's settings; `settings-build` adds your overlay and writes `~/.claude/settings.json`           |

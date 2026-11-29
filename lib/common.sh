@@ -29,12 +29,17 @@ if [ -z "${CC_PRODUCT:-}" ]; then
   unset _cc_src _cc_dir
 fi
 CC_HOME="${CC_HOME:-$HOME/claude-computer}"
-export CC_PRODUCT CC_HOME
+# CC_STATE is per-Mac state that never goes in git (summaries, the notify log): $CC_STATE, else
+# $XDG_STATE_HOME/claude-computer, else ~/.local/state/claude-computer.
+CC_STATE="${CC_STATE:-${XDG_STATE_HOME:-$HOME/.local/state}/claude-computer}"
+export CC_PRODUCT CC_HOME CC_STATE
 
 # cc_product_path [rel] — the product root, or a path under it: cc_product_path templates/vault
 cc_product_path() { printf '%s\n' "$CC_PRODUCT${1:+/$1}"; }
 # cc_home_path [rel] — the instance root, or a path under it: cc_home_path secrets/secrets.yaml
 cc_home_path() { printf '%s\n' "$CC_HOME${1:+/$1}"; }
+# cc_state_path [rel] — the per-Mac state folder, or a path under it: cc_state_path summary/mail.json
+cc_state_path() { printf '%s\n' "$CC_STATE${1:+/$1}"; }
 # cc_machine_file [host] — this instance's file for a machine (default: this one).
 cc_machine_file() { cc_home_path "machines/${1:-$(cc_host)}.md"; }
 
