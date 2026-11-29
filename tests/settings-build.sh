@@ -21,7 +21,7 @@
 set -uo pipefail
 
 cd "$(dirname "$0")/.." || exit 1
-ROOT="$PWD"
+ROOT="$(pwd -P)"  # resolved: settings-build writes resolved paths (macOS /var -> /private/var)
 SCRIPT="$ROOT/bin/settings-build"
 [ -x "$SCRIPT" ] || { echo "bin/settings-build is not executable" >&2; exit 1; }
 command -v uv > /dev/null || { echo "uv is required (bin/settings-build is a uv script)" >&2; exit 1; }
