@@ -1,5 +1,5 @@
 // The Worker that serves this app, built by OpenNext (`just deploy` = `pnpm run deploy`).
-// Secrets: `wrangler secret put NAME` (values from the fleet's sops store), never here.
+// Secrets: `wrangler secret put NAME` (values from your sops store), never here.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "__NAME__",
