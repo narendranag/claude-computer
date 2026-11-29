@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Added
+
+- **CI runs only what a commit can affect.** A new `changes` job (`lib/ci/ci-changes.sh`) compares the commit with the nearest earlier commit on the branch that already has a green `ci` run and is an ancestor, and skips the code jobs when only notes or data changed since; a `docs` job always runs a pinned Prettier check of the notes. No green ancestor, the commit already green, `gh` failing, or a scheduled or by-hand run: everything runs. `lib/ci/ci-green.sh <commit>` is the matching deploy gate: exit 0 only if the `ci` workflow is green on that exact commit. A repo sets what counts as notes with `CI_SKIP` and `CI_KEEP` (KEEP wins). `tests/ci-changes.sh` covers both on throwaway repos and a stub `gh`; `docs/DEV-GUIDELINES.md`, `CONTRIBUTING.md` and `templates/_shared/ci/README.md` describe the rule and what a scaffold needs to adopt it. The workflow now needs `permissions: actions: read`.
+
 ### Changed
 
 - **Claude's side is a Claude Code plugin, and the repo root is its marketplace.** `claude-global/` becomes `claude/` (`.claude-plugin/plugin.json`, `commands/`, `agents/`, `hooks/` with a `hooks/hooks.json` that names every hook through `${CLAUDE_PLUGIN_ROOT}`, `skills/`), listed by `.claude-plugin/marketplace.json` at the root. The plugin's `version` is the product's; `tests/plugin-layout.sh` fails when it, `.template-version` and `install.sh` disagree. Hooks are no longer in the settings file, and nothing is linked into `~/.claude`: `/setup` builds the settings and runs `claude plugin marketplace add` and `claude plugin install operator@operator --scope user`. Slash commands from the plugin are namespaced (`/operator:inbox`); `/setup` still works as `/setup` inside the template's own folder.
