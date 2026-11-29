@@ -6,12 +6,55 @@ on:
   pull_request:
   workflow_dispatch:
 
+# actions: read lets the changes job ask which commits already have a green run.
 permissions:
   contents: read
+  actions: read
 
 jobs:
+  # CI runs only what a commit can affect (docs/DEV-GUIDELINES.md, "CI"). This job compares HEAD with
+  # the nearest ancestor that already has a green run; if only notes changed since, the code jobs are
+  # skipped (a skipped job leaves the run green, so lib/ci/ci-green.sh still holds) and only the docs
+  # job runs. No green ancestor, HEAD already green, gh failing, a scheduled or by-hand run: everything
+  # runs. Notes are the files in CI_SKIP, except what CI_KEEP names: Markdown that a test reads, a
+  # command or a skill that ships, and the scaffolds are product, so they count as code. CHANGELOG.md
+  # is not in CI_SKIP at all: tests/template-pull.sh reads its release headings.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          CI_SKIP: "TASKS.md README.md CONTRIBUTING.md SECURITY.md docs/*"
+          CI_KEEP: ".claude/* claude-global/* templates/* tests/* lib/* bin/* docs/FIRST-PROMPT.md docs/machines/_example.md docs/diagrams/*"
+        run: lib/ci/ci-changes.sh
+
+  # The one check that always runs, including when only notes changed. The scope is the notes
+  # themselves; CHANGELOG.md is left out because Prettier 3.6 rewrites one code span in an old entry
+  # (it is not a formatting error), and CLAUDE.md, the commands and the scaffolds are product,
+  # not notes, so their formatting is not gated here.
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Markdown is Prettier-formatted
+        env:
+          PRETTIER_VERSION: "3.6.2"
+        run: npx --yes "prettier@${PRETTIER_VERSION}" --check README.md CONTRIBUTING.md SECURITY.md TASKS.md 'docs/**/*.md'
+
   shell:
     name: shell
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -47,7 +90,7 @@ jobs:
           set -euo pipefail
           : > shell-scripts.txt
           : > python-scripts.txt
-          for f in bin/* lib/*.sh ./*.sh tests/*.sh .githooks/* claude-global/hooks/*.sh; do
+          for f in bin/* lib/*.sh lib/ci/*.sh ./*.sh tests/*.sh .githooks/* claude-global/hooks/*.sh; do
             [ -f "$f" ] || continue
             case "$(head -1 -- "$f")" in
               *bash*|*' sh'|*/sh)     echo "$f" >> shell-scripts.txt ;;
@@ -146,6 +189,11 @@ jobs:
       - name: rm-guard hook
         run: ./tests/rm-guard.sh
 
+      # lib/ci/ci-changes.sh and ci-green.sh, the scripts behind the changes job above, on throwaway
+      # git repos and a stub gh.
+      - name: ci-changes matrix
+        run: ./tests/ci-changes.sh
+
       # .githooks/pre-push against a throwaway repo and bare remote; shellcheck and uvx are stubs.
       - name: pre-push hook
         run: ./tests/pre-push.sh
@@ -172,6 +220,8 @@ jobs:
 
   json:
     name: json
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -214,6 +264,8 @@ jobs:
 
   python:
     name: python
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
