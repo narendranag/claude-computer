@@ -9,6 +9,7 @@ readonly EX_USAGE=2       # bad arguments
 readonly EX_DEPS=3        # a required tool is missing
 readonly EX_LOCKED=4      # no age key, or this machine's key can't open the secrets store
 readonly EX_CONFIG=5      # missing config / map / secret item
+readonly EX_TEMPFAIL=75   # try later: offline, a service busy (sysexits' EX_TEMPFAIL); nothing is wrong with the request
 
 CC_ROOT="${CC_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 export CC_ROOT
@@ -200,6 +201,42 @@ cc_remote_visibility() {
   # A slow GitHub API must not hang the caller: no answer in 15 s is UNKNOWN, and the caller doesn't push.
   v="$(cc_timeout 15 gh repo view "$slug" --json visibility --jq .visibility 2>/dev/null || true)"
   case "$v" in PRIVATE | INTERNAL | PUBLIC) echo "$v" ;; *) echo UNKNOWN ;; esac
+}
+
+# cc_refuse_public_repo <repo dir> — call before committing or pushing into a repo other than the
+# one the script lives in: a public repo gets nothing it was never meant to publish.
+#   origin on GitHub, PUBLIC        EX_FAIL      says which repo, and how to override
+#   origin on GitHub, unreadable    EX_TEMPFAIL  offline, gh signed out or slow: try later
+#   origin on GitHub, no gh         EX_DEPS
+#   no origin, a local-path origin, or any host but github.com
+#                                   allowed: there is nothing to ask. (An ssh host alias for GitHub
+#                                   counts as not-GitHub: gh can't resolve the alias either.)
+# CC_ALLOW_PUBLIC_REPO=1 skips the check, for the run that means to publish. One lookup per origin per
+# run (the answers are kept in _CC_REPO_VIS, so call it directly, not inside $(...)).
+_CC_REPO_VIS=""
+cc_refuse_public_repo() {
+  [ "${CC_ALLOW_PUBLIC_REPO:-}" = "1" ] && return 0
+  local dir="$1" origin slug v re_url re_scp
+  origin="$(git -C "$dir" remote get-url origin 2>/dev/null || true)"
+  re_url='^(https?|ssh|git)://([^@/]+@)?github\.com(:[0-9]+)?/(.+)$'
+  re_scp='^([^@/]+@)?github\.com:(.+)$'
+  if [[ $origin =~ $re_url ]]; then slug="${BASH_REMATCH[4]}"
+  elif [[ $origin =~ $re_scp ]]; then slug="${BASH_REMATCH[2]}"
+  else return 0
+  fi
+  slug="${slug%/}"; slug="${slug%.git}"
+  v="$(printf '%s' "$_CC_REPO_VIS" | awk -F '\t' -v s="$slug" '$1 == s {print $2; exit}')"
+  if [ -z "$v" ]; then
+    cc_need gh
+    # No answer in 15 s counts as unreadable; only a real answer is kept.
+    v="$(cc_timeout 15 gh repo view "$slug" --json visibility --jq .visibility 2>/dev/null || true)"
+    case "$v" in
+      PRIVATE | INTERNAL | PUBLIC) _CC_REPO_VIS="$_CC_REPO_VIS$slug"$'\t'"$v"$'\n' ;;
+      *) cc_die "$EX_TEMPFAIL" "could not read whether $slug is public (offline, or gh signed out? see: gh auth status). Try again later" ;;
+    esac
+  fi
+  [ "$v" != "PUBLIC" ] ||
+    cc_die "$EX_FAIL" "$slug (origin of $dir) is a PUBLIC GitHub repo; refusing to commit or push there. Make it private, or set CC_ALLOW_PUBLIC_REPO=1 for a run that means to publish"
 }
 
 # cc_secret <name> <field> — the one way a bash wrapper reads a secret: `cc_secret tavily api_key`.
