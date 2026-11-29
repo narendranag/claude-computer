@@ -23,6 +23,7 @@ bash -n <each of those>
 ./tests/settings-build.sh           # bin/settings-build: base + overlay into ~/.claude/settings.json, in a temp HOME
 ./tests/pre-push.sh                 # the pre-push hook, on a throwaway repo with stubbed shellcheck and uvx
 ./tests/google-account.sh           # lib/google_auth.py's --account and ACCOUNT_SCOPES, on fake Google libraries
+./tests/design.sh                   # claude-global/DESIGN.md and the dashboard's stylesheet: same tokens, text at 4.5:1
 jq -e . claude-global/settings.json claude-global/settings.overlay.example.json
 ruff check lib docs/diagrams
 ```

@@ -102,10 +102,16 @@ jobs:
       - name: secrets matrix
         run: ./tests/secrets.sh
 
-      # bin/dashboard is a uv script. Its designer is a stub here, so no case calls a model.
+      # bin/dashboard is a uv script with one fixed design and no model; a fake `claude` on the
+      # PATH fails any case that calls one.
       - uses: astral-sh/setup-uv@v5
       - name: dashboard matrix
         run: ./tests/dashboard.sh
+
+      # claude-global/DESIGN.md against lib/dashboard/style.css: the same token values, and every
+      # text pair the file names at 4.5:1 or better, in both themes.
+      - name: design tokens
+        run: ./tests/design.sh
 
       # bin/capture, offline: Telegram, Gmail and the transcriber are stubs.
       - name: capture matrix
