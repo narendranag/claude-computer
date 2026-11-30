@@ -33,6 +33,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
+          BASE_BRANCH: ${{ github.base_ref || github.event.repository.default_branch }}
           CI_SKIP: "TASKS.md README.md CONTRIBUTING.md SECURITY.md docs/*"
           CI_KEEP: ".claude/* .claude-plugin/* claude/* packs/* settings/* templates/* migrations/* tests/* lib/* bin/* docs/FIRST-PROMPT.md docs/diagrams/*"
         run: lib/ci/ci-changes.sh

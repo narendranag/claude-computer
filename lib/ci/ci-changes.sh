@@ -11,8 +11,12 @@
 # changed since is notes or data, the code jobs are skipped and the run stays green, which is what
 # lets lib/ci/ci-green.sh trust "CI is green on this commit" before a deploy.
 #
+# The green runs that count are this branch's and, when BASE_BRANCH names another branch, that
+# branch's too: a pull request's first run has no green run of its own, but the commit it branched
+# from on main usually has one, and it is an ancestor like any other.
+#
 # Everything runs (code=true) when there is nothing safe to compare with: no green run on this
-# branch that is an ancestor of HEAD, HEAD itself already green, gh failing or missing, no branch
+# branch or its base that is an ancestor of HEAD, HEAD itself already green, gh failing or missing, no branch
 # name, or a scheduled or by-hand run.
 #
 # Output, written to $GITHUB_OUTPUT (stdout when unset):
@@ -30,6 +34,8 @@
 # Other environment:
 #   EVENT                (github.event_name) schedule and workflow_dispatch run everything
 #   BRANCH               (github.head_ref || github.ref_name) the branch whose green runs count
+#   BASE_BRANCH          (github.base_ref || github.event.repository.default_branch) a second branch
+#                        whose green runs count; unset or equal to BRANCH adds nothing
 #   GITHUB_REPOSITORY    owner/name, passed to gh as --repo when set
 #   CI_WORKFLOW          workflow file to look up, default ci.yml
 #   CI_LIMIT             how many recent green runs to consider, default 30
@@ -70,8 +76,14 @@ head="$(git rev-parse HEAD)"
 # smallest diff. A gh failure leaves the list empty, which means run everything.
 base=""
 best=""
-greens="$(gh run list ${GITHUB_REPOSITORY:+--repo "$GITHUB_REPOSITORY"} --workflow "$CI_WORKFLOW" \
-  --branch "$BRANCH" --status success --limit "$CI_LIMIT" --json headSha --jq '.[].headSha' 2>/dev/null || true)"
+green_runs() {
+  gh run list ${GITHUB_REPOSITORY:+--repo "$GITHUB_REPOSITORY"} --workflow "$CI_WORKFLOW" \
+    --branch "$1" --status success --limit "$CI_LIMIT" --json headSha --jq '.[].headSha' 2>/dev/null || true
+}
+greens="$(green_runs "$BRANCH")"
+if [ -n "${BASE_BRANCH:-}" ] && [ "$BASE_BRANCH" != "$BRANCH" ]; then
+  greens="$greens $(green_runs "$BASE_BRANCH")"
+fi
 for sha in $greens; do
   git merge-base --is-ancestor "$sha" HEAD 2>/dev/null || continue
   n="$(git rev-list --count "$sha..HEAD" 2>/dev/null || true)"
