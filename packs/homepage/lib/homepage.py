@@ -347,7 +347,7 @@ def brains_card(ui, c: dict, t: dt.datetime) -> str:
             count = ui.count_word(len(now_), "task") + " in Now"
             if late:
                 count += f' {ui.status("fail", f"{late} overdue")}'
-            first = "".join(f'<li>{e(i["text"])}' + (f' <span class="meta">due {e(i["due"])}</span>' if i["due"] else "") + "</li>" for i in now_[:NOW_SHOWN])
+            first = "".join(f'<li title="{e(i["text"])}">{e(i["text"])}' + (f' <span class="meta">due {e(i["due"])}</span>' if i["due"] else "") + "</li>" for i in now_[:NOW_SHOWN])
             more = f'<li class="meta">and {len(now_) - NOW_SHOWN} more</li>' if len(now_) > NOW_SHOWN else ""
             tasks = f'<p class="row-sub"><span class="label">Now</span> {count}</p>' + (f'<ul class="hp-now">{first}{more}</ul>' if now_ else "")
         else:
