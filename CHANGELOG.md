@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ### Added
 
+- `docs/TESTING.md`: how projects made with claude-computer write and run their tests.
 - **`docs/CI.md`, and the CI scripts it describes.** `lib/ci/ci-lib.sh` reads one `.github/ci/config` (`CC_CI`, `CI_SKIP`, `CI_KEEP`, `CORE_PATHS` and the test budgets, with the environment overriding the file), `lib/ci/test-change.sh` checks that a commit which changes an existing test, or adds a skip, carries a `Test-change:` trailer, and the deploy gate, `lib/ci/ci-green.sh`, accepts a content-only change since a green run on `main` instead of requiring a run on the exact commit. It also refuses unless `HEAD` is `origin/main`, and no longer takes a commit argument. The scaffolds move to the new model in the next change; until then a scaffold's copy of `ci-changes.sh` or `ci-green.sh` needs `ci-lib.sh` beside it.
 
 ### Fixed
