@@ -4,6 +4,14 @@
 # and dependabot.yml. new-app and ci-sync write it.
 CC_CI=__CC_CI__
 #
+# The folder that holds the app when it is not the repo root (ci-sync --app-dir writes it). Its install, lint and tests
+# run there, in CI and in the pre-push hook; .github/ and .githooks/ stay at the root.
+__CI_APP_DIR_LINE__
+#
+# Notes the Markdown check leaves out (space separated, among README.md CLAUDE.md TASKS.md DECISIONS.md). ci-sync lists
+# the ones that failed Prettier when it first ran; format a note and take it off the list.
+CI_MD_SKIP='__CI_MD_SKIP__'
+#
 # What counts as content: shell `case` globs, space separated, `*` crosses `/`. A change that is only content never
 # starts a run (the `paths` filter in .github/workflows/ci.yml says the same) and needs no fresh CI to deploy
 # (.github/ci/ci-green.sh). CI_KEEP wins over CI_SKIP: Markdown that a build, a test or a content collection reads is
