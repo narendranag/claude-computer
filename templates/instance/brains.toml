@@ -8,6 +8,7 @@
 #   name = "website"
 #   path = "~/projects/website"
 #   kind = "project"
+#   health = "https://app.example.org/api/health"   # optional: the deployed app's health URL; `ci-check` reads it
 #
 # `brains add PATH` appends an entry and `brains remove NAME` takes one out; `brains suggest` lists
 # folders that could be added. The instance itself is a brain; it needs no entry.
