@@ -139,6 +139,8 @@ printf '# the pack, turned on\nenabled = [\n  "research",\n  "app-native",\n]\n'
 # Run the Expo and Tauri checks that both targets share, for the project at $d named $name.
 common() {
   t="$1"; name="$2"; d="$3"
+  # .mts for Expo, whose package.json is CommonJS; the Tauri template's is "type": "module"
+  vc=vitest.config.ts; [ "$t" = mobile ] && vc=vitest.config.mts
   for f in README.md CLAUDE.md TASKS.md DECISIONS.md .gitignore .editorconfig .envrc justfile package.json biome.json \
     tests .githooks/pre-commit .github/workflows/ci.yml .github/ci/config .github/dependabot.yml; do
     has "$d" "$f"
@@ -177,7 +179,7 @@ common() {
   jq -e . "$d/biome.json" > /dev/null && ok "biome.json parses" || bad "biome.json does not parse"
   is "$(jq -r '.linter.enabled' "$d/biome.json")" "true" "biome.json: the linter is on"
   if [ "$HAVE_BIOME" -eq 1 ]; then
-    (cd "$d" && biome check biome.json tests) > "$OUT" 2>&1 && ok "biome check passes on biome.json and tests/" || bad "biome check fails: $(head -c 600 "$OUT")"
+    (cd "$d" && biome check biome.json tests "$vc") > "$OUT" 2>&1 && ok "biome check passes on biome.json, the vitest config and tests/" || bad "biome check fails: $(head -c 600 "$OUT")"
   else
     printf '    skip biome: not installed\n'
   fi
@@ -197,7 +199,33 @@ common() {
   ci="$d/.github/workflows/ci.yml"
   says "$ci" "workflow_dispatch:"
   says "$ci" "pnpm lint"
+  says "$ci" "pnpm typecheck"
   says "$ci" "pnpm test"
+  # the pnpm store is cached (setup-node reads the lockfile; pnpm is installed first, so it can find the store), and
+  # the install is the frozen one, so a lockfile out of step with package.json fails here
+  says "$ci" "pnpm/action-setup@"
+  says "$ci" "cache: pnpm"
+  says "$ci" "pnpm install --frozen-lockfile"
+  lacks "$ci" "npm install -g pnpm"
+  # cheap before expensive: lint, then types, then tests, then the build or the bundle
+  l="$(grep -n 'run: pnpm lint$' "$ci" | cut -d: -f1)"; y="$(grep -n 'run: pnpm typecheck$' "$ci" | cut -d: -f1)"
+  e="$(grep -n 'run: pnpm test$' "$ci" | cut -d: -f1)"; u="$(grep -nE 'run: pnpm (bundle|build)$' "$ci" | cut -d: -f1)"
+  if [ -n "$l" ] && [ -n "$y" ] && [ -n "$e" ] && [ -n "$u" ] && [ "$l" -lt "$y" ] && [ "$y" -lt "$e" ] && [ "$e" -lt "$u" ]; then
+    ok "the workflow runs lint, typecheck, test, then the build, in that order"
+  else
+    bad "the workflow's steps are missing or out of order (lint $l, typecheck $y, test $e, build $u)"
+  fi
+
+  # the test settings of docs/TESTING.md, in the one config both vitest and the editor read
+  v="$d/$vc"
+  has "$d" "$vc"
+  for s in 'retry: 0' 'allowOnly: false' 'restoreMocks: true' 'unstubGlobals: true'; do says "$v" "$s"; done
+  # the example tests: a table of literal cases, no weak "is truthy" assertion, nothing skipped
+  for f in "$d"/tests/*.test.ts; do
+    says "$f" "test.each"
+    lacks "$f" "toBeTruthy"
+    lacks "$f" ".skip"
+  done
   # CI version 1: one job, the paths filter and the config in agreement, the config, the hook, dependabot.yml
   scaffold_ci "$d" "$t"
 
@@ -267,6 +295,8 @@ says "$d/CLAUDE.md" "Cargo.lock"
 says "$d/CLAUDE.md" '"csp": null'
 says "$d/justfile" "pnpm tauri build --debug"
 says "$d/.github/workflows/ci.yml" "pnpm build"
+# no Rust in CI: the front end only (docs/CI.md; `just build-debug` is the Rust proof, on a Mac)
+for w in cargo rustup rust-toolchain "tauri build"; do lacks "$d/.github/workflows/ci.yml" "$w"; done
 grep -qx 'src-tauri/target/' "$d/.gitignore" && ok ".gitignore keeps src-tauri/target/ out" || bad ".gitignore does not ignore src-tauri/target/"
 lacks "$d/CLAUDE.md" "signed, notarized .dmg from GitHub Actions"
 
@@ -289,6 +319,9 @@ for s in expo-app desktop-app; do
   has "$P" "plugin/skills/$s/SKILL.md"
   is "$(sed -n 's/^name: //p' "$f" | head -1)" "$s" "$s: the skill's name matches its folder"
   [ "$(wc -l < "$f" | tr -d ' ')" -lt 120 ] && ok "$s is short" || bad "$s is over 120 lines"
+  ext=ts; [ "$s" = expo-app ] && ext=mts
+  says "$f" "Tests go in \`tests/\` and run under \`vitest.config.$ext\`"
+  says "$f" "load the \`testing\` skill"
 done
 is "$(jq -r '.name' "$P/plugin/.claude-plugin/plugin.json")" "operator-app-native" "the plugin is operator-app-native"
 is "$(jq -r '.plugins[] | select(.name == "operator-app-native") | .source' "$ROOT/.claude-plugin/marketplace.json")" "./packs/app-native/plugin" "the marketplace lists it"
