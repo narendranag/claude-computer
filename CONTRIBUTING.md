@@ -32,6 +32,10 @@ bash -n <each of those>
 ./tests/test-change.sh              # lib/ci/test-change.sh: the Test-change: trailer, per commit
 ./tests/ci-shard.sh                 # lib/ci/shard.sh: every test in exactly one of CI's shards, a new one picked up
 ./tests/skills.sh                   # every plugin and pack skill: valid front matter, and in step with the document it is built from
+./tests/agents-testing.sh           # the implementer agent's testing block matches docs/TESTING.md word for word
+./tests/scaffold-pre-push.sh        # a scaffold's .githooks/pre-push on a throwaway repo, stubbed tools
+./tests/scaffold-cli-budget.sh      # the cli scaffold's per-file test budget over pytest's junit, and a real pytest run
+./tests/ci-check.sh                 # bin/ci-check on a stubbed gh and local health URLs
 for t in packs/*/tests/*.sh; do "$t"; done  # each pack's own tests (packs/<name>/tests/), offline
 ./tests/design.sh                   # claude/DESIGN.md and the dashboard's stylesheet: same tokens, text at 4.5:1
 ./tests/docs-links.sh              # README, the principle pages, TRUST, INSTALL and FIRST-PROMPT: every link, image and anchor resolves, the story is word for word
