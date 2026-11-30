@@ -154,7 +154,21 @@ says "TEST_BUDGET_UNIT_S"
 
 echo "(10) a real pytest run counts setup and teardown"
 mkdir -p "$W/real/tests/unit"
-printf 'import time\nimport pytest\n\n\n@pytest.fixture\ndef slow():\n    time.sleep(0.4)\n    yield\n    time.sleep(0.4)\n\n\ndef test_quick(slow):\n    assert 1 + 1 == 2\n' > "$W/real/tests/unit/test_fixture.py"
+cat > "$W/real/tests/unit/test_fixture.py" <<'PYEOF'
+import time
+import pytest
+
+
+@pytest.fixture
+def slow():
+    time.sleep(0.4)
+    yield
+    time.sleep(0.4)
+
+
+def test_quick(slow):
+    assert 1 + 1 == 2
+PYEOF
 if (cd "$W/real" && uv run --offline --no-project --with pytest python -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=junit.xml) > "$W/real.log" 2>&1; then
   TEST_BUDGET_UNIT_S=0.5 bash -c "cd '$W/real' && python3 '$SCRIPT' junit.xml" > "$W/out" 2>&1; rc=$?
   is "$rc" "1" "a 0.5 s budget fails a test whose body takes no time: the 0.8 s of setup and teardown is in the file's time"
