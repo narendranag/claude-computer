@@ -29,6 +29,8 @@ If it says to turn on the pack: `claude-computer pack add app-cloudflare`. The s
 
 `just setup`, `run`, `test`, `lint`, `e2e`, `preview`, `deploy`, `smoke`; `web` and `ssr` add `migrate`. Local mode is wrangler's: the app runs in workerd with a local D1, secrets from a git-ignored `.dev.vars`, never from a tracked file.
 
+Before you write or change a test, load the `testing` skill.
+
 ## Deploy
 
 `just deploy` is the only way to production:
