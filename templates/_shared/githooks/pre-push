@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# pre-push — check what is pushed, on this machine, where it costs nothing, so a broken push stops here instead of
+# failing CI (docs/CI.md, "The pre-push gate"). `just setup` turns it on: git config core.hooksPath .githooks
+#
+# It checks the commit being pushed, not the working tree with its uncommitted edits: a clean worktree at the tip of
+# the last branch pushed. On it:
+#   test-change   .github/ci/test-change.sh on each pushed range: a commit that changes existing tests needs a
+#                 `Test-change:` trailer. A new branch is compared with its merge-base on origin/main.
+#   Markdown      prettier --check on the project's notes (README.md, CLAUDE.md, TASKS.md, DECISIONS.md), when a *.md
+#                 changed and prettier is installed
+#   the recipe    `just pre-push`, the stack's lint, types and unit tests, after `pnpm install --frozen-lockfile`
+#                 (offline first) when there is a package.json. Skipped when only content changed (CI_SKIP and
+#                 CI_KEEP in .github/ci/config).
+# It has a budget, PRE_PUSH_BUDGET seconds (default 30): a step that would start after it, or that is still running
+# when it ends, is reported as left to CI and never fails the push. A failing step does. A refused push is a failure
+# to fix: fix it, commit, push again.
+set -euo pipefail
+
+zero=0000000000000000000000000000000000000000
+remote="${1:-origin}"
+repo="$(git rev-parse --show-toplevel)"
+budget="${PRE_PUSH_BUDGET:-30}"
+start=$SECONDS
+
+ranges="" sha="" changed=""
+while read -r lref lsha _rref rsha; do
+  [ "$lsha" = "$zero" ] && continue # deleting a remote branch
+  case "$lref" in refs/heads/*) ;; *) continue ;; esac
+  if [ "$rsha" = "$zero" ]; then # a new branch: what the remote's main does not have
+    base="$(git merge-base "$lsha" "refs/remotes/$remote/main" 2>/dev/null || true)"
+  else
+    base="$rsha"
+  fi
+  if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2>/dev/null; then
+    changed="$changed$(git diff --name-only --diff-filter=ACMR "$base" "$lsha")"$'\n'
+  else
+    base=""
+    changed="$changed$(git ls-tree -r --name-only "$lsha")"$'\n'
+  fi
+  ranges="$ranges$base..$lsha"$'\n'
+  sha="$lsha"
+done
+[ -n "$sha" ] || exit 0
+changed="$(printf '%s' "$changed" | sed '/^$/d' | sort -u)"
+
+# git exports GIT_DIR (and friends) to hooks: a command that runs git in its own worktree would otherwise act on this
+# repository. Everything below uses the worktree's own directory.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+
+tree="$(mktemp -d "${TMPDIR:-/tmp}/pre-push.XXXXXX")"
+log="$tree.log"
+cleanup() {
+  git -C "$repo" worktree remove --force "$tree" >/dev/null 2>&1 || rm -rf "$tree"
+  rm -f "$log"
+}
+trap cleanup EXIT
+git -C "$repo" worktree add --quiet --detach "$tree" "$sha"
+cd "$tree"
+
+say() { printf 'pre-push: %s\n' "$*" >&2; }
+limit="" # timeout(1) is not on a stock Mac; coreutils' is `gtimeout`
+for t in timeout gtimeout; do command -v "$t" >/dev/null 2>&1 && { limit="$t"; break; }; done
+fail=0 later=""
+
+# step <label> <command…>: run it if the budget allows; a failure fails the push, running out of time does not.
+step() {
+  local label="$1" left rc=0
+  shift
+  left=$((budget - (SECONDS - start)))
+  if [ "$left" -le 0 ]; then
+    later="$later  $label"$'\n'
+    return 0
+  fi
+  say "$label"
+  if [ -n "$limit" ]; then "$limit" "$left" "$@" >"$log" 2>&1 || rc=$?; else "$@" >"$log" 2>&1 || rc=$?; fi
+  if [ "$rc" -eq 124 ] && [ -n "$limit" ]; then
+    later="$later  $label (still running at the budget)"$'\n'
+  elif [ "$rc" -ne 0 ]; then
+    tail -n 40 "$log" >&2
+    say "$label failed"
+    fail=1
+  fi
+}
+
+# What counts as content comes from the config; a project without one treats every change as code.
+code=1
+if [ -f .github/ci/ci-lib.sh ] && [ -f .github/ci/config ]; then
+  # shellcheck source=/dev/null
+  . .github/ci/ci-lib.sh
+  ci_load_config
+  code=0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    if ci_is_code "$f"; then code=1; break; fi
+  done <<<"$changed"
+fi
+
+if [ -x .github/ci/test-change.sh ]; then
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    step "test-change $r" .github/ci/test-change.sh "${r%%..*}" "${r##*..}"
+  done <<<"$ranges"
+fi
+
+case "$changed" in
+  *.md*)
+    notes=""
+    for f in README.md CLAUDE.md TASKS.md DECISIONS.md; do [ -f "$f" ] && notes="$notes $f"; done
+    if [ -z "$notes" ]; then
+      :
+    elif command -v prettier >/dev/null 2>&1; then
+      # shellcheck disable=SC2086 # one argument per file
+      step "Markdown (prettier --check)" prettier --check $notes
+    else
+      later="$later  Markdown (prettier is not installed here: npm install -g prettier)"$'\n'
+    fi ;;
+esac
+
+if [ "$code" -eq 1 ]; then
+  if ! command -v just >/dev/null 2>&1; then
+    later="$later  just pre-push (just is not installed here: brew install just)"$'\n'
+  elif ! just --summary 2>/dev/null | tr ' ' '\n' | grep -qx 'pre-push'; then
+    say "no pre-push recipe in the justfile: lint and tests are left to CI"
+  else
+    if [ -f package.json ]; then
+      step "install (frozen lockfile, offline)" bash -c \
+        'pnpm install --frozen-lockfile --offline || pnpm install --frozen-lockfile --prefer-offline'
+    fi
+    # Nothing after a failed install can mean anything.
+    if [ "$fail" -eq 0 ]; then step "just pre-push" just pre-push; fi
+  fi
+fi
+
+if [ -n "$later" ]; then
+  say "left to CI (the ${budget} s budget, or not installed here):"
+  printf '%s' "$later" >&2
+fi
+[ "$fail" -eq 0 ] || { say "push refused: fix the above, commit, push again"; exit 1; }
+say "ok ($((SECONDS - start)) s)"

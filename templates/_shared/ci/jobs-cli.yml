@@ -1,13 +1,13 @@
-  check:
-    name: lint and test
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
       - run: uv sync
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pyright
-      - run: uv run pytest
+      # The junit report feeds the time budgets: its file times include fixture setup and teardown. Printed here,
+      # enforced by `just test` on the Mac (a CI runner is slower), so a slow file shows in the log and never fails it.
+      - run: uv run pytest -o junit_family=xunit1 --junitxml="$RUNNER_TEMP/junit.xml"
+      - name: Test time budgets
+        run: |
+          . .github/ci/ci-lib.sh
+          ci_load_config
+          python3 scripts/test_budget.py --print-only "$RUNNER_TEMP/junit.xml"

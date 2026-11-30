@@ -13,8 +13,11 @@ one or more kinds, inferred from the files it has, and is checked against every 
           folder core.hooksPath names)
   code    a brain with package.json, pyproject.toml, go.mod, Cargo.toml, Makefile or Package.swift:
           justfile · .editorconfig · a CI workflow in .github/workflows · fast CI: a workflow that runs
-          on a push or pull request has change detection (`ci-changes`, `paths-filter`, or an `if:`
-          on a changes job's outputs). One that runs everything on every push is a finding.
+          on a push or pull request has change detection (a `paths` or `paths-ignore` filter on its triggers,
+          `ci-changes`, `paths-filter`, or an `if:` on a changes job's outputs). One that runs everything on
+          every push is a finding. · ci-version: the CI version in .github/ci/config (`CC_CI=1`), or "no CI
+          version"; reported, not a finding · pre-push: a pre-push hook the repo carries in .githooks/ must be the
+          one git runs (core.hooksPath); a project with none yet is n/a.
 
 A brain registered in brains.toml whose folder is missing is a finding, and its other checks are "not
 checked". Not checked is never a pass: the row says so, it is counted apart, and a brain with one is
@@ -52,8 +55,12 @@ PASS, FAIL, NA, UNCHECKED = "pass", "fail", "na", "not_checked"
 FRESH_FOR = 86400
 CHANGE_DETECTION = re.compile(r"ci-changes|paths-filter|^\s*(?:-\s*)?if:.*\bneeds\.[\w-]*changes?[\w-]*\.outputs\.", re.M)
 PUSH_TRIGGER = re.compile(r"\b(?:push|pull_request)\b")
+# A `paths` or `paths-ignore` filter on the workflow's triggers (above `jobs:`) is change detection too: content never
+# starts a run (docs/CI.md, rule 3).
+PATHS_FILTER = re.compile(r"^\s+paths(?:-ignore)?\s*:", re.M)
+CC_CI_LINE = re.compile(r"""^\s*CC_CI=["']?(\d+)["']?\s*(?:#.*)?$""", re.M)
 EVERY_ORDER = ("claude", "tasks", "decisions", "readme", "gitignore", "hook")
-CODE_ORDER = ("justfile", "editorconfig", "ci", "fast-ci")
+CODE_ORDER = ("justfile", "editorconfig", "ci", "fast-ci", "ci-version", "pre-push")
 FAST_CI_FINDING = "CI runs everything on every push; see the fast-CI rule"
 
 
@@ -149,7 +156,42 @@ def check_fast_ci(b: Brain, files: list[Path]) -> None:
     ci = [t for t in texts if PUSH_TRIGGER.search(t.split("jobs:", 1)[0])]
     if not ci:
         return b.set("fast-ci", NA)
-    b.mark("fast-ci", any(CHANGE_DETECTION.search(t) for t in ci), FAST_CI_FINDING)
+    detected = any(CHANGE_DETECTION.search(t) or PATHS_FILTER.search(t.split("jobs:", 1)[0]) for t in ci)
+    b.mark("fast-ci", detected, FAST_CI_FINDING)
+
+
+def check_ci_version(b: Brain) -> None:
+    """Report the CI version the project carries (CC_CI in .github/ci/config). Reported, not a finding: whether it is
+    behind the product's (lib/ci/VERSION) is for ci-sync."""
+    try:
+        text = (b.dir / ".github" / "ci" / "config").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        text = ""
+    found = CC_CI_LINE.findall(text)
+    if found:
+        b.set("ci-version", PASS, f"CC_CI={found[-1]}")
+    else:
+        b.set("ci-version", NA, "no CI version")
+
+
+def check_pre_push(b: Brain) -> None:
+    """The pre-push gate (docs/CI.md): a pre-push hook the repo carries must be on, i.e. in the folder git runs hooks from."""
+    if not (b.dir / ".git").exists():
+        return b.set("pre-push", NA)
+    carried = (b.dir / ".githooks" / "pre-push").is_file()
+    cfg = git(b.dir, "config", "--get", "core.hooksPath")
+    top = git(b.dir, "rev-parse", "--git-path", "hooks")
+    if cfg is None or top is None or top.returncode != 0:
+        return b.set("pre-push", UNCHECKED, "git could not be run here")
+    where = cfg.stdout.strip() if cfg.returncode == 0 and cfg.stdout.strip() else top.stdout.strip()
+    folder = Path(where).expanduser()
+    if not folder.is_absolute():
+        folder = b.dir / folder
+    if (folder / "pre-push").is_file():
+        return b.set("pre-push", PASS)
+    if carried:
+        return b.mark("pre-push", False, "the pre-push hook is in .githooks/ but git does not run it; run: git config core.hooksPath .githooks")
+    b.set("pre-push", NA, "no pre-push hook")
 
 
 def audit(folder: dict) -> Brain:
@@ -181,6 +223,8 @@ def audit(folder: dict) -> Brain:
             check_fast_ci(b, files)
         else:
             b.set("fast-ci", NA)
+        check_ci_version(b)
+        check_pre_push(b)
     return b
 
 
@@ -195,6 +239,9 @@ def print_table(rows: list[Brain]) -> None:
         u = len(b.listed(UNCHECKED))
         state = "ok" if d["ok"] else ("findings" if n else "not checked")
         print(f"{b.name:<{w}}  {'+'.join(b.kinds):<10}  {d['passed']} passed  {n} findings  {u} not checked  [{state}]")
+        version = b.checks.get("ci-version")
+        if version:
+            print(f"{'':<{w}}    . ci-version: {version['note']}")
         for f in b.listed(FAIL):
             print(f"{'':<{w}}    - {f['check']}: {f['message']}")
         for f in b.listed(UNCHECKED):

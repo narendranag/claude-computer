@@ -14,8 +14,8 @@
 # (2) with it on, per target: the files, no placeholder, the stack calls (the scaffolder's flags, Biome and vitest
 # installed, the scripts set, Biome's first pass, in that order), package.json's scripts, the app id placeholder
 # (mobile: app.json; desktop: the --identifier flag), a name that starts with a digit gets a valid Android package,
-# biome.json and the tsconfig parse, the justfile has setup/test/lint/typecheck/run, the workflow parses and its code
-# jobs wait for changes, there is no deploy gate, brains-audit finds nothing · (3) --dry-run changes nothing · (4) the
+# biome.json and the tsconfig parse, the justfile has setup/test/lint/typecheck/run, CI version 1 (one job, a paths filter
+# that agrees with .github/ci/config, the hook, dependabot.yml; tests/lib/scaffold-ci.sh), there is no deploy gate, brains-audit finds nothing · (3) --dry-run changes nothing · (4) the
 # pack's skills and plugin, and nothing of any owner in the pack
 #
 # Exit codes: 0 every case passed · 1 a case failed
@@ -31,7 +31,7 @@ ROOT="$PWD"
 command -v uv > /dev/null || { echo "uv is required (brains-audit is a uv script)" >&2; exit 1; }
 command -v jq > /dev/null || { echo "jq is required" >&2; exit 1; }
 command -v node > /dev/null || { echo "node is required (new-app mobile writes app.json with it)" >&2; exit 1; }
-HAVE_RUBY=0; command -v ruby > /dev/null && HAVE_RUBY=1
+export HAVE_RUBY=0; command -v ruby > /dev/null && HAVE_RUBY=1
 HAVE_JUST=0; command -v just > /dev/null && HAVE_JUST=1
 HAVE_BIOME=0; command -v biome > /dev/null && HAVE_BIOME=1
 
@@ -115,21 +115,8 @@ OUT="$WORK/out.txt"
 ERR="$WORK/err.txt"
 run() { "$@" > "$OUT" 2> "$ERR"; }
 
-CHECK_YAML="$WORK/check.rb"
-cat > "$CHECK_YAML" << 'EOF'
-require 'yaml'
-d = YAML.load_file(ARGV[0])
-jobs = d['jobs'] or abort 'no jobs'
-abort 'no changes job' unless jobs['changes']
-abort 'no docs job' unless jobs['docs']
-abort 'the docs job must run every time' if jobs['docs'].key?('needs') || jobs['docs'].key?('if')
-code = jobs.reject { |k, _| %w[changes docs].include?(k) }
-abort 'no code job' if code.empty?
-code.each do |k, j|
-  abort "#{k} is not gated on changes" unless j['needs'] == 'changes' && j['if'].to_s.include?("needs.changes.outputs.code == 'true'")
-end
-puts 'ok'
-EOF
+# The CI files every scaffold has (docs/CI.md), shared with the other targets' tests.
+. "$ROOT/tests/lib/scaffold-ci.sh"
 
 # ---------------------------------------------------------------- (1) the pack is off
 banner "(off) the pack is not turned on"
@@ -153,7 +140,7 @@ printf '# the pack, turned on\nenabled = [\n  "research",\n  "app-native",\n]\n'
 common() {
   t="$1"; name="$2"; d="$3"
   for f in README.md CLAUDE.md TASKS.md DECISIONS.md .gitignore .editorconfig .envrc justfile package.json biome.json \
-    tests .githooks/pre-commit .github/workflows/ci.yml .github/ci/ci-changes.sh; do
+    tests .githooks/pre-commit .github/workflows/ci.yml .github/ci/config .github/dependabot.yml; do
     has "$d" "$f"
   done
   # new-app makes docs/ with docs-build, which needs pandoc; without it, it skips docs/ and says how to add it later
@@ -209,17 +196,10 @@ common() {
   # the workflow
   ci="$d/.github/workflows/ci.yml"
   says "$ci" "workflow_dispatch:"
-  says "$ci" "schedule:"
-  says "$ci" ".github/ci/ci-changes.sh"
   says "$ci" "pnpm lint"
   says "$ci" "pnpm test"
-  says "$ci" "CI_KEEP:"
-  if [ "$HAVE_RUBY" -eq 1 ]; then
-    is "$(ruby "$CHECK_YAML" "$ci" 2>&1)" "ok" "the workflow parses; the code jobs wait for changes, docs does not"
-  else
-    printf '    skip the workflow structure check: no ruby\n'
-  fi
-  cmp -s "$d/.github/ci/ci-changes.sh" "$ROOT/lib/ci/ci-changes.sh" && ok "ci-changes.sh is identical to lib/ci/" || bad "ci-changes.sh differs from lib/ci/"
+  # CI version 1: one job, the paths filter and the config in agreement, the config, the hook, dependabot.yml
+  scaffold_ci "$d" "$t"
 
   # the standard, as brains-audit reads it
   printf '[[brain]]\nname = "%s"\npath = "%s"\n\n' "$name" "$d" >> "$TOML"

@@ -18,4 +18,4 @@ just install      # put `__NAME__` on your PATH with `uv tool install`
 
 - `CLAUDE.md` says how the project is built and run, for a person or an agent starting here.
 - `TASKS.md` has what is next; `DECISIONS.md` has what was decided and why.
-- `.github/workflows/ci.yml` is fast CI: a commit that changes only notes runs only the Markdown check.
+- `.github/workflows/ci.yml` is one job that a change to notes or docs never starts; `.github/ci/config` says what counts as notes. `.githooks/pre-push` checks what you push before it leaves (`just setup` turns it on), and `.github/dependabot.yml` keeps the dependencies current.
