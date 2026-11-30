@@ -14,6 +14,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 - The `testing` skill: Claude loads it before writing, changing, skipping or deleting any test; `tests/skills.sh` keeps every skill valid and in step with the document it is built from.
 - New projects get one-job CI that content never starts, a pre-push gate, the test-change check and Dependabot (`CC_CI=1`). Every `new-app` target gets a `paths` filter made from the same lists as its `.github/ci/config`, no `changes` job and no scheduled run, `.githooks/pre-push` with a `just pre-push` recipe (`just setup` turns it on), and `.github/dependabot.yml`. The `cli` scaffold's tests are in `tests/unit/` and `tests/integration/`, with a per-file time budget that `just test` enforces and CI prints.
 - `brains-audit` reads a `paths` or `paths-ignore` filter as change detection, reports each code project's `CC_CI` version (or "no CI version"), and flags a `.githooks/pre-push` that `core.hooksPath` does not turn on.
+- `app-cloudflare` apps: unit and integration projects, read-only shared seeds, `@critical` E2E with accessibility checks, time budgets, and the full suite before every deploy.
 
 ### Fixed
 

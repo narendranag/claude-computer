@@ -19,7 +19,7 @@ Pick the region nearest the users. It prints a `database_id`: paste it into `wra
 
 1. Edit the schema (`src/worker/db/schema.ts` in `web`, `src/db/schema.ts` in `ssr`).
 2. `just migrate`: `drizzle-kit generate` writes `drizzle/NNNN_*.sql`, then wrangler applies it to the local D1.
-3. `just test`; commit the SQL with the schema change.
+3. `just test` (the integration project applies every migration to a throwaway local D1); commit the SQL with the schema change.
 4. `just deploy`.
 
 Migrations are generated, never pushed and never edited once applied.
@@ -44,7 +44,7 @@ A migration that drops or rewrites data asks the person first, even when deploys
 
 Before you write or change a test, load the `testing` skill.
 
-Test the functions that use the database against fakes of the narrow interface they need (the scaffold's health check does this), and test migrations by applying them to a throwaway local D1 with `wrangler d1 migrations apply DB --local`.
+Test the functions that use the database on a real local D1, not a mock: the `web` and `ssr` scaffolds have `localEnv()` in `test/support.ts` (one miniflare per worker, every `drizzle/*.sql` migration applied, emptied on each call), builders in `test/builders.ts`, and `readOnly(env)` for a file that seeds once and shares the rows. Such tests live in `test/integration/`. The rules, and how to choose between a shared seed and a writes file, are in [references/d1-fixtures.md](references/d1-fixtures.md). A narrow fake of the interface (the scaffold's unit test of the health check) is fine for a pure function that only calls `prepare().first()`. Migrations are tested by `localEnv()` itself: it applies every one, in order, before the first test.
 
 ## Rules
 

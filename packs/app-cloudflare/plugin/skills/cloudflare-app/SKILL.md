@@ -27,17 +27,20 @@ If it says to turn on the pack: `claude-computer pack add app-cloudflare`. The s
 
 ## The recipes every project keeps
 
-`just setup`, `run`, `test`, `lint`, `e2e`, `preview`, `deploy`, `smoke`; `web` and `ssr` add `migrate`. Local mode is wrangler's: the app runs in workerd with a local D1, secrets from a git-ignored `.dev.vars`, never from a tracked file.
+`just setup`, `run`, `test`, `lint`, `e2e`, `e2e-full`, `preview`, `deploy`, `smoke`; `web` and `ssr` add `migrate`. Local mode is wrangler's: the app runs in workerd with a local D1, secrets from a git-ignored `.dev.vars`, never from a tracked file.
 
-Before you write or change a test, load the `testing` skill.
+Before you write or change a test, load the `testing` skill. Each scaffold has a `unit` vitest project (`test/*.test.ts`), `web` and `ssr` an `integration` project on a real local D1 (`test/integration/`, see the `d1` skill), and every one a `@critical` Playwright spec with axe checks (`e2e/critical.spec.ts`). `just test` runs every project and enforces the per-file time budgets; `just e2e-full` runs the whole E2E suite in Chromium and WebKit the way a deploy does. CI runs the `@critical` tests only.
 
 ## Deploy
 
 `just deploy` is the only way to production:
 
 1. `.github/ci/ci-green.sh --clean` refuses on a dirty tree, or unless the `ci` workflow succeeded on this exact commit. Push, wait for CI, run it again. Never edit the gate out or deploy around it.
-2. The build; for `web` and `ssr`, the D1 migrations (see the `d1` skill); then `wrangler deploy --var GIT_SHA:<commit>`.
-3. `just smoke`: `GET /api/health` (`/health` in `site`) must answer `"ok":true`. `SMOKE_URL` names the address; without it the workers.dev one the deploy printed.
+2. `scripts/e2e-deploy.sh` runs the full E2E suite in deploy mode: a fresh server on its own port, Chromium and WebKit, one suite at a time on the machine. A commit that passed is stamped (by commit and Playwright version), so a retried deploy, or one with only content since, does not run it again; `just e2e-full` runs it ahead of time and stamps it. A failing suite stops the deploy.
+3. The build; for `web` and `ssr`, the D1 migrations (see the `d1` skill); then `wrangler deploy --var GIT_SHA:<commit> --var E2E_STATUS:<result>`.
+4. `just smoke`: `GET /api/health` (`/health` in `site`) must answer `"ok":true`. `SMOKE_URL` names the address; without it the workers.dev one the deploy printed.
+
+**Never pass `--skip-e2e`** (`just deploy --skip-e2e`): it is the owner's alone, like `--no-verify`. The script refuses it when `CLAUDECODE` is set, and a deploy that skipped the suite makes the health route say `"e2e": "skipped"`, which `ci-check` reports. If the suite fails, read the trace in `test-results/` and fix the cause; never retry it into passing or raise retries.
 
 A deploy ships to real users: ask the person before the first one and before any migration that drops or rewrites data. Roll back code with `wrangler rollback`.
 
@@ -45,7 +48,7 @@ Before the first deploy, each the person's own step: `wrangler login` or a token
 
 ## Health
 
-The health route answers `{ ok, version, missing, db }` (`site`: no `db`). `missing` holds the names of required bindings and secrets that are absent, never a value; any miss, or a database that does not answer, makes it 503. The lists are `REQUIRED_BINDINGS` and `REQUIRED_SECRETS` in the health file: add a name when the app starts to need one, and add it to the test. There is no fallback value for a missing secret and no local-only code path in production: unset means unhealthy.
+The health route answers `{ ok, version, missing, db }` (`site`: no `db`), plus `"e2e": "skipped"` when the deploy skipped the E2E suite. `missing` holds the names of required bindings and secrets that are absent, never a value; any miss, or a database that does not answer, makes it 503. The lists are `REQUIRED_BINDINGS` and `REQUIRED_SECRETS` in the health file: add a name when the app starts to need one, and add it to the test. There is no fallback value for a missing secret and no local-only code path in production: unset means unhealthy.
 
 ## Secrets and errors
 
