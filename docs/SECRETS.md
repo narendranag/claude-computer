@@ -49,7 +49,7 @@ Each write takes a lock, commits `[<host>] secrets: set <name>.<field>` and push
 `secrets exec` replaces "source a dotenv file in a subshell": it decrypts the store once and runs one command with exactly the secrets you name as environment variables.
 
 ```bash
-secrets exec --only STRIPE_SECRET_KEY,RESEND_API_KEY -- pnpm dev
+secrets exec --only STRIPE_SECRET_KEY,SENTRY_AUTH_TOKEN -- pnpm dev
 secrets exec --only MAPS_KEY=google-maps.api_key -- pnpm build  # NAME=<name>.<field> picks the path
 secrets exec --all-env -- ./script.sh                            # every env.* secret
 ```
