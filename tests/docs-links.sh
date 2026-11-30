@@ -123,10 +123,10 @@ if STORY in readme:
 else:
     bad("README.md does not hold the story word for word")
 why = open("docs/WHY.md", encoding="utf-8").read() if os.path.exists("docs/WHY.md") else ""
-if "Written by the author." in why:
-    ok("docs/WHY.md is there")
+if why.startswith("# Why I built this\n") and len(why.split()) > 200:
+    ok("docs/WHY.md is there, with its title and the author's page")
 else:
-    bad("docs/WHY.md is missing or has lost its first line")
+    bad("docs/WHY.md is missing, has lost its title, or is only a placeholder")
 
 print("\n== 4. every principle is in both indexes")
 pages = sorted(os.path.basename(p) for p in glob.glob("docs/principles/*.md") if not p.endswith("README.md"))
