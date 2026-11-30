@@ -112,7 +112,8 @@ def list_sessions(brains: list[dict]) -> dict:
                 out["sessions"].append({
                     "backend": "herdr", "id": a.get("pane_id", ""), "name": a.get("name", ""), "folder": folder,
                     "brain": brain_for(folder, brains) if folder else "",
-                    "state": _HERDR_STATE.get(str(a.get("agent_status")), "unknown")})
+                    "state": _HERDR_STATE.get(str(a.get("agent_status")), "unknown"),
+                    "workspace": str(a.get("workspace_id") or "")})
         elif backend == "tmux":
             r = _run([tool("CC_SESSIONS_TMUX", "tmux") or "", "list-panes", "-a", "-F",
                       "#{pane_id}\t#{pane_current_path}\t#{pane_current_command}\t#{window_id}\t#{window_name}"])
