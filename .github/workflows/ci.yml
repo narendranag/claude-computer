@@ -50,7 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # npx's download of Prettier, kept between runs, keyed on the pinned version.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.npm
           key: npx-prettier-${{ env.PRETTIER_VERSION }}
@@ -173,7 +173,7 @@ jobs:
       # lib/cc.py without naming them, so a scan of the test files would miss a shard that needs them.
       # A hit costs a few seconds; only a miss downloads.
       - name: Restore sops, age and gitleaks
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/cc-ci-bin
           key: ci-bin-${{ runner.os }}-sops-${{ env.SOPS_VERSION }}-${{ env.SOPS_SHA256 }}-age-${{ env.AGE_VERSION }}-${{ env.AGE_SHA256 }}-gitleaks-${{ env.GITLEAKS_VERSION }}-${{ env.GITLEAKS_SHA256 }}
