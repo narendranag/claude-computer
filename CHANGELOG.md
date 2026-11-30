@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ### Added
 
+- `app-native` apps get the test settings and example tests of the testing standard: a `vitest.config` with no retries, no `.only`, mocks and stubbed globals restored; example tests that read the real config with a table of cases instead of an "is truthy" check; a pnpm store cache and a typecheck step in the desktop workflow; and the tests of both scaffolds checked by `packs/app-native/tests/app-native.sh`. `tests/test-change.sh` now also proves that an added `test.todo`, `xtest` or `fdescribe` needs the trailer.
 - `docs/TESTING.md`: how projects made with claude-computer write and run their tests.
 - The implementer and mechanic agents carry the testing rules, and `tests/agents-testing.sh` keeps them in step with `docs/TESTING.md`.
 - The `testing` skill: Claude loads it before writing, changing, skipping or deleting any test; `tests/skills.sh` keeps every skill valid and in step with the document it is built from.

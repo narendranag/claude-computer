@@ -215,6 +215,9 @@ skipIf|it.skipIf(isCI)('x', () => {})
 xit|xit('x', () => {})
 xdescribe|xdescribe('x', () => {})
 fit|fit('x', () => {})
+test.todo|test.todo('x')
+xtest|xtest('x', () => {})
+fdescribe|fdescribe('x', () => {})
 pytest.skip|    pytest.skip("later")
 pytest.mark.skip|@pytest.mark.skip
 pytest.mark.xfail|@pytest.mark.xfail

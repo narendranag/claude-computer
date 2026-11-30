@@ -28,7 +28,7 @@ Expo changes in every SDK release, so what you remember of it may be wrong. Befo
 | `just test`      | vitest                                                           |
 | `just bundle`    | `expo export` for iOS and Android: a JavaScript bundle, unsigned |
 
-CI runs all four. `bundle` proves the app still builds without a store account; it is not a store build. Before you write or change a test, load the `testing` skill.
+CI runs all four. `bundle` proves the app still builds without a store account; it is not a store build. Tests go in `tests/` and run under `vitest.config.mts` (no retries, no `.only`); before you write or change one, load the `testing` skill.
 
 ## Native folders are generated
 
