@@ -32,7 +32,6 @@ Set each when you first need it — nothing breaks until a wrapper that uses it 
 | `google.token_acct_<account>`                                          | a second Google account's token, written by its first sign-in                                         | `gcal`, `gmail`, `gdrive`, `gtasks` with `--account <account>` |
 | `cloudflare.api_token`, `cloudflare.account_id`                        | a Cloudflare API token and your account id                                                            | `just deploy` in app-cloudflare projects, `https-check --fix`  |
 | `openai.api_key`, `google-maps.api_key`, `duffel.api_key`              | optional, for your own scripts                                                                        | `secrets exec`                                                 |
-| `posthog.<app>`                                                        | an app's PostHog project key                                                                          | apps, via `secrets env`/`exec`                                 |
 | `env.<variable>`                                                       | anything else, under its variable name lowercased — where `import-env` puts what it doesn't recognise | `secrets exec`, `secrets env`                                  |
 
 **Losing every machine key and both paper copies loses every secret** — including `r2-crypt`, without which `~/resources` in R2 cannot be decrypted. Run `secrets backup-verify` now and then to prove the paper still works.
@@ -50,8 +49,8 @@ Each write takes a lock, commits `[<host>] secrets: set <name>.<field>` and push
 `secrets exec` replaces "source a dotenv file in a subshell": it decrypts the store once and runs one command with exactly the secrets you name as environment variables.
 
 ```bash
-secrets exec --only STRIPE_SECRET_KEY,RESEND_API_KEY -- pnpm dev
-secrets exec --only POSTHOG_KEY=posthog.myapp -- pnpm build      # NAME=<name>.<field> picks the path
+secrets exec --only STRIPE_SECRET_KEY,SENTRY_AUTH_TOKEN -- pnpm dev
+secrets exec --only MAPS_KEY=google-maps.api_key -- pnpm build  # NAME=<name>.<field> picks the path
 secrets exec --all-env -- ./script.sh                            # every env.* secret
 ```
 

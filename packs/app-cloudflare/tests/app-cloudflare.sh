@@ -172,6 +172,18 @@ target() {
   says "$sf" "SENTRY_DSN"
   says "$d/CLAUDE.md" "SENTRY_DSN"
 
+  # the optional mail helper (web and ssr): off until the send_email binding is configured, so wrangler.jsonc
+  # only mentions it in a comment and the health route requires nothing for it
+  if [ "$t" != site ]; then
+    case "$t" in web) mf="$d/src/worker/mail.ts" ;; ssr) mf="$d/src/mail.ts" ;; esac
+    has "$d" "test/mail.test.ts"
+    says "$mf" "send_email"
+    says "$d/CLAUDE.md" "send_email"
+    says "$d/wrangler.jsonc" '//   "send_email"'
+    lacks "$hf" "EMAIL"
+    is "$(sed 's#^[[:space:]]*//.*##' "$d/wrangler.jsonc" | grep -c 'send_email')" "0" "$t: the send_email binding is commented out until you opt in"
+  fi
+
   # the justfile
   lacks "$d/justfile" "ci-green.sh --clean --skip"
   is "$(awk '/^deploy:/ {getline; sub(/^ +/, ""); print; exit}' "$d/justfile")" ".github/ci/ci-green.sh --clean" "just deploy starts with the CI gate"
@@ -253,6 +265,21 @@ if [ "$HAVE_NODE" -eq 1 ]; then
       console.log(JSON.stringify([miss.status, miss.body.missing, fine.status, fine.body.version, down.status, down.body.db, sec.body.missing, sentryOptions({}).dsn ?? "off", sentryOptions({ SENTRY_DSN: "https://k@t.example/1" }).dsn]));
     ' --input-type=module "$h" "$s")"
     is "$out" '[503,["DB"],200,"abc",503,"error",["TOKEN"],"off","https://k@t.example/1"]' "$t: missing is named and 503, ok is 200, a down database is 503, a secret is named, errors are off without a DSN"
+  done
+  # the mail helper is off with no binding, and sends text and html from MAIL_FROM with one
+  for t in web ssr; do
+    d="$WORK/case-$t/demo-$t"
+    case "$t" in web) m="$d/src/worker/mail.ts" ;; ssr) m="$d/src/mail.ts" ;; esac
+    out="$(node_run -e '
+      const { mailConfigured, sendMail, MailNotConfigured } = await import(process.argv[1]);
+      const sent = [];
+      const env = { EMAIL: { send: async (m) => { sent.push(m); return { messageId: "id" }; } }, MAIL_FROM: "a@send.example.com" };
+      let off = "no";
+      try { await sendMail({}, { to: "x@example.com", subject: "s", text: "t" }); } catch (e) { off = e instanceof MailNotConfigured ? "off" : "other"; }
+      const r = await sendMail(env, { to: "x@example.com", subject: "s", text: "t", html: "<p>t</p>" });
+      console.log(JSON.stringify([mailConfigured({}), mailConfigured(env), off, r.messageId, sent[0].from, sent[0].text, sent[0].html]));
+    ' --input-type=module "$m")"
+    is "$out" '[false,true,"off","id","a@send.example.com","t","<p>t</p>"]' "$t: the mail helper is off without a binding and sends text and html from MAIL_FROM with one"
   done
   d="$WORK/case-site/demo-site"
   out="$(node_run -e '

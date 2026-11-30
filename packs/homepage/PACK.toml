@@ -1,0 +1,15 @@
+# homepage — a richer Home and a live sessions page in the console. See docs/PACKS.md for the format.
+schema = 1
+name = "homepage"
+summary = "A richer Home (clocks, a brains grid, search, calendar) and a live sessions page in the console."
+version = "1.0.0"
+
+[needs]
+packs = []
+# ccusage reads Claude Code's usage for the live page's cost and 5-hour block; without it that block says "usage unavailable".
+brew = ["ccusage"]
+secrets = []
+accounts = []
+
+[ci]
+keep = ["packs/homepage/*"]
