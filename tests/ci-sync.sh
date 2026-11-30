@@ -222,6 +222,87 @@ line "$OUT" "\.github/ci/ci-changes\.sh is not used by CI version $CI"
 contains "$R/.github/workflows/ci.yml.cc-ci-new" "# managed-by: claude-computer ci-sync"
 same "$R/.githooks/pre-push" templates/_shared/githooks/pre-push
 
+# ---------------------------------------------------------------- (4b)
+echo "(4b) a workflow the 1.0.0 new-app wrote is recognised and replaced; an edited one is not"
+LEG="lib/ci/legacy/v1.0.0"
+# legacy_ci STACK SKIP KEEP: the workflow 1.0.0's new-app wrote, made the way it made it: the head with the two lists
+# in, a blank line, the stack's jobs.
+legacy_ci() {
+  local h
+  h="$(cat "$LEG/head.yml")"
+  h="${h//__CI_SKIP__/$2}"
+  h="${h//__CI_KEEP__/$3}"
+  { printf '%s\n\n' "$h"; cat "$LEG/jobs-$1.yml"; }
+}
+if git rev-parse -q --verify v1.0.0 > /dev/null 2>&1; then
+  for pair in head.yml:templates/_shared/ci/head.yml jobs-cli.yml:templates/_shared/ci/jobs-cli.yml \
+    jobs-web.yml:packs/app-cloudflare/templates/ci/jobs-web.yml jobs-ssr.yml:packs/app-cloudflare/templates/ci/jobs-ssr.yml \
+    jobs-site.yml:packs/app-cloudflare/templates/ci/jobs-site.yml jobs-mobile.yml:packs/app-native/templates/ci/jobs-mobile.yml \
+    jobs-desktop.yml:packs/app-native/templates/ci/jobs-desktop.yml; do
+    git show "v1.0.0:${pair#*:}" > "$WORK/leg.tmp"
+    same "$LEG/${pair%%:*}" "$WORK/leg.tmp"
+  done
+else
+  printf '    skip the comparison with v1.0.0: the tag is not here (a shallow clone)\n'
+fi
+contains "$LEG/head.yml" "CI runs only what a commit can affect. This job compares HEAD with the nearest ancestor"
+contains "$LEG/head.yml" "run: .github/ci/ci-changes.sh"
+legacy_repo() { # legacy_repo NAME STACK SKIP KEEP: a repo of that stack whose ci.yml is byte for byte a 1.0.0 scaffold's
+  case "$2" in
+    cli) cli_repo "$1" ;;
+    *) web_repo "$1" ;;
+  esac
+  mkdir -p "$WORK/$1/.github/workflows" "$WORK/$1/.github/ci"
+  legacy_ci "$2" "$3" "$4" > "$WORK/$1/.github/workflows/ci.yml"
+  printf '#!/usr/bin/env bash\necho old\n' > "$WORK/$1/.github/ci/ci-changes.sh"
+  chmod +x "$WORK/$1/.github/ci/ci-changes.sh"
+  commit "$WORK/$1" "1.0.0 scaffold"
+}
+enable_packs
+for st in cli web; do
+  case "$st" in cli) lskip='*.md docs/*'; lkeep='src/* tests/*' ;; web) lskip='*.md docs/*'; lkeep='src/* public/* content/* e2e/* test/* tests/* drizzle/*' ;; esac
+  legacy_repo "leg-$st" "$st" "$lskip" "$lkeep"
+  R="$WORK/leg-$st"
+  contains "$R/.github/workflows/ci.yml" "CI runs only what a commit can affect"
+  sync "$R"; rc=$?
+  is "$rc" "0" "$st: exit 0 ($(head -c 300 "$WORK/err.txt" | tr '\n' ' '))"
+  "$COMPOSE" workflow "$st" --skip "$lskip" --keep "$lkeep" > "$WORK/leg-want.yml"
+  same "$R/.github/workflows/ci.yml" "$WORK/leg-want.yml"
+  absent "$R/.github/workflows/ci.yml.cc-ci-new"
+  line "$OUT" "^  updated +\.github/workflows/ci\.yml +was a 1\.0\.0 scaffold's workflow"
+  lacks "$OUT" "workflow needs a hand merge"
+  is "$(. "$R/.github/ci/config" && printf '%s|%s' "$CI_SKIP" "$CI_KEEP")" "$lskip|$lkeep" "$st: the lists the old workflow carried are in the new config"
+  exists "$R/.github/ci/ci-changes.sh"
+  line "$OUT" "\.github/ci/ci-changes\.sh is not used by CI version $CI"
+  is "$(head -n 1 "$R/.github/workflows/ci.yml")" "# managed-by: claude-computer ci-sync (take this line out and ci-sync leaves the file alone)" "$st: it is ci-sync's from now on"
+  commit "$R" "synced"
+  sync "$R"
+  clean "$R" "$st: a second run"
+done
+# a changed list is carried too
+legacy_repo leg-lists cli '*.md docs/* data/*' 'src/* tests/* tools/*'
+sync "$WORK/leg-lists"
+is "$(. "$WORK/leg-lists/.github/ci/config" && printf '%s|%s' "$CI_SKIP" "$CI_KEEP")" "*.md docs/* data/*|src/* tests/* tools/*" "an edited list is carried"
+# the head is the scaffold's but a job was edited: not replaced, and it says the jobs differ
+legacy_repo leg-edit cli '*.md docs/*' 'src/* tests/*'
+printf '      - run: ./extra-step.sh\n' >> "$WORK/leg-edit/.github/workflows/ci.yml"
+commit "$WORK/leg-edit" "an extra step"
+cp "$WORK/leg-edit/.github/workflows/ci.yml" "$WORK/leg-edit.before"
+sync "$WORK/leg-edit"; rc=$?
+is "$rc" "0" "exit 0"
+same "$WORK/leg-edit/.github/workflows/ci.yml" "$WORK/leg-edit.before"
+exists "$WORK/leg-edit/.github/workflows/ci.yml.cc-ci-new"
+line "$OUT" "workflow needs a hand merge: merge .github/workflows/ci.yml.cc-ci-new into .github/workflows/ci.yml by hand \(yours has: the jobs differ from the 1\.0\.0 scaffold's"
+# the head edited: the same
+legacy_repo leg-head cli '*.md docs/*' 'src/* tests/*'
+sed 's/^name: ci$/name: ci # mine/' "$WORK/leg-head/.github/workflows/ci.yml" > "$WORK/leg-head.yml"
+cp "$WORK/leg-head.yml" "$WORK/leg-head/.github/workflows/ci.yml"
+commit "$WORK/leg-head" "an edited head"
+sync "$WORK/leg-head"
+same "$WORK/leg-head/.github/workflows/ci.yml" "$WORK/leg-head.yml"
+exists "$WORK/leg-head/.github/workflows/ci.yml.cc-ci-new"
+disable_packs
+
 # ---------------------------------------------------------------- (5)
 echo "(5) a custom workflow, and one ci-sync wrote"
 cli_repo custom

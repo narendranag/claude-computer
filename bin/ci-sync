@@ -16,8 +16,9 @@ CC_CI with the current version (lib/ci/VERSION):
   scripts/test_budget.py                 cli only, when the project has none (the workflow's budget step runs it)
 
 A file that stays gets the new one beside it as <file>.cc-ci-new, and the report says why: merge it by hand. A workflow
-without the marker line is the owner's, even if an earlier new-app wrote it; the report names what it has that the
-shared one does not (extra jobs, a schedule).
+without the marker line is the owner's, except one the 1.0.0 new-app wrote and nobody edited (it is recognised, byte
+for byte, and replaced); for any other the report names what it has that the shared one does not (extra jobs, a
+schedule, or edited jobs under an unchanged 1.0.0 head).
 
 .github/ci/config is the project's own and ci-sync never overwrites .github/ci/config. Missing: it is made, with the
 stack's CI_SKIP and CI_KEEP (the old workflow's, when it had its own). Present: only its CC_CI= line changes, and a
@@ -220,6 +221,21 @@ def custom_parts(text: str) -> list[str]:
     return parts or ["lines changed in place (no extra job found)"]
 
 
+def legacy_workflow(text: str, stack: str) -> str:
+    """Whether a workflow without the marker is one the 1.0.0 new-app wrote. "match": byte for byte its head (the two lists
+    read from the workflow itself) and the stack's jobs, so nothing of the owner's is in it. "jobs-differ": the head is
+    the scaffold's, the rest was edited. "": neither. The two parts are kept as data in lib/ci/legacy/v1.0.0/."""
+    skip, keep = OLD_ENV["CI_SKIP"].search(text), OLD_ENV["CI_KEEP"].search(text)
+    folder = cc.product_path("lib/ci/legacy/v1.0.0")
+    if not (skip and keep and (folder / "head.yml").is_file() and (folder / f"jobs-{stack}.yml").is_file()):
+        return ""
+    # 1.0.0's new-app wrote the head with its trailing newlines cut, a blank line, then the jobs file
+    head = read(folder / "head.yml").rstrip("\n").replace("__CI_SKIP__", skip.group(1)).replace("__CI_KEEP__", keep.group(1))
+    if not text.startswith(head + "\n\n"):
+        return ""
+    return "match" if text == head + "\n\n" + read(folder / f"jobs-{stack}.yml") else "jobs-differ"
+
+
 def prettier_command() -> list[str] | None:
     if shutil.which("prettier"):
         return ["prettier"]
@@ -383,8 +399,13 @@ def run(args: argparse.Namespace) -> int:
         wf["status"] = "written"
     elif MARKER.search(read(wf_file)):
         wf["status"] = "unchanged" if rep.put(wf_rel, wanted, 0o644) == "unchanged" else "written"
+    elif (legacy := legacy_workflow(read(wf_file), stack)) == "match":
+        rep.put(wf_rel, wanted, 0o644, "was a 1.0.0 scaffold's workflow")
+        wf["status"] = "written"
     else:
-        wf["status"], wf["custom"] = "hand-merge", custom_parts(read(wf_file))
+        wf["status"] = "hand-merge"
+        wf["custom"] = (["the jobs differ from the 1.0.0 scaffold's (its head is unchanged)"] if legacy == "jobs-differ"
+                        else custom_parts(read(wf_file)))
         rep.put(wf_rel + ".cc-ci-new", wanted, 0o644, "workflow needs a hand merge")
         rep.notes.append(f"workflow needs a hand merge: merge {wf_rel}.cc-ci-new into {wf_rel} by hand "
                          f"(yours has: {'; '.join(wf['custom'])}); the marker line at the top of the new one lets ci-sync keep it current")
