@@ -6,12 +6,10 @@
 
 ## Now
 
-- [ ] **Resume here:** step 5: the words. The README, the principle pages, INSTALL, FIRST-PROMPT, TRUST and the diagrams are done (on `upstream/1.0-words`); left: `docs/WHY.md` (the owner writes it), the site sync and the 1.0 release. #1.0
+- [ ] **Resume here:** 1.0.0 is released and tagged; the site is being synced (branch `site-1.0` in ../claude-computer-site), then a preview and the owner's word to deploy. #1.0
 
 ## Next
 
-- [ ] 1.0 release, GitHub — protect `main` with a ruleset: changes only through a pull request, the `tests` check green, no force push, no deletion, linear history; no required review, so the brain can still squash-merge on green. #1.0 #release
-- [ ] 1.0 release — merge #60 and #61 together; tag `v1.0.0` (owner's word); a GitHub Release with the 1.0.0 changelog section as its notes, marked Latest (0.8.0 is Latest today; v0.9.0 has no Release). #1.0 #release
 - [ ] 1.0 release, site — sync `../claude-computer-site` (the installer serves 1.0, the front page carries the story and key ideas), preview, deploy on the owner's word. #1.0 #release #site
 - [ ] 1.0 release, GitHub — the social preview image (the hero diagram as a 1280×640 PNG); uploading it is a web-only step, the owner's. #1.0 #release
 - [ ] 1.0 release — the blog post goes out after the release, with its principles link on `main` (blog brain). #1.0 #release
@@ -26,6 +24,8 @@
 
 ## Done
 
+- [x] 1.0 release, GitHub — protect `main` with a ruleset: changes only through a pull request, the `tests` check green, no force push, no deletion, linear history; no required review, so the brain can still squash-merge on green. #1.0 #release ✅ 2026-11-30
+- [x] 1.0 release — merge #60 and #61 together; tag `v1.0.0` (owner's word); a GitHub Release with the 1.0.0 changelog section as its notes, marked Latest (0.8.0 is Latest today; v0.9.0 has no Release). #1.0 #release ✅ 2026-11-30
 - [x] 1.0 release, GitHub — the About text: no longer "a GitHub template"; say what 1.0 is (owner approves the words). #1.0 #release ✅ 2026-11-30
 - [x] 1.0 release, GitHub — topics: replace the fifteen setup/sysadmin tags with a focused set (claude-code, macos, terminal, cli, developer-tools, cloudflare, context-engineering…). #1.0 #release ✅ 2026-11-30
 - [x] 1.0 release, GitHub — turn on private vulnerability reporting: SECURITY.md already sends reporters there, and it is off. #1.0 #release #security ✅ 2026-11-30
