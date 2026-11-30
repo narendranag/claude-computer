@@ -9,6 +9,16 @@ Claude Code that knows your Mac and every project, with pages to read in your br
 
 This template set out to be "a Claude-first Mac setup for a solo developer". Over 1,000+ commits it learned a way of working with Claude across many projects — Claude knows the machine(s) and every project, it gives you easy to read browser-based surfaces coupled with a powerful terminal interface, you keep the decisions, and nothing is lost between sessions. The core has everything a solo dev on one Mac needs in the first hour, and everything else is in opt-in packs.
 
+## The key ideas
+
+- **Mac, Claude and Cloudflare.** Your Mac is where the work happens, Claude Code does it, and Cloudflare is where what you build goes live: Workers, D1 and R2 on one account, with the `app-cloudflare` and `storage` packs.
+- **Brains on GitHub.** Every project is a brain: a folder with its own `CLAUDE.md` and `TASKS.md`, a private GitHub repo, listed in `brains.toml`. You start Claude where the work is and it reads what to do there. GitHub is the history and the backup, and your setup is a private repo too.
+- **Terminal first, scripts first.** You work with Claude Code in a terminal. Anything deterministic is a script with `--help`, `--json` and an exit code, so Claude runs a tool instead of redoing a job in prose.
+- **Pages to read in the browser.** A long job gets a live dashboard, and the console puts what is waiting on you, every task board, this Mac and the running sessions on local pages.
+- **You keep the decisions.** Claude asks with a proposed default and carries on; only you answer, accept, park or drop. Anything destructive, touching credentials, costing money or publishing asks first.
+- **Nothing lost between sessions.** Six plain files carry the state, each task list has a Resume line, and `/bye` checks nothing is stranded.
+- **A small core, opt-in packs.** The core is one Mac's first hour; search, Google, Obsidian, cold storage, Telegram, web and native apps and more machines are packs you add.
+
 ## What this assumes
 
 - **macOS.** Apple silicon or Intel. The installer is macOS only.
