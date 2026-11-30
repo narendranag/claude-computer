@@ -1,0 +1,53 @@
+/*
+  The homepage pack's components, added after the console's stylesheet when the pack is on. Variables only,
+  as the console's: no hex value and no token of its own (tests/design.sh checks the console's, the pack's
+  test checks this one). State colours mean state and nothing else.
+*/
+
+/* Home: the clock and the search side by side on a desktop */
+.hp-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (min-width: 860px) {
+  .hp-top { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}
+.hp-clock { margin: 0; color: var(--ink); font-size: clamp(2.5rem, 7vw, 3.75rem); font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; letter-spacing: -.02em; }
+.hp-zones { display: grid; gap: 0; margin: 12px 0 0; padding: 0; list-style: none; }
+.hp-zone { display: grid; grid-template-columns: minmax(6rem, 1fr) auto auto; gap: 2px 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--rule-soft); }
+.hp-z-label { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.hp-z-time { color: var(--ink); font-variant-numeric: tabular-nums; font-weight: 600; }
+.hp-z-off { white-space: nowrap; }
+.hp-chips { grid-column: 1 / -1; }
+.hp-chip { display: inline-block; margin-right: 6px; padding: 1px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink-2); font-size: 11px; font-weight: 600; }
+.hp-chip[data-on="true"] { border-color: var(--green); color: var(--green-ink); }
+.hp-search { width: 100%; flex: none; }
+
+/* the brains grid */
+.hp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 12px; }
+.hp-brain { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.hp-brain-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.hp-brain-head .meta { margin: 0; overflow-wrap: anywhere; }
+.hp-mono { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 8px; background: var(--soft); color: var(--ink-2); font-family: var(--mono); font-size: 13px; font-weight: 700; }
+.hp-brain .row-sub { margin: 4px 0; }
+.hp-now { margin: 2px 0 6px; padding-left: 18px; color: var(--ink-2); font-size: 13px; overflow-wrap: anywhere; }
+
+/* the live page */
+.hp-map { display: block; width: 100%; height: auto; max-height: 36rem; }
+.hp-map text { fill: var(--ink-2); font-family: var(--sans); font-size: 11px; }
+.hp-cluster { fill: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.hp-spoke { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 4; }
+.hp-hub { fill: var(--soft); stroke: var(--line); stroke-width: 1; }
+.hp-hub-text { fill: var(--ink); font-weight: 600; }
+.hp-node circle { fill: var(--card); stroke: var(--grey); stroke-width: 2.5; }
+.hp-node[data-state="working"] circle { fill: var(--green); stroke: var(--green-ink); }
+.hp-node[data-state="blocked"] circle { fill: var(--amber); stroke: var(--amber-ink); }
+.hp-node[data-state="idle"] circle { fill: var(--soft); stroke: var(--grey); }
+.hp-arc { fill: none; stroke: var(--blue); stroke-width: 1.8; }
+.hp-arrow { fill: var(--blue); }
+.hp-subs { grid-column: 1 / -1; margin: 4px 0 0; padding-left: 18px; color: var(--ink-2); font-size: 13px; overflow-wrap: anywhere; }
+.hp-sub { display: inline-block; padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; font-size: 11px; font-weight: 600; }
+.hp-sub[data-running="true"] { border-color: var(--green); color: var(--green-ink); }
+
+@media (max-width: 600px) {
+  .hp-zone { grid-template-columns: minmax(0, 1fr) auto; }
+  .hp-z-off { grid-column: 1 / -1; }
+  .hp-map text { font-size: 14px; }
+}

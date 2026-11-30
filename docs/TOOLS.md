@@ -52,6 +52,12 @@ Google from the command line: gcal, gmail, gdrive, gtasks, and analytics for GA4
 - `gmail` — read, send and label Gmail from the command line (scope: gmail.modify).
 - `gtasks` — Google Tasks from the command line. Markdown out by default.
 
+## Pack: homepage
+
+A richer Home (clocks, a brains grid, search, calendar) and a live sessions page in the console. Turn it on with `claude-computer pack add homepage`.
+
+No tools of its own.
+
 ## Pack: research
 
 Web search, pages as markdown and a headless browser: tavily, exa, firecrawl and browse. Turn it on with `claude-computer pack add research`.
