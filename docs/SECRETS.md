@@ -87,7 +87,3 @@ If your keys live in something like `~/.config/secrets.env` (`export NAME=value`
 4. When nothing reads it any more, delete the plaintext file and rotate anything that ever left the machine in it.
 
 Claude may run step 1, and step 2 after asking; it never sees a value either way.
-
-## Migrating from Bitwarden (0.4 → 0.5)
-
-There is no import tool: copy each value across by hand, which is also the moment to rotate the ones you've been meaning to. In a terminal, for each old `claude-computer/<name>` item, run `secrets set <name>.<field>` and paste the value from Bitwarden: a `password` becomes `api_key` (or `telegram.token`), the `chat_id` field `telegram.chat_id`; R2's username `r2.access_key_id`, password `r2.secret_access_key`, fields `r2.endpoint` and `r2.bucket`; `r2-crypt`'s password and `salt` fields `r2-crypt.password` and `r2-crypt.salt`; the `google-credentials` note `google.credentials` (with `--from-file` if you still have the JSON). Skip `google-token`: the first Google wrapper run asks for consent again and stores a fresh one. Then `secrets check`, and `brew uninstall bitwarden-cli`.
