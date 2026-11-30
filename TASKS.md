@@ -10,6 +10,18 @@
 
 ## Next
 
+- [ ] 1.0 release, GitHub — the About text: no longer "a GitHub template"; say what 1.0 is (owner approves the words). #1.0 #release
+- [ ] 1.0 release, GitHub — topics: replace the fifteen setup/sysadmin tags with a focused set (claude-code, macos, terminal, cli, developer-tools, cloudflare, context-engineering…). #1.0 #release
+- [ ] 1.0 release, GitHub — protect `main` with a ruleset: changes only through a pull request, the `tests` check green, no force push, no deletion, linear history; no required review, so the brain can still squash-merge on green. #1.0 #release
+- [ ] 1.0 release, GitHub — turn on private vulnerability reporting: SECURITY.md already sends reporters there, and it is off. #1.0 #release #security
+- [ ] 1.0 release, GitHub — Dependabot security updates on, and a `dependabot.yml` for GitHub Actions only (weekly). #1.0 #release #security
+- [ ] 1.0 release, GitHub — the "template repository" flag off: 1.0 is installed, not forked, and "Use this template" says the opposite. #1.0 #release
+- [ ] 1.0 release, GitHub — merge settings: squash only, delete the branch on merge; wiki and projects off (unused). #1.0 #release
+- [ ] 1.0 release, GitHub — the bug report form asks for the 1.0 version (`claude-computer --version`), not a 0.x placeholder. #1.0 #release
+- [ ] 1.0 release — merge #60 and #61 together; tag `v1.0.0` (owner's word); a GitHub Release with the 1.0.0 changelog section as its notes, marked Latest (0.8.0 is Latest today; v0.9.0 has no Release). #1.0 #release
+- [ ] 1.0 release, site — sync `../claude-computer-site` (the installer serves 1.0, the front page carries the story and key ideas), preview, deploy on the owner's word. #1.0 #release #site
+- [ ] 1.0 release, GitHub — the social preview image (the hero diagram as a 1280×640 PNG); uploading it is a web-only step, the owner's. #1.0 #release
+- [ ] 1.0 release — the blog post goes out after the release, with its principles link on `main` (blog brain). #1.0 #release
 - [ ] 1.0 — the README and the diagrams (`docs/diagrams/render.py`) still describe the 0.x fork-and-pull flow: rewrite with step 5 (the words). #1.0 #docs
 - [ ] 1.0, step 5 — words: README and site open with the story (below), then the first hour and the daily loop; product docs in a neutral voice, plus one short "why I built this" page in the author's; the first page says the assumptions (macOS, a Claude Max subscription, auto mode with ask and deny rules); one short page per principle; 1.0 released, site synced. Name and domain stay. #1.0 #docs
       Story: This template set out to be "a Claude-first Mac setup for a solo developer". Over 1,000+ commits it learned a way of working with Claude across many projects — Claude knows the machine(s) and every project, it gives you easy to read browser-based surfaces coupled with a powerful terminal interface, you keep the decisions, and nothing is lost between sessions. The core has everything a solo dev on one Mac needs in the first hour, and everything else is in opt-in packs.
