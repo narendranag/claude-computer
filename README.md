@@ -87,6 +87,21 @@ The core's tools are listed in [`docs/TOOLS.md`](docs/TOOLS.md). A pack is a fol
 | `fleet`          | More than one machine: fleet add, list and check, a read-only probe over ssh, and the Machines list in the console.           |
 | `app-native`     | Phone apps on Expo (React Native) and desktop apps on Tauri v2: new-app mobile and desktop, built and tested with no account. |
 
+## With every pack
+
+Add them one at a time, `claude-computer pack add research`, and so on. Each says what it needs before it changes anything: the Homebrew packages, the secrets (you set each one with `secrets set`) and the accounts only you can open. With all eight on, the same Mac does this:
+
+- **Claude reads the web.** It searches with `tavily` and `exa`, turns a page into markdown with `firecrawl`, and opens pages that need JavaScript or a login with `browse`, a headless Chromium.
+- **Your calendar, mail and files are commands.** `gcal`, `gmail`, `gdrive` and `gtasks` read and write Google on your own OAuth credentials. Claude writes mail with `gmail draft` and asks before it sends any. `analytics` keeps a site's GA4 and Tag Manager in a file.
+- **A second brain files itself.** The vault is an Obsidian folder with jobs on a schedule: captures every five minutes, tasks every hour, a daily note at 06:30, the nightly filing at 04:30, and meeting transcripts as soon as they finish.
+- **Nothing old fills the disk.** `archive-push` sends an encrypted archive to R2 and `archive-pull` brings it back, `camera-ingest` takes a card's photos and video, and `resources-sync` keeps an encrypted folder in step every hour.
+- **The urgent ones reach your phone.** `notify --urgent` goes to Telegram through a bot of your own; the rest stay in the console.
+- **What you build goes live on Cloudflare.** `new-app web`, `ssr` or `site` makes a project on Workers and D1, with CI and a `deploy` that refuses unless CI is green on that commit.
+- **Phone and desktop apps too.** `new-app mobile` (Expo) and `new-app desktop` (Tauri v2), built and tested with no store account.
+- **More than one machine.** `fleet add` puts another Mac or a headless box in `docs/FLEET.md`, `fleet check` compares it with a read-only probe over ssh, and the console's This Mac page lists every machine.
+
+Every pack is a folder in the release you can read first, and `pack remove NAME` takes it off again: its tools, skills and jobs go, and your packages, secrets and machine record stay.
+
 ## Updating
 
 ```bash
