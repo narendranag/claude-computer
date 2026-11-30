@@ -45,6 +45,17 @@
         run: pnpm exec playwright test --grep @critical ${{ steps.pw.outputs.project }}
         env:
           E2E_PREBUILT: "1"
+      # A test that passed only on retry is flaky, and flaky is broken: open an issue labelled `flaky` for it (or comment on
+      # the open one) from Playwright's JSON report. It reports and never fails the run, so a failure of its own is only a
+      # warning; it does nothing without a token, or on a pull request from a fork. GitHub sets permissions for a whole job,
+      # never for one step, so the job's last key asks for `issues: write`; this is the only step handed the token.
+      - name: Flaky tests
+        if: always()
+        continue-on-error: true
+        run: scripts/flaky-report.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
       - name: Keep the report and the traces of a failed run
         if: failure()
         uses: actions/upload-artifact@v4
@@ -55,3 +66,8 @@
             test-results/
           retention-days: 7
           if-no-files-found: ignore
+    # The job's own permissions (the workflow's stay read-only): the flaky step opens and updates issues.
+    permissions:
+      contents: read
+      actions: read
+      issues: write

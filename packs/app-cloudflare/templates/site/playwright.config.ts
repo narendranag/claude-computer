@@ -20,7 +20,15 @@ export default defineConfig({
   retries: 1,
   // At most 4 at once; the CI runner has 2 vCPUs. scripts/e2e-deploy.sh passes E2E_WORKERS to --workers.
   workers: Number(process.env.E2E_WORKERS ?? (process.env.CI ? 2 : 4)),
-  reporter: process.env.CI ? [["list"], ["github"], ["html", { open: "never" }]] : "list",
+  // In CI the JSON report is what scripts/flaky-report.sh reads: a test that passed only on retry has status "flaky".
+  reporter: process.env.CI
+    ? [
+        ["list"],
+        ["github"],
+        ["html", { open: "never" }],
+        ["json", { outputFile: "playwright-report/results.json" }],
+      ]
+    : "list",
   use: {
     baseURL: `http://localhost:${port}`,
     trace: "retain-on-failure",

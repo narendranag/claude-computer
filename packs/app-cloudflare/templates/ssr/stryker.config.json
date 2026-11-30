@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "testRunner": "vitest",
+  "vitest": { "configFile": "vitest.mutate.config.ts" },
+  "coverageAnalysis": "perTest",
+  "reporters": ["json"],
+  "jsonReporter": { "fileName": "reports/mutation/mutation.json" },
+  "incrementalFile": "reports/stryker-incremental.json",
+  "ignorePatterns": [
+    "node_modules",
+    "dist",
+    ".wrangler",
+    ".astro",
+    ".output",
+    "playwright-report",
+    "test-results",
+    "reports",
+    ".stryker-tmp"
+  ],
+  "timeoutMS": 60000
+}

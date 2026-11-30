@@ -39,7 +39,7 @@ A file that matches neither `CI_SKIP` nor `CI_KEEP` is code, so the safe error i
    - Playwright keeps a trace, a screenshot and a video only on failure.
    - `if: failure()` uploads `playwright-report/` and `test-results/`, kept 7 days.
    - The run also prints the flaky tests.
-10. **No secrets in CI.** Tests run on local bindings, so Dependabot and fork pull requests pass the same way. `permissions:` is set explicitly (`contents: read`, `actions: read`).
+10. **No secrets in CI.** Tests run on local bindings, so Dependabot and fork pull requests pass the same way. `permissions:` is set explicitly (`contents: read`, `actions: read`); the web, ssr and site job adds `issues: write`, which GitHub grants a whole job and never one step, and hands the token to the one step that reports a flaky test.
 11. **No required status checks** on a repository whose workflow can be skipped by paths: a skipped workflow reports nothing, so a required check waits forever. A repository that needs a required check keeps one job that always runs and gates the rest, as claude-computer's own repository does with its `changes` job (see [`TEMPLATE-DECISIONS.md`](TEMPLATE-DECISIONS.md)).
 12. **The shared files are copies, versioned `CC_CI`, and applied with `ci-sync`.** A project's own tuning lives in `.github/ci/config`, which the sync never overwrites. `brains-audit` flags a project on an old version, or one whose CI runs every job on every push.
 

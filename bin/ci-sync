@@ -14,7 +14,7 @@ CC_CI with the current version (lib/ci/VERSION):
   .github/workflows/ci.yml               replaced when it is one ci-sync or new-app wrote (its first line says so);
                                          any other workflow stays, the new one goes beside it
   scripts/test_budget.py                 cli only, when the project has none (the workflow's budget step runs it)
-  scripts/test-budget.mjs  e2e-deploy.sh web, ssr and site: the pack's copies (the workflow's budget step and `just deploy`)
+  scripts/test-budget.mjs  e2e-deploy.sh  mutate-review.sh  flaky-report.sh   web, ssr and site: the pack's copies
 
 A file that stays gets the new one beside it as <file>.cc-ci-new, and the report says why: merge it by hand. A workflow
 without the marker line is the owner's, except one the 1.0.0 new-app wrote and nobody edited (it is recognised, byte
@@ -31,7 +31,7 @@ are listed in CI_MD_SKIP, which the workflow and the pre-push hook honour, so an
 push. Without prettier (or npx) here, nothing is checked and nothing is left out.
 
 An app in a subfolder (--app-dir, for a repo whose app is not at the root): the repo-level files stay at the root
-(.github/, .githooks/); the app's own scripts go in <dir>/scripts/ (test_budget.py, test-budget.mjs, e2e-deploy.sh); the workflow gets
+(.github/, .githooks/); the app's own scripts go in <dir>/scripts/ (test_budget.py, test-budget.mjs, e2e-deploy.sh, mutate-review.sh, flaky-report.sh); the workflow gets
 `defaults.run.working-directory: <dir>`, with the test-change and Markdown checks at the root; the pre-push hook runs
 the install and `just pre-push` in <dir>; Dependabot watches <dir>. The folder is remembered as CI_APP_DIR in
 .github/ci/config, so later runs need no flag. A new config gets CI_SKIP='*' and CI_KEEP='<dir>/* scripts/* .github/*'.

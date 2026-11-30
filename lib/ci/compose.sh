@@ -41,7 +41,9 @@ ci_app_scripts() {
   case "$1" in
     web | ssr | site)
       echo "packs/app-cloudflare/templates/scripts/test-budget.mjs"
-      echo "packs/app-cloudflare/templates/scripts/e2e-deploy.sh" ;;
+      echo "packs/app-cloudflare/templates/scripts/e2e-deploy.sh"
+      echo "packs/app-cloudflare/templates/scripts/mutate-review.sh"
+      echo "packs/app-cloudflare/templates/scripts/flaky-report.sh" ;;
   esac
 }
 

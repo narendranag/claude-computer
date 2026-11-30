@@ -21,6 +21,9 @@
 # suite, build, deploy) and on stand-ins (a failing suite stops it, E2E_STATUS reaches wrangler), the workflow's
 # @critical lane, browser cache, evidence upload and 15-minute timeout; the pack's skills name all of it. The
 # scripts' own behaviour is in test-budget.sh and e2e-deploy.sh beside this file.
+# Also per target: mutate-review.sh and flaky-report.sh (the pack's, executable), vitest.mutate.config.ts, stryker.config.json,
+# the pinned Stryker packages, `just mutate-review`, the ignored Stryker folders, the JSON report and the workflow's flaky
+# step (after the E2E step, always, with the one write permission); their behaviour is in mutate-review.sh and flaky-report.sh.
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -239,6 +242,32 @@ target() {
   says "$d/justfile" "node scripts/test-budget.mjs"
   says "$d/justfile" "scripts/e2e-deploy.sh --force"
   says "$d/justfile" '--var "E2E_STATUS:$(cat "$(git rev-parse --git-path e2e-status)")"'
+  # docs/TESTING.md, "Strength" and "Speed and reliability": mutation review of the core paths, and the flaky report
+  for s in mutate-review.sh flaky-report.sh; do
+    if cmp -s "$d/scripts/$s" "$ROOT/packs/app-cloudflare/templates/scripts/$s"; then ok "scripts/$s is the pack's"; else bad "scripts/$s differs from the pack's or is missing"; fi
+    if [ -x "$d/scripts/$s" ]; then ok "scripts/$s is executable"; else bad "scripts/$s is not executable"; fi
+    bash -n "$d/scripts/$s" && ok "$s parses" || bad "$s does not parse"
+  done
+  has "$d" "vitest.mutate.config.ts"
+  has "$d" "stryker.config.json"
+  says "$d/vitest.mutate.config.ts" 'from "./vitest.config"'
+  says "$d/vitest.mutate.config.ts" "isolate: true"
+  for kv in '"testRunner": "vitest"' '"configFile": "vitest.mutate.config.ts"' '"coverageAnalysis": "perTest"' '"@stryker-mutator/vitest-runner"' \
+    '"fileName": "reports/mutation/mutation.json"' '".stryker-tmp"'; do
+    says "$d/stryker.config.json" "$kv"
+  done
+  is "$(jq -r '.devDependencies["@stryker-mutator/core"] + " " + .devDependencies["@stryker-mutator/vitest-runner"]' "$d/package.json")" "10.1.1 10.1.1" "package.json: Stryker core and the vitest runner, pinned"
+  says "$d/justfile" "mutate-review base=\"\":"
+  says "$d/justfile" "scripts/mutate-review.sh {{ base }}"
+  says "$d/.gitignore" ".stryker-tmp/"
+  says "$d/.gitignore" "reports/"
+  says "$d/CLAUDE.md" "just mutate-review"
+  says "$d/CLAUDE.md" "flaky"
+  says "$d/playwright.config.ts" '["json", { outputFile: "playwright-report/results.json" }]'
+  # the script as shipped, run in the scaffold: no CORE_PATHS yet, so nothing to review
+  (cd "$d" && scripts/mutate-review.sh HEAD > "$OUT" 2> "$ERR"); rc=$?
+  is "$rc" "0" "$t: mutate-review with no CORE_PATHS exits 0"
+  says "$OUT" "no CORE_PATHS in .github/ci/config: nothing to review"
   # deploy: CI gate, then (web, ssr) the placeholder check, then the full suite, then the build, then the deploy, then smoke
   want=".github/ci/ci-green.sh --clean|scripts/e2e-deploy.sh {{ skip_e2e }}|pnpm build|pnpm exec wrangler deploy"
   got="$(awk '/^deploy( [^:]*)?:/ {f=1; next} f && /^[^ \t]/ {exit} f && NF {sub(/^ +/, ""); print}' "$d/justfile" | grep -E '^(\.github/ci/ci-green\.sh|scripts/e2e-deploy\.sh|pnpm build|pnpm exec wrangler deploy)' | sed 's/ --var.*//' | tr '\n' '|')"
@@ -309,6 +338,16 @@ target() {
   says "$ci" "test-results/"
   says "$ci" "retention-days: 7"
   lacks "$ci" "--enforce"
+  # a test that passed only on retry becomes a `flaky` issue: after the E2E step, always, never failing the run, with the
+  # one write permission (docs/TESTING.md, "Speed and reliability" 2)
+  says "$ci" "run: scripts/flaky-report.sh"
+  says "$ci" "if: always()"
+  says "$ci" "continue-on-error: true"
+  says "$ci" 'GH_TOKEN: ${{ github.token }}'
+  says "$ci" 'RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'
+  is "$(grep -v '^[[:space:]]*#' "$ci" | grep -c 'issues: write' | tr -d ' ')" "1" "$t: issues: write appears once in the workflow"
+  is "$(grep -vn '^[[:space:]]*#' "$ci" | grep 'issues: write' | head -1 | cut -d: -f1 | awk -v t="$(grep -n '^jobs:' "$ci" | head -1 | cut -d: -f1)" '{print ($1 > t) ? "in the job" : "workflow-wide"}')" "in the job" "$t: and it is the job's, not the whole workflow's"
+  is "$(grep -n 'playwright test' "$ci" | head -1 | cut -d: -f1 | awk -v f="$(grep -n 'scripts/flaky-report.sh' "$ci" | head -1 | cut -d: -f1)" '{print ($1 < f) ? "after" : "before"}')" "after" "$t: the flaky report comes after the E2E step"
   if [ "$t" = web ]; then says "$ci" "pnpm typecheck"; else lacks "$ci" "pnpm typecheck"; fi
   is "$(grep -n 'pnpm build' "$ci" | head -1 | cut -d: -f1 | awk -v t="$(grep -n 'playwright test' "$ci" | head -1 | cut -d: -f1)" '{print ($1 < t) ? "before" : "after"}')" "before" "$t: the build comes before the browsers start"
   # CI version 1: one job, the paths filter and the config in agreement, the config, the hook, dependabot.yml

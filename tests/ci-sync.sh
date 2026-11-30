@@ -702,8 +702,8 @@ contains "$OUT" "directory: /ui/src-tauri"
 # ---------------------------------------------------------------- (16)
 echo "(16) web, ssr and site: the 15-minute check job and the app's two scripts"
 enable_packs
-is "$("$COMPOSE" scripts web | tr '\n' ' ')" "packs/app-cloudflare/templates/scripts/test-budget.mjs packs/app-cloudflare/templates/scripts/e2e-deploy.sh " "compose scripts: the pack's two for web"
-is "$("$COMPOSE" scripts site | wc -l | tr -d ' ')" "2" "compose scripts: and for site"
+is "$("$COMPOSE" scripts web | tr '\n' ' ')" "packs/app-cloudflare/templates/scripts/test-budget.mjs packs/app-cloudflare/templates/scripts/e2e-deploy.sh packs/app-cloudflare/templates/scripts/mutate-review.sh packs/app-cloudflare/templates/scripts/flaky-report.sh " "compose scripts: the pack's four for web"
+is "$("$COMPOSE" scripts site | wc -l | tr -d ' ')" "4" "compose scripts: and for site"
 is "$("$COMPOSE" scripts cli)" "" "compose scripts: none for cli"
 is "$("$COMPOSE" scripts mobile)" "" "compose scripts: none for mobile"
 for st in web ssr site; do
