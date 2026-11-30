@@ -9,6 +9,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 ### Added
 
 - `docs/TESTING.md`: how projects made with claude-computer write and run their tests.
+- The `testing` skill: Claude loads it before writing, changing, skipping or deleting any test; `tests/skills.sh` keeps every skill valid and in step with the document it is built from.
 
 ### Fixed
 
