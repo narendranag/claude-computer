@@ -18,14 +18,17 @@
 # The result of this run (passed, stamped or skipped) is written to .git/e2e-status and printed as the last line,
 # E2E=<result>.
 #
-# Run it from the project's root (the justfile does).
+# Run it from the app's folder (the justfile does): the project's root, or the subfolder an app lives in.
 #
 # Exit codes: 0 passed, stamped or skipped · 1 the suite failed, a lock timeout or --skip-e2e refused · 2 usage ·
 # 3 pnpm missing
 set -euo pipefail
-# ci-lib.sh is the project's own copy (.github/ci/), next to the config it reads.
+# ci-lib.sh is the project's own copy (.github/ci/), next to the config it reads: at the root of the project, or, for an
+# app in a subfolder (ci-sync --app-dir), at the root of the repo that holds it.
+ci_lib="$(dirname "${BASH_SOURCE[0]}")/../.github/ci/ci-lib.sh"
+[ -f "$ci_lib" ] || ci_lib="$(git rev-parse --show-toplevel)/.github/ci/ci-lib.sh"
 # shellcheck source=/dev/null
-. "$(dirname "${BASH_SOURCE[0]}")/../.github/ci/ci-lib.sh"
+. "$ci_lib"
 ci_load_config
 
 force=0 skip=0

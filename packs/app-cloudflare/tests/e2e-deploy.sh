@@ -185,6 +185,24 @@ if [ "$st" = passed ]; then ok "git's own path for the status file holds passed 
 fresh; run --skip-e2e; st="$(cat "$(git -C "$R" rev-parse --absolute-git-dir)/e2e-status")"
 if [ "$st" = skipped ]; then ok "and skipped after --skip-e2e"; else bad "and skipped after --skip-e2e ($st)"; fi
 
+echo "(7) an app in a subfolder: the script is in apps/scripts, ci-lib.sh and the config are at the repo's root"
+n=$((n + 1)); R="$W/r$n"
+mkdir -p "$R/.github/ci" "$R/apps/scripts" "$R/apps/src"
+cp "$ROOT_DIR/lib/ci/ci-lib.sh" "$R/.github/ci/ci-lib.sh"
+cp "$SCRIPT" "$R/apps/scripts/e2e-deploy.sh"
+printf "CC_CI=1\nCI_APP_DIR=apps\nCI_SKIP='*'\nCI_KEEP='apps/* scripts/* .github/*'\n" > "$R/.github/ci/config"
+echo "export default {};" > "$R/apps/playwright.config.ts"; echo "a" > "$R/apps/src/app.ts"; echo "post" > "$R/notes.md"
+git -C "$R" init -q -b main && git -C "$R" add -A && git -C "$R" commit -q -m base
+: > "$PW_LOG"; rm -rf "$W/tmp/cc-e2e.lock"
+run_sub() { (cd "$R/apps" && env -u CLAUDECODE PATH="$W/bin:$PATH" TMPDIR="$W/tmp" E2E_LOCK_WAIT=1 E2E_LOCK_TIMEOUT=2 scripts/e2e-deploy.sh > "$W/log" 2>&1); }
+run_sub; rc=$?
+if [ "$rc" = 0 ] && [ "$(suites)" = 1 ] && grep -q 'E2E_DEPLOY=1' "$PW_LOG"; then ok "run from apps/: the suite runs once in deploy mode"; else bad "run from apps/: the suite runs once in deploy mode (exit $rc: $(tr '\n' ' ' < "$W/log"))"; fi
+if [ "$(cat "$R/.git/e2e-status")" = passed ] && grep -q "sha=$(git -C "$R" rev-parse HEAD)" "$R/.git/e2e-stamp"; then ok "the status and the stamp are the repo's .git files"; else bad "the status and the stamp are the repo's .git files ($(tr '\n' ' ' < "$W/log"))"; fi
+: > "$PW_LOG"; echo "more" >> "$R/notes.md"; git -C "$R" add -A; git -C "$R" commit -q -m "content outside apps/"; run_sub
+if [ "$(suites)" = 0 ]; then ok "a commit outside apps/ is content (CI_SKIP='*'): not run again"; else bad "a commit outside apps/ is content: not run again ($(tr '\n' ' ' < "$W/log"))"; fi
+echo "b" >> "$R/apps/src/app.ts"; git -C "$R" add -A; git -C "$R" commit -q -m "code in apps/"; run_sub
+if [ "$(suites)" = 1 ]; then ok "a commit in apps/src is code: runs"; else bad "a commit in apps/src is code: runs ($(tr '\n' ' ' < "$W/log"))"; fi
+
 echo
 printf '%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

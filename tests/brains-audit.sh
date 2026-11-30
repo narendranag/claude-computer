@@ -320,6 +320,23 @@ check_exit 1 $?
 says "ci-version: CC_CI=1"
 says "pre-push: the pre-push hook is in .githooks/ but git does not run it"
 
+printf '\n(9c) behind the product'"'"'s CI version: run ci-sync\n'
+# lib/ci/VERSION is 1 here: a project at CC_CI=0 is behind it, one at 1 or above is not
+code "$P/behind" "$CI_PATHS"
+mkdir -p "$P/behind/.github/ci"
+printf 'CC_CI=0\n' > "$P/behind/.github/ci/config"
+printf '[[brain]]\nname = "behind"\npath = "%s"\n\n' "$P/behind" >> "$CC_HOME/brains.toml"
+is "$(field behind '[.ok, .checks["ci-version"]]')" "[false,{\"state\":\"fail\",\"note\":\"behind (0 < 1): run ci-sync $P/behind\"}]" "CC_CI=0 against version 1: a finding that says what to run"
+is "$(field behind '[.findings[] | [.check, .message]]')" "[[\"ci-version\",\"behind (0 < 1): run ci-sync $P/behind\"]]" "it is the brain's only finding"
+is "$(field ver12 '[.ok, .checks["ci-version"].state]')" '[true,"pass"]' "a project ahead of the product is not behind"
+run brains-audit behind
+check_exit 1 $?
+says "- ci-version: behind (0 < 1): run ci-sync $P/behind"
+lacks ". ci-version:"
+run brains-audit vernone
+check_exit 0 $?
+says "ci-version: no CI version: run ci-sync $P/vernone"
+
 printf '\n(10) a broken registry\n'
 printf '[[brain]]\nname = "good"\npath = "relative/path"\n' > "$CC_HOME/brains.toml"
 run brains-audit claude-computer

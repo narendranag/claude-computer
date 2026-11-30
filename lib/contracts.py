@@ -31,6 +31,7 @@ import re
 import tempfile
 import tomllib
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import cc
 
@@ -98,15 +99,20 @@ def _load_text(path: Path) -> tuple[str | None, Read | None]:
 
 
 def instance_brain() -> dict:
-    return {"name": INSTANCE, "path": str(cc.HOME), "dir": str(cc.HOME), "kind": "instance", "note": "", "links": {}}
+    return {"name": INSTANCE, "path": str(cc.HOME), "dir": str(cc.HOME), "kind": "instance", "note": "", "links": {}, "health": ""}
 
 
 def brain_dir(path: str) -> Path:
     return Path(path).expanduser()
 
 
+def _web_url(url: str) -> bool:
+    parts = urlsplit(url)
+    return parts.scheme in ("http", "https") and bool(parts.netloc)
+
+
 def read_brains(path: Path | None = None) -> Read:
-    """The registered brains (never the instance). data: [{name, path, dir, kind, note, links}]."""
+    """The registered brains (never the instance). data: [{name, path, dir, kind, note, links, health}]."""
     p = Path(path) if path else cc.home_path("brains.toml")
     text, early = _load_text(p)
     if early:
@@ -154,9 +160,13 @@ def read_brains(path: Path | None = None) -> Read:
         if not isinstance(links, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in links.items()):
             problems.append(f"{where}: [brain.links] must map names to text")
             continue
+        health = e.get("health", "")
+        if not isinstance(health, str) or ("health" in e and not _web_url(health)):
+            problems.append(f"{where}: health must be an http or https address")
+            continue
         names.add(name)
         dirs.add(resolved)
-        out.append({"name": name, "path": bpath, "dir": resolved, "kind": kind, "note": note, "links": links})
+        out.append({"name": name, "path": bpath, "dir": resolved, "kind": kind, "note": note, "links": links, "health": health})
     return Read(BROKEN if problems else OK, out, "; ".join(problems))
 
 

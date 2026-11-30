@@ -2,7 +2,7 @@
 name: testing
 description: How projects made with claude-computer write and change tests — unit, integration on real local bindings, DOM, Playwright E2E with @critical, production smoke; literal expected values, edges, no weak assertions, mocks only at the network edge, an injected clock, test first, never weakening a test (the Test-change trailer), mutation review instead of coverage, budgets and flaky tests. Use before writing, fixing, renaming, skipping or deleting any test, when a test fails or is flaky, when asked to add tests or coverage, or to review whether tests are good enough, in any repo, even if the word test isn't used (e.g. "make sure this works", "cover this bug").
 built_from: docs/TESTING.md
-built_from_sha256: bc3e02e84d69260333a509e03de347499ca748d1ef78a3a622c0f36f445983ed
+built_from_sha256: d245cc042d547a60839574fe8cd16bc4ce8c412228e145c21a72dd00efb49490
 ---
 
 # Testing
@@ -67,4 +67,4 @@ Built from `docs/TESTING.md` in the product. If the two disagree, the document w
 - [references/e2e.md](references/e2e.md): `@critical`, deploy mode, accessibility, the DOM config.
 - [references/mutation.md](references/mutation.md): mutation review, reading survivors, Stryker and mutmut setup.
 - [references/property.md](references/property.md): fast-check and Hypothesis, seeds, counterexamples.
-- [references/other-stacks.md](references/other-stacks.md): Python, Expo (jest) and Swift equivalents.
+- [references/other-stacks.md](references/other-stacks.md): Python, Expo and Swift equivalents.

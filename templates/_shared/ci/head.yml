@@ -1,3 +1,4 @@
+# managed-by: claude-computer ci-sync (take this line out and ci-sync leaves the file alone)
 # CI is one job (docs/CI.md): the test-change check and the Markdown check first, then the stack's lint, tests and
 # build. A deploy needs a green run of this workflow, named `ci` (.github/ci/ci-green.sh looks it up by file name).
 #
@@ -46,7 +47,17 @@ jobs:
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      # The project's notes, except the ones CI_MD_SKIP (.github/ci/config) leaves out: ci-sync lists there the notes that
+      # already failed Prettier when it first ran, so an old note does not block the first push.
       - name: Markdown is Prettier-formatted
         env:
           PRETTIER_VERSION: "3.6.2"
-        run: npx --yes "prettier@${PRETTIER_VERSION}" --check README.md CLAUDE.md TASKS.md DECISIONS.md
+        run: |
+          . .github/ci/ci-lib.sh
+          ci_load_config
+          files=""
+          for f in README.md CLAUDE.md TASKS.md DECISIONS.md; do
+            if [ -f "$f" ] && ! ci_matches "$f" "$CI_MD_SKIP"; then files="$files $f"; fi
+          done
+          # shellcheck disable=SC2086 # one argument per file
+          [ -z "$files" ] || npx --yes "prettier@${PRETTIER_VERSION}" --check $files

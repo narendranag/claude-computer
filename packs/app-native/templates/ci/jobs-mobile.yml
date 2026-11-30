@@ -1,7 +1,11 @@
+      # pnpm first, then Node, so setup-node can find pnpm's store and cache it by the lockfile.
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install -g pnpm@10
+          cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck

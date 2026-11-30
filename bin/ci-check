@@ -1,0 +1,475 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""ci-check — is CI healthy in your repos? Dependabot, flaky tests, deploys with E2E skipped, Actions minutes.
+
+Reads GitHub through `gh` (never writes: no issue, PR or alert is opened, closed or edited) and your apps'
+health URLs. The repos are every brain in brains.toml, and your instance, whose folder is a git repo with a
+GitHub remote called origin. Each check is `ok`, `problem` or `not checked`; a check that could not run says
+so and is never counted as a pass.
+
+  dependabot       open high and critical Dependabot alerts per repo; Dependabot PRs open longer than 14 days;
+                   a repo whose alerts are off (or that you cannot read) is listed, and not counted as read
+  flaky            open issues labelled `flaky` older than 7 days (the label CI puts on a test that passed only
+                   on retry, docs/TESTING.md)
+  e2e-skipped      an app whose health URL answers JSON with "e2e": "skipped" was deployed without the full
+                   E2E suite. The URL is the `health` key of its brain in brains.toml; an app that sends no
+                   such field has nothing to report
+  actions-minutes  this month's Actions minutes from GitHub's billing usage for the account `gh` is signed in
+                   as. It needs a `gh` scope you grant yourself, in a terminal: `gh auth refresh -s user`;
+                   without it the check is `not checked`. A problem when anything was billed (net above zero)
+                   and when the minutes pass `actions_minutes_allowance`, the month's allowance you set in
+                   instance.toml under [ci-check] (none set: the numbers are reported and nothing is a problem)
+
+GitHub's answers are kept in $CC_STATE/ci-check-cache.json for 3 hours, so a second run is quick;
+--no-cache asks again. After a run of every check it writes summary/ci-check.json in $CC_STATE (counts: repos,
+problem, ok, not_checked; errors: what was not checked; fresh for a day) for the console. A run of some checks
+writes nothing: a partial count would read as the whole.
+
+Usage:
+  ci-check [--only dependabot,flaky,e2e-skipped,actions-minutes] [--json] [--notify] [--no-cache]
+
+  --only    run only these checks
+  --json    {repos, skipped, checks: [{check, status, detail, items, notes}], problem, ok, not_checked}
+  --notify  when a check has a problem, add one line to the notify log (`notify`)
+  --no-cache  ignore the cache and ask GitHub again
+
+Output: one line per check (`name: status — detail`), then its problems as `  - …` and what was not read
+as `  ? …`. The last line counts the checks. Env: CI_CHECK_NOW (an ISO time) replaces the clock, for tests.
+
+Exit codes: 0 no problem (a check that was not checked is shown, not failed) · 1 a problem · 2 usage ·
+3 gh is missing · 5 brains.toml or instance.toml cannot be read, or the allowance is not a number
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures as cf
+import datetime as dt
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import tomllib
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import cc  # noqa: E402
+import contracts  # noqa: E402
+
+CHECKS = ("dependabot", "flaky", "e2e-skipped", "actions-minutes")
+CACHE_HOURS = 3
+BOT_PR_DAYS = 14
+FLAKY_DAYS = 7
+FRESH_FOR = 86400
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
+# the same pattern cc.refuse_public_repo reads an origin with
+GITHUB_ORIGIN = re.compile(r"^(?:(?:https?|ssh|git)://(?:[^@/]+@)?github\.com(?::\d+)?/|(?:[^@/]+@)?github\.com:)(.+?)/?$")
+SLUG = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+LOGIN = re.compile(r"^[A-Za-z0-9-]+$")
+NO_REPOS = "no brain is a git repo with a GitHub remote"
+SCOPE_HELP = "billing usage needs a gh scope you grant yourself: run `gh auth refresh -s user`"
+
+
+def now() -> dt.datetime:
+    raw = os.environ.get("CI_CHECK_NOW")
+    return parse_time(raw) if raw else dt.datetime.now(dt.timezone.utc)
+
+
+def parse_time(s: str) -> dt.datetime:
+    t = dt.datetime.fromisoformat(s)
+    return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
+
+
+def plural(n: int, word: str) -> str:
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def minutes(x: float) -> str:
+    return f"{x:.0f}" if x == int(x) else f"{x:g}"
+
+
+def result(check: str, status: str, detail: str, items: list[str] | None = None, notes: list[str] | None = None) -> dict:
+    return {"check": check, "status": status, "detail": detail, "items": items or [], "notes": notes or []}
+
+
+def not_checked(check: str, why: str) -> dict:
+    return result(check, "not checked", why)
+
+
+# ---------------------------------------------------------------- GitHub, read-only, cached
+
+
+class GhError(Exception):
+    def __init__(self, text: str):
+        super().__init__(text)
+        self.text = text.strip()
+        m = re.search(r"HTTP (\d{3})", text)
+        self.http = int(m.group(1)) if m else 0
+
+    @property
+    def first_line(self) -> str:
+        return (self.text.splitlines() or ["gh failed"])[0]
+
+
+class Gh:
+    """`gh` calls whose answers are kept for CACHE_HOURS. An error is never kept."""
+
+    def __init__(self, use_cache: bool):
+        self.use_cache = use_cache
+        self.path = cc.state_path("ci-check-cache.json")
+        self.lock = threading.Lock()
+        self.store: dict[str, dict] = {}
+        try:
+            doc = json.loads(self.path.read_text())
+            if isinstance(doc, dict):
+                self.store = {k: v for k, v in doc.items() if isinstance(v, dict)}
+        except (OSError, ValueError):
+            pass
+
+    def fresh(self, key: str) -> str | None:
+        hit = self.store.get(key)
+        try:
+            age = (now() - parse_time(hit["at"])).total_seconds()
+            return hit["out"] if 0 <= age < CACHE_HOURS * 3600 and isinstance(hit["out"], str) else None
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    def run(self, args: list[str]) -> str:
+        key = "\x00".join(args)
+        if self.use_cache:
+            with self.lock:
+                hit = self.fresh(key)
+            if hit is not None:
+                return hit
+        try:
+            r = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=60, check=False,
+                               env={**os.environ, "GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"})
+        except subprocess.TimeoutExpired:
+            raise GhError("gh timed out") from None
+        except OSError as e:
+            raise GhError(f"gh could not run: {e}") from None
+        if r.returncode != 0:
+            raise GhError(r.stderr or r.stdout or f"gh exited {r.returncode}")
+        with self.lock:
+            self.store[key] = {"at": now().isoformat(), "out": r.stdout}
+        return r.stdout
+
+    def json(self, args: list[str]):
+        try:
+            return json.loads(self.run(args))
+        except ValueError:
+            raise GhError("gh did not return JSON") from None
+
+    def save(self) -> None:
+        keep = {k: v for k, v in self.store.items() if self.fresh(k) is not None}
+        try:
+            contracts.atomic_write(self.path, json.dumps(keep))
+            os.chmod(self.path, 0o600)  # it holds issue and PR titles of private repos
+        except OSError:
+            pass
+
+
+# ---------------------------------------------------------------- what to look at
+
+
+def github_slug(folder: Path) -> str | None:
+    if not (folder / ".git").exists():
+        return None
+    try:
+        r = subprocess.run(["git", "-C", str(folder), "remote", "get-url", "origin"], capture_output=True, text=True, check=False)
+    except OSError:
+        return None
+    m = GITHUB_ORIGIN.match(r.stdout.strip()) if r.returncode == 0 else None
+    slug = m.group(1).removesuffix(".git") if m else ""
+    return slug if SLUG.match(slug) else None
+
+
+def read_settings() -> float | None:
+    """The month's allowance in minutes from instance.toml [ci-check], or None when there is none."""
+    p = cc.home_path("instance.toml")
+    if not p.is_file():
+        return None
+    try:
+        doc = tomllib.loads(p.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as e:
+        raise cc.CCError(cc.EX_CONFIG, f"instance.toml: {e}") from None
+    section = doc.get("ci-check", {})
+    if not isinstance(section, dict):
+        raise cc.CCError(cc.EX_CONFIG, "instance.toml: [ci-check] must be a table")
+    value = section.get("actions_minutes_allowance")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        raise cc.CCError(cc.EX_CONFIG, "instance.toml: [ci-check] actions_minutes_allowance must be a number of minutes above zero")
+    return float(value)
+
+
+# ---------------------------------------------------------------- the checks
+
+
+def age_of(created: str) -> dt.timedelta | None:
+    try:
+        return now() - parse_time(created)
+    except (TypeError, ValueError):
+        return None
+
+
+def list_open(g: Gh, args: list[str]) -> list[dict]:
+    rows = g.json(args)
+    if not isinstance(rows, list):
+        raise GhError("gh did not return a list")
+    return [r for r in rows if isinstance(r, dict)]
+
+
+def check_dependabot(g: Gh, repos: list[str]) -> dict:
+    if not repos:
+        return not_checked("dependabot", NO_REPOS)
+
+    def one(slug: str) -> dict:
+        out: dict = {"slug": slug, "alerts": None, "off": None, "unread": False, "prs": None}
+        try:
+            rows = g.json(["api", f"repos/{slug}/dependabot/alerts?state=open&severity=high,critical&per_page=100"])
+            count = {"critical": 0, "high": 0}
+            for a in rows if isinstance(rows, list) else []:
+                sev = ((a.get("security_vulnerability") or {}).get("severity") or (a.get("security_advisory") or {}).get("severity") or "")
+                if sev in count:
+                    count[sev] += 1
+            out["alerts"] = count
+        except GhError as e:
+            if e.http in (403, 404) and "rate limit" not in e.text.lower():
+                out["off"] = e.http
+            else:
+                out["unread"] = True
+        try:
+            out["prs"] = list_open(g, ["pr", "list", "--repo", slug, "--author", "app/dependabot", "--state", "open",
+                                              "--limit", "100", "--json", "number,title,createdAt,url"])
+        except GhError:
+            out["prs"] = None
+        return out
+
+    with cf.ThreadPoolExecutor(max_workers=4) as ex:
+        rows = sorted(ex.map(one, repos), key=lambda r: r["slug"])
+    items: list[str] = []
+    notes: list[str] = []
+    flagged = old = 0
+    for r in rows:
+        c = r["alerts"]
+        if c and (c["critical"] or c["high"]):
+            flagged += 1
+            items.append(f"{r['slug']}: " + ", ".join(f"{c[k]} {k}" for k in ("critical", "high") if c[k]) + " Dependabot alerts open")
+        if r["off"]:
+            notes.append(f"{r['slug']}: Dependabot alerts are off or not readable (HTTP {r['off']})")
+        elif r["unread"]:
+            notes.append(f"{r['slug']}: could not read its alerts")
+    for r in rows:
+        if r["prs"] is None:
+            notes.append(f"{r['slug']}: could not read its Dependabot PRs")
+            continue
+        for pr in sorted(r["prs"], key=lambda p: p.get("number") or 0):
+            age = age_of(pr.get("createdAt"))
+            if age is not None and age > dt.timedelta(days=BOT_PR_DAYS):
+                old += 1
+                items.append(f"{r['slug']}#{pr.get('number')}: Dependabot PR open {age.days} days: {str(pr.get('title', ''))[:80]} {pr.get('url', '')}".rstrip())
+    read = sum(1 for r in rows if r["alerts"] is not None)
+    off = sum(1 for r in rows if r["off"])
+    unread = sum(1 for r in rows if r["unread"])
+    detail = f"{plural(len(rows), 'repo')}; alerts read in {read}, off in {off}" + (f", unreadable in {unread}" if unread else "")
+    detail += f"; {flagged} with high or critical alerts; {plural(old, 'Dependabot PR')} older than {BOT_PR_DAYS} days"
+    if items:
+        return result("dependabot", "problem", detail, items, notes)
+    if read == 0:
+        return result("dependabot", "not checked", "no repo's alerts could be read (off, no access, or gh signed out)", [], notes)
+    return result("dependabot", "ok", detail, [], notes)
+
+
+def check_flaky(g: Gh, repos: list[str]) -> dict:
+    if not repos:
+        return not_checked("flaky", NO_REPOS)
+
+    def one(slug: str):
+        try:
+            return slug, list_open(g, ["issue", "list", "--repo", slug, "--label", "flaky", "--state", "open",
+                                              "--limit", "100", "--json", "number,title,createdAt,url"])
+        except GhError:
+            return slug, None
+
+    with cf.ThreadPoolExecutor(max_workers=4) as ex:
+        rows = sorted(ex.map(one, repos))
+    items: list[str] = []
+    notes = [f"{slug}: could not read its issues" for slug, issues in rows if issues is None]
+    for slug, issues in rows:
+        for i in sorted(issues or [], key=lambda x: x.get("number") or 0):
+            age = age_of(i.get("createdAt"))
+            if age is not None and age > dt.timedelta(days=FLAKY_DAYS):
+                items.append(f"{slug}#{i.get('number')}: flaky for {age.days} days: {str(i.get('title', ''))[:80]} {i.get('url', '')}".rstrip())
+    read = sum(1 for _, issues in rows if issues is not None)
+    detail = f"{plural(len(rows), 'repo')}; issues read in {read}, not read in {len(rows) - read}; {plural(len(items), 'flaky issue')} older than {FLAKY_DAYS} days"
+    if items:
+        return result("flaky", "problem", detail, items, notes)
+    if read == 0:
+        return result("flaky", "not checked", "no repo's issues could be read", [], notes)
+    return result("flaky", "ok", detail, [], notes)
+
+
+def read_health(url: str) -> tuple[dict | None, str]:
+    """(the health document, why not): the body is data, only two of its fields are ever shown."""
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "ci-check", "Accept": "application/json"})
+        with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310 - http(s) only, checked by the reader
+            body = resp.read(1_000_000)
+    except urllib.error.HTTPError as e:
+        return None, f"HTTP {e.code}"
+    except (urllib.error.URLError, OSError, ValueError):
+        return None, "no answer"
+    try:
+        doc = json.loads(body)
+    except ValueError:
+        return None, "not JSON"
+    return (doc, "") if isinstance(doc, dict) else (None, "not a JSON object")
+
+
+def check_e2e_skipped(brains: list[dict]) -> dict:
+    apps = [(b["name"], b["health"]) for b in brains if b.get("health")]
+    if not apps:
+        return not_checked("e2e-skipped", "no brain in brains.toml has a health URL")
+    items: list[str] = []
+    notes: list[str] = []
+    read = 0
+    for name, url in apps:
+        doc, why = read_health(url)
+        if doc is None:
+            notes.append(f"{name}: health not read ({why})")
+            continue
+        read += 1
+        if doc.get("e2e") == "skipped":
+            version = re.sub(r"[^\w.+-]", "", str(doc.get("version") or ""))[:40] or "unknown"
+            items.append(f"{name}: production was deployed with E2E skipped, version {version}")
+    detail = f"{read} of {plural(len(apps), 'app')} read; {len(items)} deployed with E2E skipped"
+    if items:
+        return result("e2e-skipped", "problem", detail, items, notes)
+    if read == 0:
+        return result("e2e-skipped", "not checked", "no health URL could be read", [], notes)
+    return result("e2e-skipped", "ok", detail, [], notes)
+
+
+def check_actions_minutes(g: Gh, allowance: float | None) -> dict:
+    try:
+        who = g.json(["api", "user"])
+        login = str(who.get("login", "")) if isinstance(who, dict) else ""
+    except GhError as e:
+        return not_checked("actions-minutes", f"your GitHub login could not be read: {e.first_line}")
+    if not LOGIN.match(login):
+        return not_checked("actions-minutes", "your GitHub login could not be read: gh gave none")
+    today = now()
+    try:
+        doc = g.json(["api", f"/users/{login}/settings/billing/usage?year={today.year}&month={today.month}"])
+    except GhError as e:
+        if e.http in (403, 404) or "scope" in e.text.lower():
+            return not_checked("actions-minutes", SCOPE_HELP)
+        return not_checked("actions-minutes", f"billing usage could not be read: {e.first_line}")
+    rows = [i for i in (doc.get("usageItems") or [] if isinstance(doc, dict) else []) if isinstance(i, dict) and i.get("product") == "actions"]
+    by_repo: dict[str, float] = {}
+    net = 0.0
+    for i in rows:
+        used = float(i.get("quantity") or 0) if i.get("unitType") == "Minutes" else 0.0
+        repo = str(i.get("repositoryName") or "(no repo)")
+        by_repo[repo] = by_repo.get(repo, 0.0) + used
+        net += float(i.get("netAmount") or 0)
+    total = sum(by_repo.values())
+    detail = f"{MONTHS[today.month - 1]}: {minutes(total)} min in {plural(len(by_repo), 'repo')}, net billed ${net:.2f}"
+    detail += f", allowance {minutes(allowance)} min" if allowance else ", no allowance set"
+    items: list[str] = []
+    if net > 0.005:
+        items.append(f"billed: ${net:.2f} net this month")
+    if allowance and total > allowance:
+        items.append(f"allowance: {minutes(total)} min used of {minutes(allowance)} min ({100 * total / allowance:.0f}%)")
+    top = sorted(by_repo.items(), key=lambda kv: (-kv[1], kv[0]))[:5]
+    notes = ["top repos: " + ", ".join(f"{n} {minutes(m)} min" for n, m in top)] if top else []
+    return result("actions-minutes", "problem" if items else "ok", detail, items, notes)
+
+
+# ---------------------------------------------------------------- main
+
+
+def run(args: argparse.Namespace) -> int:
+    only = [c.strip() for c in args.only.split(",") if c.strip()] if args.only else list(CHECKS)
+    if not only or any(c not in CHECKS for c in only):
+        raise cc.CCError(cc.EX_USAGE, f"--only takes {','.join(CHECKS)}")
+    if any(c != "e2e-skipped" for c in only) and not shutil.which("gh"):
+        raise cc.CCError(cc.EX_DEPS, "missing dependency: gh")
+    allowance = read_settings()
+    brains, reg = contracts.all_brains()
+    if reg.status in (contracts.BROKEN, contracts.NEWER):
+        raise cc.CCError(cc.EX_CONFIG, f"brains.toml is {reg.status}: {reg.reason}")
+
+    repos: list[str] = []
+    skipped: list[str] = []
+    for b in brains:
+        slug = github_slug(Path(b["dir"]))
+        if slug is None:
+            skipped.append(b["name"])
+        elif slug not in repos:
+            repos.append(slug)
+    repos.sort()
+
+    g = Gh(use_cache=not args.no_cache)
+    runners = {
+        "dependabot": lambda: check_dependabot(g, repos),
+        "flaky": lambda: check_flaky(g, repos),
+        "e2e-skipped": lambda: check_e2e_skipped(brains),
+        "actions-minutes": lambda: check_actions_minutes(g, allowance),
+    }
+    checks = [runners[c]() for c in CHECKS if c in only]
+    g.save()
+    count = {s: sum(1 for c in checks if c["status"] == s) for s in ("problem", "ok", "not checked")}
+    totals = {"problem": count["problem"], "ok": count["ok"], "not_checked": count["not checked"]}
+
+    if args.json:
+        print(json.dumps({"repos": repos, "skipped": skipped, "checks": checks, **totals}, indent=2, ensure_ascii=False))
+    else:
+        left = f" ({plural(len(skipped), 'brain')} {'has' if len(skipped) == 1 else 'have'} no GitHub repo)" if skipped else ""
+        print(f"repos: {', '.join(repos) or 'none'}{left}")
+        print()
+        for c in checks:
+            print(f"{c['check']}: {c['status']} — {c['detail']}")
+            for i in c["items"]:
+                print(f"  - {i}")
+            for n in c["notes"]:
+                print(f"  ? {n}")
+        print(f"\nci-check: {totals['problem']} problem, {totals['ok']} ok, {totals['not_checked']} not checked")
+
+    if len(checks) == len(CHECKS):
+        try:
+            contracts.write_summary("ci-check", {"repos": len(repos), **totals},
+                                    [f"{c['check']}: {c['detail']}" for c in checks if c["status"] == "not checked"], FRESH_FOR)
+        except (OSError, ValueError) as e:
+            print(f"ci-check: could not write the summary for the console: {e}", file=sys.stderr)
+    bad = [c["check"] for c in checks if c["status"] == "problem"]
+    if args.notify and bad:
+        text = f"ci-check: {len(bad)} {'check has' if len(bad) == 1 else 'checks have'} problems ({', '.join(bad)})"
+        r = subprocess.run([str(cc.product_path("bin", "notify")), text, "--from", "ci-check", "--brain", ""],
+                           capture_output=True, text=True, check=False)
+        if r.returncode != 0:
+            print(f"ci-check: could not add the line to the notify log: {r.stderr.strip()}", file=sys.stderr)
+    return cc.EX_FAIL if bad else cc.EX_OK
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="ci-check", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--only", help="run only these checks, comma separated")
+    ap.add_argument("--json", action="store_true", help="print the result as JSON")
+    ap.add_argument("--notify", action="store_true", help="add one line to the notify log when a check has a problem")
+    ap.add_argument("--no-cache", action="store_true", help="ask GitHub again instead of using what it said in the last 3 hours")
+    return run(ap.parse_args())
+
+
+if __name__ == "__main__":
+    cc.run_main(main)

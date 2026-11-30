@@ -14,3 +14,12 @@ name = ""
 host = ""
 github = ""
 created = ""
+
+# [ci-check]
+# `ci-check` reports the CI health of your repos: Dependabot alerts and old bot PRs, flaky issues, apps
+# deployed with E2E skipped and Actions minutes. Everything here is optional.
+#
+# The month's Actions minutes you allow yourself. `ci-check` reports a problem when the minutes used pass
+# it. With none set it reports the numbers and never calls them a problem; a bill (net above zero) is
+# always a problem. Reading the billing needs a `gh` scope you grant yourself: `gh auth refresh -s user`.
+# actions_minutes_allowance = 2000
