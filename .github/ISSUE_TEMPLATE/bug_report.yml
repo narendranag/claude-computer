@@ -63,9 +63,9 @@ body:
   - type: input
     id: version
     attributes:
-      label: Template version
-      description: The tag or commit you are on — `git describe --tags --always`.
-      placeholder: v0.1.0
+      label: claude-computer version
+      description: What `claude-computer version` prints.
+      placeholder: 1.0.0
     validations:
       required: true
 
