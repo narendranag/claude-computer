@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Fixed
+
+- **A pull request's first CI run no longer runs everything when only notes changed.** `lib/ci/ci-changes.sh` looked for green runs on the pull request's own branch, and a new branch has none, so every first run ran every job. It now also counts the green runs of `BASE_BRANCH` (the pull request's base, or the default branch on a push), which the template's workflow and the app scaffolds' shared CI pass in. A project made before this keeps its own copy of the script: copy `lib/ci/ci-changes.sh` over `.github/ci/ci-changes.sh` and add the `BASE_BRANCH` line to the `changes` step.
+
 ## [1.0.0] — 2026-11-30
 
 1.0 is a clean break. Until now this template was a repository you forked and kept in step with `template-pull`. From 1.0 the product and your own data are two separate things. The product (the tools, the Claude Code plugin and the installer) is installed read-only, one folder per release, under `~/.local/share/claude-computer`, and `claude-computer update` and `rollback` move between releases without ever merging a file. Your instance (your machine records, secrets store, settings and projects) is a private folder, `~/claude-computer` by default, that `claude-computer setup` makes for you and no release touches. The core is one Mac and its first hour; everything else (research, Google, a notes vault, cold storage, Telegram, a start page with a live map of sessions, more than one machine, and the Cloudflare and native app scaffolds) is an optional pack you turn on one at a time. There is no fork to keep and no `template-pull` to run.

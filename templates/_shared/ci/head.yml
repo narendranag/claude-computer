@@ -33,6 +33,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
+          BASE_BRANCH: ${{ github.base_ref || github.event.repository.default_branch }}
           CI_SKIP: "__CI_SKIP__"
           CI_KEEP: "__CI_KEEP__"
         run: .github/ci/ci-changes.sh

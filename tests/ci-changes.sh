@@ -34,19 +34,22 @@ echo "gh $*" >> "$STUB_LOG"
 [ -z "${STUB_GH_FAIL:-}" ] || { echo "gh: simulated failure" >&2; exit 1; }
 [ "$1 $2" = "run list" ] || { echo "stub gh: unexpected: $*" >&2; exit 9; }
 shift 2
-status="" commit="" expr="."
+status="" commit="" branch="" expr="."
 while [ $# -gt 0 ]; do
   case "$1" in
     --status) status="$2"; shift ;;
     --commit) commit="$2"; shift ;;
     --jq) expr="$2"; shift ;;
-    --repo | --workflow | --branch | --limit | --json) shift ;;
+    --branch) branch="$2"; shift ;;
+    --repo | --workflow | --limit | --json) shift ;;
   esac
   shift
 done
 touch "$STUB_RUNS"
-awk -v st="$status" -v c="$commit" '
+# A fourth column names the run's branch; a line without one matches any branch.
+awk -v st="$status" -v c="$commit" -v b="$branch" '
   { if (c != "" && $1 != c) next
+    if (b != "" && NF >= 4 && $4 != b) next
     if (st == "success" && !($2 == "completed" && $3 == "success")) next
     print }' "$STUB_RUNS" |
   jq -R -s 'split("\n") | map(select(length > 0) | split(" ")
@@ -57,7 +60,7 @@ export PATH="$STUBS:$PATH"
 
 # A hermetic git, with nothing inherited from a hook that may be running us.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-unset GITHUB_OUTPUT GITHUB_REPOSITORY CI_SKIP CI_KEEP CI_WORKFLOW CI_LIMIT EVENT BRANCH STUB_GH_FAIL
+unset GITHUB_OUTPUT GITHUB_REPOSITORY CI_SKIP CI_KEEP CI_WORKFLOW CI_LIMIT EVENT BRANCH BASE_BRANCH STUB_GH_FAIL
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 
@@ -246,7 +249,21 @@ green --clean; expect_rc 1 "--clean refuses a dirty tree"
 g checkout -q -- LICENSE
 green --clean; expect_rc 0 "--clean passes on a clean tree"
 
-case_ "(17) --help prints the header and exits 0"
+case_ "(17) a pull request's first run: the base branch's green run counts"
+# HEAD_NOTES's history: A (code, green on main) then notes only. The feature branch has no run yet.
+g checkout -q -b pr-first "$HEAD_NOTES"
+reset_runs; printf '%s completed success main\n' "$A" > "$STUB_RUNS"
+BRANCH=feature changes; expect_code true "without BASE_BRANCH: nothing of its own to compare with, so everything runs"
+BRANCH=feature BASE_BRANCH=main changes; expect_code false "with BASE_BRANCH=main: compared with main's green A, only notes since"
+if grep -q -- '--branch main' "$STUB_LOG"; then ok "asks gh for the base branch's green runs"; else bad "gh arguments: $(cat "$STUB_LOG")"; fi
+reset_runs; printf '%s completed success other\n' "$A" > "$STUB_RUNS"
+BRANCH=feature BASE_BRANCH=main changes; expect_code true "a green run on an unrelated branch does not count"
+reset_runs; printf '%s completed success main\n' "$A" > "$STUB_RUNS"
+: > "$STUB_LOG"; BRANCH=main BASE_BRANCH=main changes
+if [ "$(grep -c -- '--branch main' "$STUB_LOG")" -eq 1 ]; then ok "BASE_BRANCH equal to BRANCH asks once"; else bad "asked: $(cat "$STUB_LOG")"; fi
+g checkout -q -
+
+case_ "(18) --help prints the header and exits 0"
 for s in "$CHANGES" "$GREEN"; do
   if "$s" --help | grep -q 'Exit codes'; then ok "$(basename "$s") --help"; else bad "$(basename "$s") --help"; fi
 done
