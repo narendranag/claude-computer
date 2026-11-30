@@ -2,7 +2,7 @@
 schema = 1
 name = "app-native"
 summary = "Phone apps on Expo (React Native) and desktop apps on Tauri v2: new-app mobile and desktop, built and tested with no account."
-version = "1.0.0"
+version = "1.1.0"
 
 [needs]
 packs = []
