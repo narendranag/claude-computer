@@ -1,6 +1,6 @@
 {
   "name": "operator-app-cloudflare",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Claude's side of the app-cloudflare pack: building, deploying and running a web app or site on Workers and D1.",
   "license": "MIT",
   "keywords": [
