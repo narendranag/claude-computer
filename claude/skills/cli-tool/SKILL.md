@@ -38,7 +38,7 @@ A name is lowercase letters, digits and dashes, starting with a letter. `--repo 
 
 ## A test and CI
 
-Every tool has `tests/<name>.sh`: a plain bash 3.2 script (no arrays, no `mapfile`) that works in a throwaway `CC_HOME`, stubs whatever is outside the machine, and prints `N passed, M failed`. It runs offline. `new-tool` writes one that checks `--help`, `--json` and a usage error; add the cases that matter.
+Every tool has `tests/<name>.sh`: a plain bash 3.2 script (no arrays, no `mapfile`) that works in a throwaway `CC_HOME`, stubs whatever is outside the machine, and prints `N passed, M failed`. It runs offline. `new-tool` writes one that checks `--help`, `--json` and a usage error; add the cases that matter. Before you write or change a test, load the `testing` skill.
 
 The instance's CI (`.github/workflows/ci.yml`, made by `claude-computer setup`) runs shellcheck and the tests that a change affects, against the newest product release. In the product, `tests/tools-list.sh` runs every tool's `--help`, and CI's shards (`lib/ci/shard.sh`) run every `tests/*.sh`, so a new tool needs no wiring but its own test.
 

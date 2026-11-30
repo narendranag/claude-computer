@@ -42,6 +42,8 @@ A migration that drops or rewrites data asks the person first, even when deploys
 
 ## Tests
 
+Before you write or change a test, load the `testing` skill.
+
 Test the functions that use the database against fakes of the narrow interface they need (the scaffold's health check does this), and test migrations by applying them to a throwaway local D1 with `wrangler d1 migrations apply DB --local`.
 
 ## Rules

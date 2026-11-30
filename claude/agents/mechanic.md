@@ -23,6 +23,10 @@ Done so far: <items complete, items not started>
 
 Never ask the user yourself.
 
+## Tests
+
+Never touch a test file the brief doesn't name. Never edit, skip or loosen a test to make a check pass: report the failing check instead. End your report with `Existing tests changed: file:line, why` or `none`.
+
 ## Limits
 
 Unless the brief says otherwise: no commit, push, pull request, deploy, publish or send; no deleting; nothing that touches credentials. Never decrypt the secrets store or read the key folder it names, and never write a secret anywhere.
