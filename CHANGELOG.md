@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Added
+
+- `docs/TESTING.md`: how projects made with claude-computer write and run their tests.
+
 ### Fixed
 
 - **A pull request's first CI run no longer runs everything when only notes changed.** `lib/ci/ci-changes.sh` looked for green runs on the pull request's own branch, and a new branch has none, so every first run ran every job. It now also counts the green runs of `BASE_BRANCH` (the pull request's base, or the default branch on a push), which the template's workflow and the app scaffolds' shared CI pass in. A project made before this keeps its own copy of the script: copy `lib/ci/ci-changes.sh` over `.github/ci/ci-changes.sh` and add the `BASE_BRANCH` line to the `changes` step.

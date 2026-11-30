@@ -8,15 +8,15 @@ Python and TypeScript. Nothing else unless a platform forces it (Swift for a Mac
 
 ## Per language
 
-| Concern         | Python                                          | TypeScript                                                                         |
-| --------------- | ----------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Version manager | `mise`                                          | `mise`                                                                             |
-| Package manager | `uv` — no pip, no poetry                        | `pnpm` — no npm, no yarn                                                           |
-| Lint + format   | `ruff check` + `ruff format`                    | `biome`                                                                            |
-| Types           | type hints + `pyright`                          | `strict: true`                                                                     |
-| Tests           | `pytest`                                        | `vitest` for units; **Playwright** (`@playwright/test`) for end-to-end on web apps |
-| Layout          | `pyproject.toml`, `src/`                        | `package.json`, `src/`                                                             |
-| One-off scripts | `uv run` with an inline script header (PEP 723) | `pnpm dlx` / `tsx`                                                                 |
+| Concern         | Python                                          | TypeScript                                                                                                                                |
+| --------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Version manager | `mise`                                          | `mise`                                                                                                                                    |
+| Package manager | `uv` — no pip, no poetry                        | `pnpm` — no npm, no yarn                                                                                                                  |
+| Lint + format   | `ruff check` + `ruff format`                    | `biome`                                                                                                                                   |
+| Types           | type hints + `pyright`                          | `strict: true`                                                                                                                            |
+| Tests           | `pytest` ([`TESTING.md`](TESTING.md))           | `vitest` for units; **Playwright** (`@playwright/test`) for end-to-end on web apps; how to write and run them: [`TESTING.md`](TESTING.md) |
+| Layout          | `pyproject.toml`, `src/`                        | `package.json`, `src/`                                                                                                                    |
+| One-off scripts | `uv run` with an inline script header (PEP 723) | `pnpm dlx` / `tsx`                                                                                                                        |
 
 ## Every brain has
 
