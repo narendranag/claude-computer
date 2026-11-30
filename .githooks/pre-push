@@ -13,6 +13,8 @@
 #                                                  the same rule on the basename
 #   claude/RULES.md, claude/hooks/hooks.json, the plugin and marketplace manifests, claude/skills/*
 #                                                  tests/plugin-layout.sh
+#   CHANGELOG.md, .template-version, install.sh, the plugin manifest
+#                                                  tests/release.sh
 #   packs/<name>/*                                 that pack's tests/*.sh, plus tests/packs.sh and
 #                                                  tests/plugin-layout.sh (its bin/ is linted like the core's)
 #   lib/*                                          every tests/*.sh (sourced by every script)
@@ -79,6 +81,10 @@ while IFS= read -r f; do
       n="$(basename "$f" .sh)"; add_test "${n%-dry-run}" ;;
     tests/fixtures/*)
       n="${f#tests/fixtures/}"; n="${n%%/*}"; add_test "${n%.expected}" ;;
+  esac
+  # The release's markers: the version in three files and the CHANGELOG's headings.
+  case "$f" in
+    .template-version | CHANGELOG.md | install.sh | claude/.claude-plugin/*) add_test release ;;
   esac
 done <<EOF
 $changed

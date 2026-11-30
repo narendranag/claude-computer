@@ -7,7 +7,7 @@
 # 2. Any staged sops file (a YAML file with top-level `sops:` metadata) must have every non-empty
 #    value encrypted, and anything staged under secrets/ other than README.md and
 #    secrets.example.yaml must be a sops file — a store decrypted in place loses its metadata.
-# 3. In the public template (marked by .template, which /setup deletes in an instance): no machine
+# 3. In the public template (marked by .template; an instance has none): no machine
 #    files, no store, no .sops.yaml, no backup.pub outside templates/instance/, and the example's
 #    values stay empty.
 # Self-contained (no lib/), because new apps get a copy of this file.

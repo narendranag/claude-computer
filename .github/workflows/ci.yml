@@ -18,7 +18,7 @@ jobs:
   # job runs. No green ancestor, HEAD already green, gh failing, a scheduled or by-hand run: everything
   # runs. Notes are the files in CI_SKIP, except what CI_KEEP names: Markdown that a test reads, a
   # command or a skill that ships, and the scaffolds are product, so they count as code. CHANGELOG.md
-  # is not in CI_SKIP at all: tests/template-pull.sh reads its release headings.
+  # is not in CI_SKIP at all: tests/release.sh reads its release headings.
   changes:
     name: changes
     runs-on: ubuntu-latest
@@ -257,7 +257,7 @@ jobs:
           jq -e . claude/hooks/hooks.json > /dev/null
           jq -e . .claude-plugin/marketplace.json > /dev/null
           for f in packs/*/plugin/.claude-plugin/plugin.json packs/*/plugin/hooks/hooks.json; do [ -f "$f" ] && jq -e . "$f" > /dev/null; done
-          # The overlay is the owner's: the template itself ships only the example, so template-pull never
+          # The overlay is the owner's: the product itself ships only the example, so an update never
           # touches an instance's. An instance commits its own (UPSTREAM names the template, not itself).
           if [ -e settings.overlay.json ]; then
             case "$(cat UPSTREAM)" in

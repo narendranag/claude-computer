@@ -19,7 +19,6 @@ default 2
 5 packs/research/tests/research.sh
 5 packs/vault/tests/vault-nightly.sh
 7 tests/new-tool.sh
-4 tests/template-pull.sh
 11 tests/docs-build.sh
 3 tests/tasks-write.sh
 3 tests/contracts.sh

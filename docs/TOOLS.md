@@ -20,7 +20,6 @@ Every tool in the product's `bin/`, with the first line of its `--help`, then th
 - `session-open` — open a Claude session in a folder, with a brief as its first prompt.
 - `settings-build` — build ~/.claude/settings.json from the template's base and this instance's overlay.
 - `tasks` — read every brain's TASKS.md in one list, check one for mistakes, and change a task.
-- `template-pull` — bring a release of the template into this instance.
 - `wt` — create a git worktree for a branch and open a Claude Code session in it.
 
 ## Pack: app-cloudflare
