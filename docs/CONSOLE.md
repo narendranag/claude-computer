@@ -5,6 +5,7 @@ The console is a few local pages over the files claude-computer already keeps (`
 ```text
 console open              start it if it is not running, then open Home
 console open tasks/site   open one page: home, dashboards, tasks, sessions, mac, dashboards/<brain>, tasks/<brain>
+                          (and live, with the homepage pack on)
 console serve [--watch]   run it in the foreground (Ctrl-C stops it); --watch also watches the sessions
 console state [--json]    print what the pages are built from, with no server
 console stop              stop the server that `serve` or `open` started
@@ -99,6 +100,52 @@ The brief is one argument of one command, never put through a shell, so quotes, 
 `console serve --watch` also looks at the sessions every 30 seconds. When one has been blocked for 5 minutes it sends `notify --urgent` once, naming the brain and the folder, and not again until that session has been unblocked and blocks anew. Its episodes are kept in `$CC_STATE/console-watch.json`, so a restart does not start the five minutes over. A backend that fails to answer is not read as "no longer blocked".
 
 `console install` writes a launchd agent, `~/Library/LaunchAgents/org.claude-computer.console.plist`, that runs `console serve --watch` at each login, with the PATH and the `CC_*` variables of the shell you ran it from (launchd's own is bare). It starts the console, so Home is there when you open it; it does not restart it if it stops. `console install --dry-run` prints the plist and changes nothing; `console uninstall` removes the job. On a Mac only.
+
+## Homepage
+
+The `homepage` pack (`claude-computer pack add homepage`) gives the console a richer Home and a live page of your Claude sessions. With the pack off, every page reads exactly as described above. The pack adds no action, no POST and no outside source: its buttons are the ones in the table above, and the safety rules below still hold. Every block says where its data comes from and shows `missing`, `stale`, `broken` or "not checked" when the data is not there, never an empty list that looks like a pass.
+
+### Home, with the pack on
+
+| Block                            | Shows                                                                                                                                                                                                                                                                                              | Source                                                  |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| Time                             | This Mac's time, large; the browser's own time zone replaces it once the page runs. Under it, each place you list: its time, its UTC offset, day or night (06:00 to 18:00 there) and whether it is inside working hours (weekdays, 09:00 to 18:00 there unless you set `work_hours`).              | the clock, the time zone database, `instance.toml`      |
+| Search                           | One box over the brains (names, notes, dashboard titles and goals, Now tasks), your links and, when on, bookmarks and most-visited sites. It hides what does not match, in the page; nothing is sent.                                                                                              | the page itself                                         |
+| Brains                           | A card per brain: a monogram, the last commit (`git log -1` in its folder; "not a git repository" is said, not hidden), the Now count with a red "overdue" when a Now task has a 📅 date before today, its dashboard's title, progress and last update, and the buttons Folder, Editor and Claude. | `brains.toml`, `TASKS.md`, `.dashboard/state.json`, git |
+| Calendar                         | Today's events, only when the `google` pack is on. A failure is shown as its reason ("gcal is not set up", "gcal today stopped with exit 1: …"), never as "no events".                                                                                                                             | `gcal today --json`                                     |
+| Devices                          | Only when the `fleet` pack is on: each tailnet device, its OS, online or offline, direct or relayed, and when an offline one was last seen. "Not checked" without Tailscale.                                                                                                                       | `tailscale status --json`                               |
+| Bookmarks and most-visited sites | Only with `browser_history = true` (below).                                                                                                                                                                                                                                                        | Chrome's and Safari's own files                         |
+
+**Folder** and **Editor** are `open.folder` and `open.editor` from the table above. **Claude** is `session.open` with a short brief ("start a session here: read CLAUDE.md and TASKS.md, then tell me what is next"); if Claude already runs in that folder it says so and opens nothing. None adds an action to the allow-list.
+
+Set it up in your instance's `instance.toml`:
+
+```toml
+[homepage]
+zones = [{ label = "London", tz = "Europe/London" }, { label = "Tokyo", tz = "Asia/Tokyo" }]
+work_hours = [9, 18]      # optional
+browser_history = false   # optional; see below
+```
+
+A zone with no such name in the time zone database, or a label that is empty, is left out and named in the Time block.
+
+#### Bookmarks and most-visited sites
+
+Off unless you set `browser_history = true`. Then, on each load of Home (kept five minutes), the console reads Chrome's `Bookmarks` file and a temporary copy of its `History` database, opened read-only and deleted at once, in every profile (`Default`, `Profile N`); the hosts you visited most are counted from the visit counts. It reads Safari's files only if macOS lets it: they sit behind Full Disk Access, which the console never asks for, so without it the block says "not readable" and why. Only `http` and `https` addresses are shown. Nothing is stored, logged or sent anywhere, no icon or page is fetched, and the page's Content-Security-Policy allows no outside source anyway. Turn the flag off and none of those files is opened.
+
+### Live: `/live`
+
+A map of your Claude sessions, from the same backend as Sessions (herdr, else tmux, else none, said plainly).
+
+- **Cards round a hub, clustered.** With herdr, by herdr space (workspace); a session whose space is unknown, and every tmux session, is clustered by brain; a folder in no brain is under "Other folders". A card's colour is its state: working, blocked, idle (tmux cannot tell, so none is blocked).
+- **Subagents.** For each session, the subagents it started: `agent-<id>.meta.json` under `~/.claude/projects/<folder>/<sessionId>/subagents/` (type, description, model, finished) and the times of the matching files. Running means not finished and changed in the last three minutes; the finished ones from today are listed, up to five. A session is matched to its files by its folder, through `~/.claude/sessions/<pid>.json`; one that does not match says "subagents and messages not checked".
+- **Messages between sessions** are arcs from sender to receiver, with the one-line `summary`. Only the `to` and `summary` of each `SendMessage` call in the last 400 KB of a session's transcript are taken out, for the last 24 hours; a message to one of the session's own subagents is left out, and one to a name that is not a running session is listed without an arc. **No message body is ever read into the page or shown**, and `/live.json` has no field for one.
+- **Usage.** Today's API-equivalent cost and tokens and the active five-hour block, from `ccusage daily` and `ccusage blocks --active`, each with `--json --offline`, kept 60 seconds. Without `ccusage`, or when it fails, the block says "usage unavailable" and why. It is a price, not a bill.
+- The page reloads itself every 30 seconds while its tab is visible. `/live.json` is the same data.
+
+Slow reads (`gcal`, `ccusage`, `tailscale`) run on a background thread and are kept for a while, so a page waits on one for a few seconds at most; if it has not answered, the block says so and the next load has it.
+
+For the pack's tests, `CC_HOMEPAGE_GCAL`, `CC_HOMEPAGE_TAILSCALE`, `CC_HOMEPAGE_CLAUDE_DIR`, `CC_HOMEPAGE_CHROME_DIR` and `CC_HOMEPAGE_SAFARI_DIR` name stand-ins (a path that does not exist switches that source off) and `CC_HOMEPAGE_TTL` sets how long a slow read is kept, in seconds. `packs/homepage/tests/homepage.sh` uses them with a fake HOME and a throwaway instance, and proves the pack-off pages carry none of its markup.
 
 ## Make Home your start page
 

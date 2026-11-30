@@ -1,0 +1,12 @@
+{
+  "name": "operator-homepage",
+  "version": "1.0.0",
+  "description": "Claude's side of the homepage pack: setting up the console's richer Home and live sessions page.",
+  "license": "MIT",
+  "keywords": [
+    "homepage",
+    "console",
+    "live",
+    "sessions"
+  ]
+}

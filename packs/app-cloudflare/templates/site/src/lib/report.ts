@@ -1,4 +1,4 @@
-// Error reporting to any Sentry-compatible tracker (Sentry, GlitchTip, Bugsink, ...), with no SDK: one
+// Error reporting to any Sentry-compatible tracker (crashyard, Sentry, GlitchTip, ...), with no SDK: one
 // POST of a Sentry envelope. It is off until the SENTRY_DSN secret is set, and it sends only the
 // error, its stack and the release: nothing about the visitor or the request.
 

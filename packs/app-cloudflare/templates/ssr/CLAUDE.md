@@ -41,6 +41,10 @@ Secrets come from your instance's sops store and are never committed: `pnpm exec
 
 Set the secret `SENTRY_DSN` to any Sentry-compatible tracker's DSN (`pnpm exec wrangler secret put SENTRY_DSN`) and the Worker reports its unhandled errors; unset, nothing is sent and nothing is collected beyond the error, its stack and the release (the commit). `src/server.ts` wraps the entry with `Sentry.withSentry`. To report from the browser too, add `@sentry/react` and a public DSN in a `VITE_` variable.
 
+## Email
+
+Off until you configure it. `src/mail.ts` (`mailConfigured`, `sendMail`) sends text, and optional HTML, through Cloudflare Email Service's `send_email` binding: no key. To turn it on: onboard a sending subdomain (such as `send.<your domain>`) for Email Sending in the Cloudflare dashboard (its DNS setup adds the SPF and DKIM records; add a DMARC record yourself), uncomment the `send_email` binding and `MAIL_FROM` in `wrangler.jsonc`, and deploy. Then `await sendMail(env, { to, subject, text, html })` returns `{ messageId }`; the binding's errors carry a `code` (`E_RECIPIENT_SUPPRESSED`, `E_RATE_LIMIT_EXCEEDED`, `E_DAILY_LIMIT_EXCEEDED`, ...). On the free plan it sends only to verified destination addresses of your account. Send a plain-text part with every HTML message, put identifiers and links in the body rather than untrusted text, and rate-limit whatever calls it. To make `/api/health` require it, add `"EMAIL"` to `REQUIRED_BINDINGS` and `"MAIL_FROM"` to `REQUIRED_SECRETS` (it reads vars too) in `src/health.ts`. Bounces and complaints go to Cloudflare's suppression list; to react to delivery events, send them to a Queue (an event subscription on the sending domain).
+
 ## Analytics
 
 Marketing analytics: GA4 through Google Tag Manager, defined in `analytics.yaml` and applied with `analytics setup` / `analytics sync` (the google pack) (`docs/DEV-GUIDELINES.md`, "Analytics"). Set the real `domain` before the first `analytics setup`. Marketing events only (sign-up, lead, purchase). Never `analytics publish` without asking.
