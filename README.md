@@ -1,386 +1,143 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/hero-dark.svg">
-  <img alt="Install the operator first. One command pasted into Terminal — the install.sh one-liner — then cd into your copy and start Claude Code, which sets up the rest: the machine map, SSH key, tailnet, secrets, hooks, Brewfiles, brains and the daily loop. The four commands can still be typed by hand." src="docs/diagrams/hero.svg" width="100%">
+  <img alt="A terminal with the three commands of the first hour: one line to install, cd into your instance and start Claude Code to run /setup, then console open. Beside it, what you have after the first hour: a private instance repo, this Mac's map, encrypted secrets, Claude's rules and plugin, a registry of brains, the browser console, and update and rollback." src="docs/diagrams/hero.svg" width="100%">
 </picture>
 
 # claude-computer
 
-by [Narendra Nag](https://narendranag.com)
+Claude Code that knows your Mac and every project, with pages to read in your browser, and nothing lost between sessions. [claude-computer.com](https://claude-computer.com)
 
-_A Claude-first Mac setup for a solo developer._
+This template set out to be "a Claude-first Mac setup for a solo developer". Over 1,000+ commits it learned a way of working with Claude across many projects — Claude knows the machine(s) and every project, it gives you easy to read browser-based surfaces coupled with a powerful terminal interface, you keep the decisions, and nothing is lost between sessions. The core has everything a solo dev on one Mac needs in the first hour, and everything else is in opt-in packs.
 
-[claude-computer.com](https://claude-computer.com) · [What's inside](https://claude-computer.com/whats-inside/) — everything it installs, the services, folders, scripts and process on one page.
+## The key ideas
 
-A GitHub template that sets up a Mac for a solo developer. It assumes you have a Claude Max subscription and like terminal-first development in Claude Code — you step in for the key decisions, judgement and taste. Mac + Claude is the best combination IMO. The point is to get things done FAST, by cutting the time you spend on cruft.
+- **Mac, Claude and Cloudflare.** Your Mac is where the work happens, Claude Code does it, and Cloudflare is where what you build goes live: Workers, D1 and R2 on one account, with the `app-cloudflare` and `storage` packs.
+- **Brains on GitHub.** Every project is a brain: a folder with its own `CLAUDE.md` and `TASKS.md`, a private GitHub repo, listed in `brains.toml`. You start Claude where the work is and it reads what to do there. GitHub is the history and the backup, and your setup is a private repo too.
+- **Terminal first, scripts first.** You work with Claude Code in a terminal. Anything deterministic is a script with `--help`, `--json` and an exit code, so Claude runs a tool instead of redoing a job in prose.
+- **Pages to read in the browser.** A long job gets a live dashboard, and the console puts what is waiting on you, every task board, this Mac and the running sessions on local pages.
+- **You keep the decisions.** Claude asks with a proposed default and carries on; only you answer, accept, park or drop. Anything destructive, touching credentials, costing money or publishing asks first.
+- **Nothing lost between sessions.** Six plain files carry the state, each task list has a Resume line, and `/bye` checks nothing is stranded.
+- **A small core, opt-in packs.** The core is one Mac's first hour; search, Google, Obsidian, cold storage, Telegram, a start page with a live map of sessions, web and native apps and more machines are packs you add.
 
-It's part stack (Claude + Tailscale + GitHub + sops/age + Cloudflare + Homebrew), part organization (an opinionated take on folders and repos), part process (slash commands, hooks, scheduled jobs) — all designed to take advantage of the Mac + Claude combination.
+## What this assumes
 
-I built this after spending a year arriving at a stack, pattern and process that has let me up my output exponentially. It is opinionated and reflects my learnings, taste and judgement. Change what doesn't fit. This repo is two things at once: the note that explains the approach, and the skeleton you clone to adopt it.
+- **macOS.** Apple silicon or Intel. The installer is macOS only.
+- **A Claude Max subscription.** All-day sessions are the point, and they outrun anything smaller.
+- **Claude Code in auto mode, with ask and deny rules.** A classifier reviews each action, and the product's rules ([`settings/base.json`](settings/base.json)) still ask before a push or a delete and block reading your secrets. Never _bypass permissions_. [`docs/TRUST.md`](docs/TRUST.md) says what that does and does not protect against.
+- **A GitHub account.** Your setup lives in a private repo of your own.
 
-## Quick start
+## The first hour
 
-You need a Mac on a recent macOS — recent enough that Homebrew still supports it, which in practice means one of the last three releases — a GitHub account, and a Claude Max subscription. All-day sessions in auto mode are the whole point, and they outrun anything smaller. Apple silicon or Intel both work; the only thing gated on the chip is the MacParakeet cask (Apple silicon, macOS 14+), which the Brewfile skips on Intel, taking the dictation and transcript pipeline with it. Everything else can be added as you go — the [full checklist](#get-started) lists the accounts worth opening first.
-
-1. **Install the operator** — one line in stock Terminal.app:
-
-   ```bash
-   /bin/bash -c "$(curl -fsSL https://claude-computer.com/install.sh)"
-   ```
-
-   It installs Xcode's Command Line Tools, Homebrew, `gh` and Claude Code, skipping whatever you already have; then installs the product itself, `claude-computer`, under `~/.local/share/claude-computer` (one read-only folder per release, never edited), adds one marked block to `~/.zshrc` so its tools are on your `PATH`, and runs `claude-computer setup`, which makes your own private instance at `~/claude-computer`. **You type every password and do every login** — it never reads, writes or asks for a credential.
-
-   It asks no question of its own and creates no GitHub repo: your instance is a private repo that `claude-computer setup` makes, and asks first. On a second machine you run the same command and setup joins the repo you already have.
-
-   Read it before you run it — it is a shell script from the internet, and the whole premise here is that you stay the one who decides:
-
-   ```bash
-   curl -fsSL https://claude-computer.com/install.sh | less
-   ```
-
-   And see exactly what it would do, changing nothing:
-
-   ```bash
-   /bin/bash -c "$(curl -fsSL https://claude-computer.com/install.sh)" -- --dry-run
-   ```
-
-   [`docs/INSTALL.md`](docs/INSTALL.md) has the flags, the exit codes and the same install by hand.
-
-2. **Hand over** — open Claude Code in your instance:
-
-   ```bash
-   cd ~/claude-computer && claude
-   ```
-
-   Log in, check the status line reads **⏵⏵ auto mode on**, and type `/setup`: it is the short command for the steps only you can do (see [`docs/FIRST-PROMPT.md`](docs/FIRST-PROMPT.md)). From there you log in, grant permissions and decide; Claude does the rest.
-
-**A template for getting Claude to run a fleet of machines you own, be your developer, your personal assistant and more.**
-
-> [!NOTE]
-> Where I chose, the reason is in [`docs/TEMPLATE-DECISIONS.md`](docs/TEMPLATE-DECISIONS.md). Record what you change, and why, in your own instance's `docs/DECISIONS.md`.
-
-**Contents** · [Quick start](#quick-start) · [The idea](#the-idea) · [The map](#the-map) · [The build](#the-build) · [The brain](#the-brain) · [Trust](#trust) · [Tools](#tools) · [The second brain](#the-second-brain) · [Workflows](#workflows) · [What I'd tell my past self](#what-id-tell-my-past-self) · [Get started](#get-started) · [Who's behind this](#whos-behind-this)
-
----
-
-## The idea
-
-The usual order is: set up the machine, install your tools, then maybe add an AI assistant to help you code. I do it the other way round. **The first thing on a new Mac is the operator.** Xcode's command line tools, Homebrew, the GitHub CLI and Claude Code — and then I hand it the machine.
-
-All the things a solo dev ends up losing an afternoon to — install this, configure that, why is this port open, set up the new box in the cupboard, rotate this key — go to Claude instead. Not ordinary app use — system changes and bulk work.
-
-The human keeps three jobs:
-
-| Job              | What it means in practice                                                                                                                                            |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Authenticate** | Every login, every password typed, every OAuth consent screen, every "allow" on a macOS permission prompt. Claude never handles a credential.                        |
-| **Set the mode** | Claude Code runs in _auto mode_: a separate classifier model reviews each action instead of you, and your ask and deny rules still hold. Never _bypass permissions_. |
-| **Decide**       | Claude proposes; you choose. Anything destructive, anything touching credentials, anything that costs money — it asks first, every time.                             |
-
-**Why "manage my machine" is a better first prompt than "help me code."** A coding assistant sees one repo. An operator sees the system the repos live in: which machine this is, what's installed, where secrets come from, how things sync, what runs on a schedule. Give it that context once, written down in files it maintains, and every later session — including every coding session — starts from a true picture instead of a guess. The machine setup is the context-engineering problem, solved once.
-
-## The map
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/map-dark.svg">
-  <img alt="Diagram of the home directory: claude-computer, clients, projects, products, personal and vault sync with git to GitHub; archive, library/camera and library/books, comics sync one-way to Cloudflare R2; resources syncs two-way, encrypted. Manager machines on a Tailscale tailnet reach headless boxes over SSH. an encrypted secrets file feeds every script; Telegram receives from every machine." src="docs/diagrams/map.svg" width="100%">
-</picture>
-
-The home directory gets a handful of top-level folders that sit beside the macOS defaults, not instead of them:
-
-```text
-~/
-  claude-computer/     the fleet brain — repo
-  clients/<name>/      one private repo per client — brief/ is tracked
-  projects/            active work — one repo per project (+ _scratch/, disposable)
-  products/            projects that graduated to production — one repo each
-  personal/            finance, personal projects — one repo each
-  vault/               Obsidian second brain — repo
-  archive/             cold storage staging — pushed to object storage, then removed
-  library/             camera (RAW workflow), books and comics (Calibre)
-  resources/<person>/  family key documents — encrypted two-way sync
-```
-
-**Top-level folders are containers, not repos** (except `claude-computer` and `vault`). Repos live one level down; a folder there with no `CLAUDE.md` may group the repos of one thing — a product with a site and an API.
-
-**A client folder is a repo of its own**, so the client's documents in `brief/` are versioned and backed up like code, and never live on one machine only. Code built for that client is a separate repo inside the client's folder, which the client repo ignores. `new-app <type> <name> --dir ~/clients/<client>` adds the code.
-
-**The brain-per-folder rule.** Any folder that needs automation gets its own `CLAUDE.md` — a _brain_ — and a `TASKS.md`. You start Claude in the folder where the work is; that brain says what to do _here_, and points to `~/claude-computer/docs/` for what the system looks like. `archive/` has a brain whose two jobs are archive and retrieve. `library/camera` has one that ingests cards and finds photos by metadata. `resources/` has one that OCRs scans and tracks passport expiry dates. Folders that just hold files have no brain.
-
-**Everything has exactly one way off the machine:**
-
-| What                                     | Mechanism                                     | Why                                                                                                                |
-| ---------------------------------------- | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| Brains, code, the vault                  | git → GitHub                                  | versioned, mergeable, works everywhere                                                                             |
-| Archive, camera cold copy, books, comics | `rclone` → Cloudflare R2, one-way             | cheap object storage with no egress fees; the archive index is rebuilt from the bucket, so there's nothing to sync |
-| Family documents                         | `rclone bisync` over an `rclone crypt` remote | two-way, and passport scans never sit in plain object storage                                                      |
-| A file for someone else                  | Google Drive, or an R2 presigned link         | sharing is a separate job from syncing                                                                             |
-
-**Why no Dropbox, and no Syncthing.** Every job they would do is covered above, and a second sync engine brings its own conflict rules, its own selective-sync state and its own idea of what "deleted" means. Two-way sync of a folder full of git repos is worse: two machines writing the same `.git` can corrupt it, and a deletion on one machine is a deletion on all of them. Same for iCloud Drive on working folders. The one real gap is arbitrary files on a phone; I accept that the phone gets the vault, not the filesystem.
-
-## The build
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/build-dark.svg">
-  <img alt="Swimlane diagram of the 38 installation steps across eight phases and three lanes: human only, Claude drives while the human authenticates, and Claude alone. Phase 1 is one command — steps 10 to 13, which the installer runs for you, or you type by hand. The handover at step 14 is the pivot; after it the human lane holds only logins. Fifteen steps are highlighted as the rebuild subset." src="docs/diagrams/build.svg" width="100%">
-</picture>
-
-Thirty-eight steps in eight phases. The shape matters more than the count: **everything before step 14 is yours, and after it you only log in.**
-
-**Phase 0 — Accounts** (browser, before you touch the machine). Claude Max subscription, GitHub, Tailscale (sign in with GitHub), Cloudflare with a spend alert, keys for the research services, PostHog, and a Telegram bot. Accounts come first because every later step that needs a login stalls without one — and each key goes straight into the encrypted secrets file the moment the machine has one, so it is never written anywhere else.
-
-**Phase 1 — One command**, or these four in stock Terminal.app — the by-hand path, and what [`install.sh`](install.sh) runs for you, checking each one first (see the [Quick start](#quick-start)):
-
-```bash
-xcode-select --install
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-brew install gh && gh auth login
-brew install --cask claude-code && claude
-```
-
-Log in, and check the status line reads **⏵⏵ auto mode on** before the first prompt (Shift+Tab cycles modes). (Anthropic also ships a native installer, `curl -fsSL https://claude.ai/install.sh | bash`, which updates itself. I install through Homebrew so Claude Code lives in the Brewfile like everything else; the daily `brew autoupdate` agent keeps it current.)
-
-> [!IMPORTANT]
-> This template sets `"defaultMode": "auto"` in [`settings/base.json`](settings/base.json), which `bin/settings-build` combines with your own `settings.overlay.json` into `~/.claude/settings.json` — the user-level file, the only place outside managed settings where `auto` takes effect. It is also the built-in starting mode on Pro and Max; where auto mode isn't available for your account or model, sessions start in Manual and the same ask and deny rules apply. Auto mode reduces prompts; it does not guarantee safety. The ask list, the deny list, Time Machine and your own review of anything sensitive are what make it sane.
-
-**Phase 2 — The handover.** Your last solo act. The installer runs `claude-computer setup`, which makes your instance at `~/claude-computer`; then open Claude Code in it and type `/setup` for the steps only you can do ([`docs/FIRST-PROMPT.md`](docs/FIRST-PROMPT.md)):
-
-```bash
-cd ~/claude-computer && claude
-```
-
-**Phases 3–7 — Claude drives.** Foundation (map the host, SSH key, tailnet, install the plugin so hooks are live), environment (Brewfiles by role, dotfiles, macOS defaults, runtimes, Playwright, Agent Reach, the `bin/` wrappers, a first `tg-send`), folders and brains, workflows, and a closing pass that re-captures the Brewfiles from what's actually installed. The order is deliberate: hooks go live before anything assumes sync; Time Machine and the security baseline land before folders fill with data; brains are created only after the tools they call exist.
-
-`/setup` covers foundation, environment and protection; it ends by queueing folders, brains and workflows in `TASKS.md` as the next jobs, so each gets its own conversation.
-
-**A second machine is the fifteen filled steps in the diagram**, not thirty-eight: the same install command, with the same repo name — the installer finds the repo already there and clones it instead of creating a second one — and then `/setup`, which reads the repo, finds everything already decided, and asks only what's specific to this machine. By hand it is `gh repo clone <you>/claude-computer ~/claude-computer` in place of creating from the template.
-
-## The brain
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/loop-dark.svg">
-  <img alt="The session loop: SessionStart hook pulls the repo and checks the secrets key; Claude orients by reading CLAUDE.md, the machine file and FLEET.md; work; record changes in the machine file, DECISIONS.md and TASKS.md; Stop hook commits docs as [host] and pushes. The shared repo holds one file per machine, each written only by its own machine." src="docs/diagrams/loop.svg" width="100%">
-</picture>
-
-`~/claude-computer` is a private repo created from this template, cloned on every machine that runs Claude Code. Four files carry the weight:
-
-| File                 | Holds                                                | Rule                                                                                                         |
-| -------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `CLAUDE.md`          | operating instructions                               | identify the host → read its machine file → read `FLEET.md`; pull before acting, push after changing `docs/` |
-| `machines/<host>.md` | this machine's state                                 | written only by that machine                                                                                 |
-| `docs/FLEET.md`      | every machine, role, Tailscale name, Brewfile layers | changes rarely                                                                                               |
-| `docs/DECISIONS.md`  | every decision, `[host] [date]` tagged               | append-only, so it always merges                                                                             |
-
-**What goes in the map.** Identity and role; Tailscale name; what's installed beyond the Brewfile layers; VS Code extensions; launchd jobs; listening ports; services; where keys live (never the keys); sensitive locations; the security baseline. Sections marked _(checked)_ are parsed by `bin/map-check`, which diffs them against reality — `brew leaves`, `code --list-extensions`, the LaunchAgents directories, `lsof` — and then runs `bin/security-check`. **Drift is a bug**: fix the machine or fix the map, in the same session.
-
-**Per-machine files in one shared repo.** I started with "no shared map" — each machine keeps its own. It fell apart the first time one machine needed to manage another. Now the repo is shared and the _files_ are per machine: a laptop writes only `machines/laptop.md` plus the file of any headless box it changed. Conflicts are rare by construction, and when two managers touch the same box in overlapping sessions, the rebase surfaces it and Claude merges markdown well. **A machine's identity is its hostname, not the repo's name** — `scutil --get LocalHostName` picks the file it writes and tags its commits — so give each machine a name you would recognise (`sudo scutil --set LocalHostName mini`, [yours to run](docs/INSTALL.md#where-per-machine-identity-comes-from)) before `/setup`.
-
-**Hooks do the syncing, not discipline.** The `SessionStart` hook pulls with `--rebase --autostash`, reports whether this machine can read the secrets store, and refreshes task copies in the vault. The `Stop` hook commits any `docs/` change — and `secrets/`, if every value in it is encrypted — as `[host] update …` and pushes, at the end of every turn — because sessions get killed far more often than they get exited.
-
-**The backstop on each box.** Headless boxes have no brain; a manager reaches them over SSH on the tailnet. After changing one, the manager also writes that box's file to `/etc/claude-computer/machine.md` on the box itself. If the repo is ever stale, or the box is reimaged, the box can still say what it is.
-
-## Trust
-
-Auto mode is only sane with guard rails. These are mine.
-
-**Auto mode, never bypass.** A classifier model reviews every action before it runs and blocks anything that goes beyond what you asked for, reaches infrastructure it doesn't recognize, or looks steered by content Claude just read. Rules sit on top: in [`settings/base.json`](settings/base.json), `git push`, `rm`, every `rclone` command that writes or configures, `sudo` and the storage scripts are on the _ask_ list, which prompts even in auto mode (rclone's read-only listings don't ask); force-push, decrypting the secrets store (`sops decrypt`, `secrets env`), reading the age key, and reading browser profiles are on the _deny_ list, which blocks in every mode. Anything the classifier refuses three times in a row drops the session back to asking you. The lists raise the bar and remove whole categories of accident. They are not a sandbox — see below.
-
-**Your rules are an overlay, not an edit.** Claude Code merges allow, ask and deny across its settings files and lets none take a rule away, so asking less than the template used to mean editing the template's file — and every release then conflicted there. Now `~/.claude/settings.json` is built by [`bin/settings-build`](bin/settings-build) from the template's `settings/base.json` and your own `settings.overlay.json`: rules you add, template rules you take out (each with a `why`), preferences you set. It refuses to remove a deny rule or an ask that guards secrets. When Claude Code changes `~/.claude/settings.json` itself — "don't ask again", `/model`, `/config` — `map-check` reports it, and `settings-build --adopt` keeps it in the overlay.
-
-**One job runs unattended.** Everything else here assumes you are at the keyboard. The `daily-note` job in [`bin/schedule`](bin/schedule) is the exception: at 06:30 launchd runs `claude -p` with nobody to answer a prompt. So it is fenced in twice — its working directory is `~/vault`, which is the only tree it can edit, and `--allowedTools` limits it to `Read`, `Edit`, `Write`, `Glob`, `Grep` and `git status` / `add` / `commit`. Everything else is refused outright rather than queued for an approval that will never come. If you add a scheduled job that runs Claude, do the same, and say so in your `docs/DECISIONS.md`.
-
-**One SSH key per machine.** Generated on the machine, registered on GitHub under the machine's name, never copied. Losing a laptop means revoking one key.
-
-**One encrypted file holds every machine secret.** API keys, bot tokens, R2 credentials, the crypt password, Google's OAuth client — all values in `secrets/secrets.yaml`, encrypted with [sops](https://github.com/getsops/sops) to an [age](https://age-encryption.org) key on each manager plus a paper backup key, committed to your private instance, and decrypted one value at a time by the scripts in `bin/`. Claude never decrypts anything. There is no `.env` with keys in any repo, no `rclone.conf` with credentials on disk (remotes are defined from environment variables for the life of one command), and no key on a command line (curl reads auth headers from stdin, and values reach sops through a pipe, so nothing shows in `ps`). There is no unlock step: each machine's key file is the credential, behind FileVault and mode 600, so scheduled jobs just work. Open source end to end, no account, no server, the same on Linux. [`docs/SECRETS.md`](docs/SECRETS.md) lists every secret the scripts expect.
-
-**Machine secrets and human logins are different things.** Website logins and passkeys stay in your password manager — Apple Passwords is enough. The secrets file holds only what scripts need. If your keys sit in a plaintext dotenv file today, `secrets import-env` moves them in one pass, printing names and counts and never a value; **you do every step that types a credential**.
-
-**Browser profiles are credentials too.** Headless browsing uses Playwright's own Chromium through `browse`, a tool of the research pack (`claude-computer pack add research`), and its persistent profiles hold logged-in sessions. They live in `~/.config/browse/profiles/`, mode 700, are listed as a sensitive location in every machine file, are unreadable by Claude in settings, and `security-check` fails if they're ever inside a git work tree.
-
-**Agent Reach's login channels are an exception you choose.** X, Reddit, LinkedIn and the rest work by keeping a cookie or key in `~/.agent-reach/config.yaml`, outside the secrets store, or by driving your logged-in Chrome. None is installed by default. If you want one, you run `agent-reach configure` yourself. Claude is set to ask before that command and a deny rule covers reading the file — a pattern match, not a sandbox, like every rule here — and `security-check` fails if the file is not mode 600. Use a secondary account: platforms ban accounts they catch being scripted.
-
-**Time Machine is the net.** Auto mode on a machine you care about needs a whole-machine rollback. Pick a target during setup — an external disk or a box on the tailnet — and record it in the map.
-
-**A pre-commit secret scan everywhere.** `gitleaks` runs on every commit in this repo, in your instance, and in every project `new-app` scaffolds. It's the backstop, not the plan. A `pre-push` hook beside it runs the CI checks that cover what you're pushing (shellcheck, ruff, the tests of the scripts you changed), so a broken push stops on your machine instead of failing CI on `main`.
-
-**What this does not protect against.** Worth being plain about, because the list above can read as stronger than it is. The ask and deny rules are pattern matches on command strings, not a sandbox: they stop the obvious spelling of a thing, not every spelling of it, and a command that reaches the same place by another route — a script, an alias, an interpreter — goes through. Each machine's age key sits unencrypted in `~/.config/sops/age/keys.txt` precisely so that every script and hook can use it without an unlock, which means any process you run can read it too; denying Claude the commands that read it is a speed bump, not a boundary. Removing a machine re-encrypts the file, but git history keeps the old ciphertext, so revoking one means rotating its secrets at each provider. The `Stop` hook commits and pushes `docs/` at the end of every turn, so whatever went into the map during a turn you didn't fully read is already on GitHub. And the one scheduled job above runs Claude with no one watching. None of this is an argument against the setup — it is an argument for the two things that actually bound the damage: Time Machine, and reading what the map says changed.
-
-## Tools
-
-**A small core Brewfile and an optional one.** [`Brewfile`](Brewfile) is what one Mac needs in its first hour: the tools the setup itself needs (`gh`, `age`, `sops`, `gitleaks`, `jq`), the command-line tools Claude reaches for (`ripgrep`, `fd`, `ast-grep`, `shellcheck`, `just`…), one version manager (`mise`) with `uv` and `pnpm`, and the terminal the dotfiles set up (Ghostty, herdr, Starship, `git-delta`). Everything for your taste — `fzf`, `bat`, `eza`, Chrome, VS Code, media tools, `ruff`, OrbStack — is [`Brewfile.extras`](Brewfile.extras), which `claude-computer setup` offers separately, in a terminal, and never takes for you. What a pack needs (`rclone` for storage, Obsidian for the vault) is in its `PACK.toml`, offered when you add the pack, and Tailscale is for connecting more than one Mac, so it belongs to the fleet pack. What Homebrew can't install — oh-my-zsh, runtimes, Playwright and its Chromium, Agent Reach, the MacParakeet CLI link, VS Code extensions, the daily upgrade agent — is [`setup-tools.sh`](setup-tools.sh), and the settings a new Mac gets are [`macos-defaults.sh`](macos-defaults.sh), each setting listed in plain words. Setup's `packages` step shows, confirms and runs each of the three on its own, and your machine file records which Brewfile layers you took. Packages keep themselves current through the `domt4/autoupdate` tap: `brew autoupdate start 86400 --upgrade --cleanup` (current Homebrew asks you to `brew trust` the tap's command first; `setup-tools.sh` does both).
-
-**One terminal for many agents.** Ghostty opens every window into one [herdr](https://herdr.dev) session. Its sidebar shows each agent — every Claude Code session you have running — as working, blocked, done or idle, and macOS tells you when one finishes or needs you; ⌘J jumps to it. Ghostty's ⌘ shortcuts drive herdr's tabs and panes, and the prompt is a powerlevel10k-style Starship line sized to fit a pane beside the sidebar. The full keymap is in [`dotfiles/ghostty.config`](dotfiles/ghostty.config).
-
-**CLI first, MCP last.** An MCP server loads its full tool schemas into every session's context. Five research servers can cost thousands of tokens before you've typed anything, in every session, forever. So each service gets a thin wrapper in `bin/` instead — `tavily "query"`, `exa "query"`, `firecrawl <url>`, `browse <url>` (the research pack), `gcal`, `gmail`, `gdrive`, `gtasks` — that decrypts its key from the secrets file and prints markdown. The global `CLAUDE.md` lists them in one paragraph. Standing context cost: one paragraph. MCP is reserved for things that are stateful or OAuth-bound in a way a wrapper can't handle. It's more work up front and permanently cheaper.
-
-**Headless browsing is Playwright, not Chrome.** `browse`, in the research pack, drives Playwright's bundled Chromium: markdown by default, `--screenshot`, `--pdf`, and `--profile` for sites you've logged into yourself with `browse --login`. Google Chrome stays the human's browser. The same engine runs end-to-end tests in every web app the scaffold creates. It even rendered the screenshots I used to check the diagrams in this README.
-
-**One search tool, configured once.** Agents don't search the same way: Claude Code runs `rg` from the shell but wraps `grep` in its own embedded tool, Codex is told to prefer `rg`, and the two return different files for the same pattern. So the global `CLAUDE.md` says `rg`, always; [`dotfiles/ripgreprc`](dotfiles/ripgreprc) caps every printed line at 200 bytes — one match in a minified bundle went from 40 KB of context to under 300 bytes — and changes nothing about what matches; scaffolds carry a `.ignore` for lockfiles and bundles; and `map-check` fails if the config isn't the one in the repo.
-
-**Platforms come from Agent Reach.** The wrappers cover search and page-to-markdown; [Agent Reach](https://github.com/Panniantong/Agent-Reach) covers the places they don't — YouTube transcripts, GitHub, RSS, and social platforms if you opt in. It isn't a wrapper: it installs upstream CLIs (`yt-dlp`, `gh`, `mcporter`) and one skill that tells Claude which to call, and `agent-reach doctor` says which channels work. `setup-tools.sh` pins it to a commit and installs only the channels that need no login. `map-check` fails if what is installed didn't come from that commit.
-
-**The terminal: Ghostty.** This whole approach is _configuration as files that Claude maintains_, and iTerm2 was the one tool in my stack whose configuration lived in a GUI. Ghostty's is a plain text file ([`dotfiles/ghostty.config`](dotfiles/ghostty.config)) the brain can own, and it's fast and native besides. If you depend on tmux control mode, triggers or session restore, stay on iTerm2 — those have no equivalent yet.
-
-**LibreOffice as a build tool.** Nobody hand-edits a generated document. Projects produce `.docx`, `.xlsx` and `.pptx` from code and use `soffice --headless` to convert and check them.
-
-**Two languages, four targets.** Python and TypeScript, nothing else unless a platform forces it. [`docs/DEV-GUIDELINES.md`](docs/DEV-GUIDELINES.md) fixes the rest: `uv` and `pnpm`, `ruff` and `biome`, `pytest`, `vitest` and Playwright, SQLite everywhere (a plain file, Cloudflare D1, or Turso, whose free plan covers 100 databases and 5 GB), `better-auth`, PostHog for analytics, session replay, flags and errors (its free tier includes 1M events, 5K recordings and 100K exceptions a month) with self-hosted Bugsink — one Docker container, Sentry SDKs unmodified — as the private fallback.
-
-| Target    | Stack                                                                             | Ships via                                |
-| --------- | --------------------------------------------------------------------------------- | ---------------------------------------- |
-| Web       | Vite + React + Hono on one Worker with D1; TanStack Start; Astro (app-cloudflare) | Cloudflare Workers, `just deploy`        |
-| Mobile    | Expo + Expo Router (app-native)                                                   | EAS Build + Submit                       |
-| CLI / TUI | Typer + Rich, Textual                                                             | `uv tool install`, PyPI or a brew tap    |
-| Desktop   | Tauri v2 with a TypeScript front end (app-native)                                 | `.dmg`; signing and notarizing are yours |
-
-`new-app <type> <name>` scaffolds any of them with a brain, a task list, a `justfile`, the secret scan and a private GitHub repo.
-
-## The second brain
-
-**PARA was designed for a human doing the filing.** With Claude doing it, the constraint flips: capture should cost nothing, and filing, linking and retrieval are Claude's job. So the vault optimises for cheap capture and for Claude finding and connecting things — not for where a person would browse.
-
-```text
-vault/
-  inbox/       everything lands here — dictation, web clips, phone and email, transcripts
-  daily/       one note per day, drafted from tasks          ┐ yours
-  notes/       flat. your own ideas, one per note             ┘
-  sources/     evidence: transcripts, clips, emails, repo snapshots, confirmations
-  memory/      Claude's graph, every fact cited from sources/
-    people/ orgs/ meetings/ decisions/ commitments/ topics/ projects/
-  maps/        all tasks, weekly reviews
-  Home.md      open commitments, recent meetings, people — live Dataview views
-  _templates/
-```
-
-**Two layers.** `notes/` and `daily/` are yours, in your words. `memory/` is Claude's: a graph of people, orgs, meetings, decisions, commitments, topics and projects, built only from evidence in `sources/`, every fact a dated log line that cites its source. The schema — every `type`, its folder, its required properties, the rules — is in the vault's own [`CLAUDE.md`](templates/vault/CLAUDE.md), and [`bin/vault-lint`](bin/vault-lint) checks notes against it: required properties, dates, enums, wikilinks that resolve, cited log lines, duplicate people, a person's dated `ties` — and warns about a property a note's type doesn't define, with the nearest one it does (`dropped_on`: did you mean `done_on`?). A project's hub is keyed by its GitHub repo, not a checkout: [`bin/project-import`](bin/project-import) snapshots any repo into `sources/repos/` through `gh api`, so a finished project that only survives on GitHub stays in the brain. [`bin/commitments`](bin/commitments) lists what was promised and closes it, with your word as the evidence; `commitments brief` gives the daily note what is overdue or due this week and who you met yesterday, and `/review` asks about anything past due.
-
-**The night shift.** [`vault-nightly`](packs/vault/bin/vault-nightly) (the vault pack's job, 04:30, on the vault's home machine) files the day's transcripts and captures and writes a few project hubs with `claude -p`, nobody watching. It is fenced: Claude works in a git worktree of the vault, never the vault itself; `--permission-mode dontAsk` with a short list of allowed tools, so anything else is refused rather than asked; tasks for other brains go to a file the script validates and commits; and the result merges only past a gate — `vault-lint` clean, nothing deleted outside `inbox/`, nothing uncommitted. A failed run leaves your vault and its inbox exactly as they were, and tells you. What it did is under `## Overnight` in the next daily note.
-
-**`vault-setup` makes the vault, plugins and all.** The `obsidian` cask is an empty app until something creates the vault and installs what the brain depends on, so [`vault-setup`](packs/vault/bin/vault-setup) does both: [`templates/vault/`](packs/vault/templates/vault) into `~/vault` as a git repo with the secret scan, then Obsidian Git, Dataview and Templater — looked up by id in [Obsidian's own registry](https://github.com/obsidianmd/obsidian-releases) and taken from each repo's latest release. That is third-party code running with your notes open, so every source URL and version is printed as it is fetched and recorded in `.obsidian/plugins/VERSIONS.md`; the binaries stay out of the vault repo and `vault-setup` restores them on the next machine. Your Obsidian settings are never clobbered — the plugin list is merged, defaults are written only where no file exists. Two steps it cannot do for you, and prints instead: turning off restricted mode the first time Obsidian opens the vault, and installing the **Obsidian Web Clipper** browser extension, where one setting matters — save clips to `inbox/`.
-
-**Properties over folders.** Every note carries `type` and `created`, and each type its own properties (a meeting its `attendees`, a commitment its `from`, `to` and `status`), and Claude enforces the schema when it files. Structure lives in frontmatter, where Dataview can query it, instead of in a folder tree nobody maintains.
-
-**Tasks live with their brain; the vault gets copies.** Every brain owns a `TASKS.md` with `Now / Next / Later / Done`. That file is the source of truth. `tasks-sync` walks every brain and writes read-only copies into the vault: one `maps/tasks.md` with what needs eyes (Unassigned, overdue, Now), and a marker-delimited block in each project's hub, `memory/projects/<brain>.md`. When a brain's checkout disappears, its block is frozen and the hub listed for `/review` to close. Ticking a box in Obsidian changes nothing — you change a task by telling the brain that owns it. The rule that makes this safe: **generated and authored content never mix.** Scripts write only between markers or in notes marked `generated`; everything else is yours and no script overwrites it.
-
-**The voice pipeline.** [MacParakeet](https://macparakeet.com) transcribes on the machine with NVIDIA's Parakeet model — nothing leaves the Mac. Three routes, by length:
-
-| Capture                  | Route                                                                                                        | Script                                                                                                                                        |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| A thought, a to-do       | dictate into `inbox/quick.md`                                                                                | none — cheapest wins                                                                                                                          |
-| A meeting                | record in MacParakeet                                                                                        | `transcripts-sync` exports each completed transcript to `inbox/transcripts/` — a launchd agent watches the app's database, so it just appears |
-| A file, a URL, a podcast | `macparakeet-cli transcribe <input> --no-history --output-dir ~/vault/inbox/transcripts --format transcript` | none — `--no-history` keeps it out of the database, so nothing is exported twice                                                              |
-
-`transcripts-sync` reads the database read-only past a per-machine cursor, and stamps every note with the recording's id, so a lost cursor can't duplicate anything and a transcript you've already processed is never overwritten. `/transcripts` then does the thinking: a meeting note in `memory/meetings/`, matched to its calendar event, with its people and orgs linked, its decisions and commitments as notes of their own, **every action item routed to the brain that owns it** under `## Next` with a link back, and the raw transcript filed in `sources/transcripts/`. Action items nobody owns go to `## Unassigned` — which sits at the top of the task map, must be emptied by every weekly review, and while it holds more than ten pings Telegram once a day.
-
-## Workflows
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/forms-dark.svg">
-  <img alt="Four forms of workflow: slash commands for judgment, hooks for what must happen every time, scheduled jobs for what must happen without a session — all calling scripts in bin/, grouped as plumbing, research, google, storage and daily." src="docs/diagrams/forms.svg" width="100%">
-</picture>
-
-**Four forms, one rule: if it can be a script, it's a script.** A slash command is for when a step needs judgment or a conversation, and it orchestrates scripts rather than reimplementing them. A hook is for what must happen every time without asking. A scheduled job is for what must happen without a session, installed as a launchd agent by `bin/schedule`.
-
-| Workflow            | Trigger             | Form                                                                   |
-| ------------------- | ------------------- | ---------------------------------------------------------------------- |
-| Session start / end | every session       | hooks → `git pull`, `tasks-sync` / commit + push `docs/`, `notify`     |
-| New machine         | rare                | `/setup` → Brewfiles, `setup-tools.sh`, `map-check`                    |
-| New project         | often               | `/new-app` → `bin/new-app`                                             |
-| New vault           | once per machine    | `vault-setup` → the vault, its plugins, its Obsidian config            |
-| Meeting transcripts | on recording        | `transcripts-sync` (watches the MacParakeet database) → `/transcripts` |
-| Process inbox       | daily               | `/inbox` (transcripts first, then `quick.md`, then the rest)           |
-| Daily note          | 06:30 + on demand   | scheduled draft + `/today`, with commitments due and people met        |
-| Fleet drift         | daily               | `map-check` → `notify --urgent` on drift                               |
-| Weekly review       | weekly              | `/review` — empties `## Unassigned` first, then overdue commitments    |
-| Site goes live      | per domain          | `https-check <domain>` (`--fix` on Cloudflare); `/graduate`, `/review` |
-| Archive / retrieve  | ad hoc              | `/archive`, `/retrieve` → `archive-push`, `archive-pull`               |
-| Camera card         | when a card goes in | `camera-ingest`                                                        |
-| Family documents    | hourly              | `resources-sync`                                                       |
-| Graduate a project  | ad hoc              | `/graduate`                                                            |
-| Rotate a secret     | ad hoc              | `/rotate`                                                              |
-
-**Build them in this order.** Plumbing first — secrets, notifications, the hooks, `tasks-sync`, `map-check` — because everything else assumes keys, sync and a trustworthy map. Then the daily loop, because you touch it every day. Then the per-trigger jobs, when their trigger first happens. `/setup` gets validated properly only when you build machine two.
-
-## What I'd tell my past self
-
-**1. Share the map, split the files.** I began with a rule that each machine keeps its own map and nothing is shared. It lasted until the first time the laptop needed to fix the Mac Studio. One shared repo with a file per machine, synced by hooks, gives every manager the whole fleet and almost never conflicts.
-
-**2. Plaintext secrets in a private repo are still plaintext.** My first version had a `.secrets` repo — private, gitignored everywhere else, and a copy of every key on every clone forever. Encrypting the values with sops and age, one key per machine, kept the convenience of a file in the repo and lost the plaintext. That's the whole trade.
-
-**3. Don't port a filing system designed for humans.** PARA asked me to decide where a note belonged at the moment I had the least context to decide. With Claude filing, the right structure is an inbox, a flat notes folder, and properties — and the discipline moves from "file correctly" to "capture everything."
-
-**4. MCP servers have a standing cost.** Every connected server's tool schemas ride along in every session whether you use them or not. A shell wrapper costs a line in `CLAUDE.md` and nothing until it runs. Measure before you connect.
-
-**5. Put your terminal config in a file.** I stayed on iTerm2 for years out of muscle memory. The moment the machine's configuration became something Claude maintains, a GUI-only preferences pane became the one part of my setup it couldn't touch.
-
-**6. Write the rule as a check, not a sentence.** "Keep the map current" in a `CLAUDE.md` is a hope. `map-check` failing is a fact. Every time a rule mattered enough to write down, it eventually became a script.
-
-## Get started
-
-**0. What you need.** A Mac on a recent macOS — recent enough for Homebrew, so one of the last three releases. Apple silicon or Intel: everything here works on both, except the MacParakeet cask (Apple silicon, macOS 14+), which the Brewfile skips on Intel; without it there is no dictation or transcript pipeline. Nothing in this repo needs a specific macOS version of its own.
-
-**1. Phase 0 checklist** — in a browser, before touching the machine:
-
-- [ ] A Claude Max subscription. All-day sessions in auto mode are the whole point, and they outrun anything smaller.
-- [ ] GitHub account (use it as your login everywhere it's offered)
-- [ ] Tailscale, signed in with GitHub
-- [ ] Cloudflare (R2, D1, Workers, DNS) — **set a spend alert**
-- [ ] Research service keys: Tavily, Firecrawl, Jina, Exa → `secrets set` once the machine is set up (keep them out of notes and chats until then)
-- [ ] PostHog → `secrets set`, spend alert
-- [ ] Telegram: `/newbot` with @BotFather → token and chat id → `secrets set`
-- [ ] _Later:_ Google Cloud OAuth client for Gmail, Calendar and Drive ([how](docs/SECRETS.md#getting-each-value))
-
-**2. Install the operator and the product** — one line in Terminal.app:
+One line in Terminal. You type every password and do every login; the installer never asks for a credential.
 
 ```bash
 /bin/bash -c "$(curl -fsSL https://claude-computer.com/install.sh)"
 ```
 
-It installs Xcode's Command Line Tools, Homebrew, `gh` and Claude Code, skipping what you already have, then installs the product (`claude-computer`, under `~/.local/share/claude-computer`) and runs `claude-computer setup`, which makes your private instance at `~/claude-computer`. You type every password and do every login. Read it first with `curl -fsSL https://claude-computer.com/install.sh | less`, or see what it would do with `… -- --dry-run`. Flags and exit codes: [`docs/INSTALL.md`](docs/INSTALL.md).
+It installs Xcode's Command Line Tools, Homebrew, `gh` and Claude Code, skipping what you already have. Then it installs the product, `claude-computer`, under `~/.local/share/claude-computer`, adds one marked block to `~/.zshrc` and runs `claude-computer setup`. Read it first with `curl -fsSL https://claude-computer.com/install.sh | less`, or add `-- --dry-run` to the line above to see what it would do and change nothing. Flags and the same install by hand: [`docs/INSTALL.md`](docs/INSTALL.md).
 
-By hand instead: the four commands in [The build](#the-build), then `brew install uv`, a clone of the newest release, its `bin/claude-computer install` and `claude-computer setup` ([the exact lines](docs/INSTALL.md#the-equivalent-by-hand)).
+`claude-computer setup` makes **your instance**, a private repo at `~/claude-computer`, and wires this Mac to it. Each step says done, skipped, needs you or failed, and it is safe to run again. It names the Mac, checks the Homebrew packages (and installs only after a yes), makes the age key and the encrypted secrets store, writes this Mac's map, links the dotfiles, builds Claude's settings and adds the plugin.
 
-**3. Hand over:**
+Then hand over:
 
 ```bash
 cd ~/claude-computer && claude
 ```
 
-Type `/setup` ([`docs/FIRST-PROMPT.md`](docs/FIRST-PROMPT.md)) for the steps only you can do. Then do what it asks: log in, grant, decide.
+Check the status line reads **⏵⏵ auto mode on** and type `/setup`. It goes through what only you can do: the sign-ins, the paper backup key, FileVault ([`docs/FIRST-PROMPT.md`](docs/FIRST-PROMPT.md)).
 
-<details>
-<summary><b>What's in the box</b></summary>
+**After the first hour you have** a private instance repo, a machine map that `map-check` keeps honest, an encrypted secrets store that Claude never decrypts, Claude's working rules as a plugin, a registry of your projects, the console, and `claude-computer update`.
 
-| Path                                                                                  | What                                                                                                                      |
-| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| [`CLAUDE.md`](CLAUDE.md)                                                              | the fleet brain's operating instructions                                                                                  |
-| [`install.sh`](install.sh)                                                            | the one-liner that puts the operator on a new Mac — [`docs/INSTALL.md`](docs/INSTALL.md) explains it                      |
-| [`bin/`](bin)                                                                         | every script — each answers `--help` and uses exit codes                                                                  |
-| [`lib/`](lib)                                                                         | the helpers and exit codes every script sources — `common.sh`, `cc.py`                                                    |
-| [`claude/`](claude)                                                                   | the plugin Claude Code installs: working rules, hooks, slash commands, agents; `.claude-plugin/marketplace.json` lists it |
-| [`settings/`](settings)                                                               | the settings base `settings-build` combines with your overlay into `~/.claude/settings.json`                              |
-| [`Brewfile`](Brewfile) · [`.extras`](Brewfile.extras)                                 | the core packages, and the optional ones                                                                                  |
-| [`setup-tools.sh`](setup-tools.sh) · [`vscode-extensions.txt`](vscode-extensions.txt) | what Homebrew can't install, and the VS Code extension list it reads                                                      |
-| [`dotfiles/`](dotfiles) · [`macos-defaults.sh`](macos-defaults.sh)                    | shell, prompt, Ghostty, git; macOS settings                                                                               |
-| [`templates/`](templates)                                                             | app scaffolds (web, mobile, cli, desktop) and brains (vault, archive, camera, resources)                                  |
-| [`docs/`](docs)                                                                       | first prompt, dev guidelines, secrets, fleet index, decisions, the example machine file                                   |
-| [`docs/diagrams/render.py`](docs/diagrams/render.py)                                  | source for every diagram in this README                                                                                   |
-| [`tests/`](tests)                                                                     | what CI runs beyond shellcheck — `install-dry-run.sh` drives `install.sh --dry-run`                                       |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/product-dark.svg">
+  <img alt="Two things on one Mac. The product is installed under ~/.local/share/claude-computer: one read-only folder per release, a current link, a previous release kept for rollback, and a bin of wrappers. Your instance is a private repo at ~/claude-computer: the machine record, the encrypted secrets store, your settings overlay, your brains and packs, your tasks and decisions, and your own tools. Update moves the current link, rollback moves it back, and setup makes the instance." src="docs/diagrams/product.svg" width="100%">
+</picture>
 
-</details>
+## The daily loop
 
-**Contributing.** Mostly you shouldn't have to — fork it and make it yours. But if you have made something general work (another camera, Linux, a tool that does what sops or R2 does here), [`CONTRIBUTING.md`](CONTRIBUTING.md) says how. Security problems go through a private advisory, never a public issue: [`SECURITY.md`](SECURITY.md).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/loop-dark.svg">
+  <img alt="The daily loop: the SessionStart hook pulls your instance; Claude reads the working rules, the folder's CLAUDE.md and the Resume line; you decide while it works, with long jobs on a dashboard and questions that carry a default; it records the machine file, decisions and tasks, and /bye checks nothing is stranded; the Stop hook commits and pushes. Six plain files carry the state, and the console in your browser reads them." src="docs/diagrams/loop.svg" width="100%">
+</picture>
 
-**Keeping up with the template.** Your instance keeps this repo as an `upstream` remote, fetch-only, and pulls a release when you choose: `template-pull` lists them, `template-pull v0.8.0 --dry-run` shows what would change and conflict, and `template-pull v0.8.0` stages it. A copy made with "Use this template" shares no history with this repo, so `git merge` refuses; `template-pull` applies the template's own diff between the release you are on (`.template-version`) and the new one, one file at a time: a file you never touched takes the template's version, one you both changed merges three-way, and one it can't merge — a file you already have, or deleted, or changed where the template deleted it — is left as yours and listed with the command that takes the template's version, while the rest of the release still applies. It commits nothing, and ends with the CHANGELOG's notes for those releases: do every "Migrating from" step on each machine. When you learn something worth sharing, `/upstream` rewrites it generically and opens a pull request here — never a push from your private instance.
+- **Brains.** A folder with its own `CLAUDE.md` and `TASKS.md` is a brain, registered in `brains.toml` (`brains add`). You start Claude in the folder where the work is, and its `CLAUDE.md` says what to do there. `brains-audit` checks each one against the standard in [`docs/DEV-GUIDELINES.md`](docs/DEV-GUIDELINES.md).
+- **Tasks.** Each brain keeps `## Now`, `## Next`, `## Later` and `## Done` in its `TASKS.md`; the first line under Now is the **Resume here** step. `tasks list` reads them all.
+- **Dashboards.** A task of more than five steps, or over half an hour, gets a live page (`dashboard init`), kept current as steps finish.
+- **Questions.** When Claude needs a decision it puts the question on the dashboard with a proposed default and carries on. You answer, accept, park or drop it (`questions`); time passing never applies a default.
+- **The console.** `console open` starts a few local pages over those files: what is waiting on you, every dashboard, a task board per brain, this Mac's map and the running sessions. Each button runs one command and shows an Undo. Set Home as your browser's start page ([how](docs/CONSOLE.md#make-home-your-start-page)).
+- **Closing.** `/bye` records tasks and decisions, commits, pushes and runs `bye-check`, so the next session, or the same one after a compaction, starts where this one stopped.
 
-## Who's behind this
+## Core and packs
 
-I'm Narendra. Twenty-eight years at the intersection of journalism, digital and streaming, and I now run [Marain](https://marain.space), an operator's practice — most advisors leave a deck, I leave a system that runs. I write about media, attention and the industries that shape how we spend it at [narendranag.com](https://narendranag.com). For the last year I've spent 90% of my time in Claude Code and the terminal, with a laptop, a Mac Studio running Qwen, a Mac Mini, a Hetzner VPS (managed entirely by Claude) and a Pi — all set up and run by Claude. This template is that setup, written down.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/packs-dark.svg">
+  <img alt="The core holds what one Mac needs in its first hour: install, update, rollback and setup; brains, tasks, questions and dashboards; the console; map-check and security-check; an encrypted secrets store; settings-build; notify, session-open and wt; new-app for command-line tools, new-tool and docs-build; and the setup and bye commands. Nine opt-in packs sit beside it, all off until added: research, google, vault, storage, telegram, app-cloudflare, homepage, app-native and fleet, plus your own tools." src="docs/diagrams/packs.svg" width="100%">
+</picture>
 
-I've spent the last year increasing how often, where, and how I use Claude. Today, I spend 90% of my time in Claude Code and in the terminal. I have a laptop as a daily driver, a private LLM (Qwen) running on a Mac Studio, a Mac Mini, a Hetzner VPS managed entirely by Claude, and a Pi as my media center — all set up, managed and run by Claude. I decided to codify my approach to infrastructure (GitHub + Cloudflare), work (terminal-first, CLI script over app/prompt, AI-native but not MCP-first), organization (folder structure matters), dev patterns (git-based, dev stack, free), productivity tools (MacParakeet, Obsidian), and more (photography, writing, etc.) and make it available to anyone. There are many hard-earned lessons here: I went down the path of naming Claude (Jeeves, in my case), getting it to hire sub-agents and similar YouTube-friendly productivity hacks almost a year ago. This is where I've landed — it's fast, it works, and it's Claude-first (sorry ChatGPT). And now, it's yours to do with as you please.
+The core's tools are listed in [`docs/TOOLS.md`](docs/TOOLS.md). A pack is a folder in the release with its own tools, Claude skills, jobs and tests, off until you run `claude-computer pack add NAME`, and `pack remove NAME` undoes it. Nothing is on by default. The core's `new-app` makes a `cli` project; the web, phone and desktop targets are packs. [`docs/PACKS.md`](docs/PACKS.md) has the format.
 
-## Fork it for another agent
+| Pack             | What it adds                                                                                                                  |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `research`       | Web search, pages as markdown and a headless browser: tavily, exa, firecrawl and browse.                                      |
+| `google`         | Google from the command line: gcal, gmail, gdrive, gtasks, and analytics for GA4 and Tag Manager.                             |
+| `vault`          | A second brain in Obsidian: vault-setup, the nightly filing, tasks and commitments, transcripts and capture.                  |
+| `storage`        | Cold storage in R2: archive-push and archive-pull, camera-ingest, and an encrypted two-way resources-sync.                    |
+| `telegram`       | Urgent messages to your phone: tg-send, and the channel `notify --urgent` uses.                                               |
+| `app-cloudflare` | Web apps and sites on Cloudflare Workers and D1: new-app web, ssr and site, deploys only on green CI, https-check.            |
+| `homepage`       | A start page and a live map: clocks, every brain at a glance, search, and every Claude session with its subagents and cost.   |
+| `fleet`          | More than one machine: fleet add, list and check, a read-only probe over ssh, and the Machines list in the console.           |
+| `app-native`     | Phone apps on Expo (React Native) and desktop apps on Tauri v2: new-app mobile and desktop, built and tested with no account. |
 
-This is built for Claude Code, and it's staying that way — the hooks, the slash commands and the permission model are all Claude Code specifics, not a generic agent abstraction. But the ideas underneath aren't Claude-specific: an operator first, a map the machine keeps honest, one brain per folder, scripts over prose, hooks for the syncing so nothing depends on remembering. If you want this for Codex, Gemini CLI or a local model, fork it — it's MIT — and tell me so I can link it here.
+## With every pack
+
+Add them one at a time, `claude-computer pack add research`, and so on. Each says what it needs before it changes anything: the Homebrew packages, the secrets (you set each one with `secrets set`) and the accounts only you can open. With all nine on, the same Mac does this:
+
+- **Claude reads the web.** It searches with `tavily` and `exa`, turns a page into markdown with `firecrawl`, and opens pages that need JavaScript or a login with `browse`, a headless Chromium.
+- **Your calendar, mail and files are commands.** `gcal`, `gmail`, `gdrive` and `gtasks` read and write Google on your own OAuth credentials. Claude writes mail with `gmail draft` and asks before it sends any. `analytics` keeps a site's GA4 and Tag Manager in a file.
+- **A second brain files itself.** The vault is an Obsidian folder with jobs on a schedule: captures every five minutes, tasks every hour, a daily note at 06:30, the nightly filing at 04:30, and meeting transcripts as soon as they finish.
+- **Nothing old fills the disk.** `archive-push` sends an encrypted archive to R2 and `archive-pull` brings it back, `camera-ingest` takes a card's photos and video, and `resources-sync` keeps an encrypted folder in step every hour.
+- **The urgent ones reach your phone.** `notify --urgent` goes to Telegram through a bot of your own; the rest stay in the console.
+- **What you build goes live on Cloudflare.** `new-app web`, `ssr` or `site` makes a project on Workers and D1, with CI and a `deploy` that refuses unless CI is green on that commit.
+- **Phone and desktop apps too.** `new-app mobile` (Expo) and `new-app desktop` (Tauri v2), built and tested with no store account.
+- **The console becomes your start page.** Home gains clocks for the zones you work across, a grid of every brain with its Now count, dashboard and buttons to open it, one search box, and your calendar with the google pack. A live page maps every Claude session around a hub, with its subagents, the messages between sessions and today's cost from `ccusage`. Reading your browser's bookmarks and history is off until you turn it on.
+- **More than one machine.** `fleet add` puts another Mac or a headless box in `docs/FLEET.md`, `fleet check` compares it with a read-only probe over ssh, and the console's This Mac page lists every machine. With the homepage pack, Home also shows each device on your tailnet.
+
+Every pack is a folder in the release you can read first, and `pack remove NAME` takes it off again: its tools, skills and jobs go, and your packages, secrets and machine record stay.
+
+## Updating
+
+```bash
+claude-computer update --check   # says whether a newer release exists
+claude-computer update           # shows the changelog, asks, runs migrations, checks, then switches
+claude-computer rollback         # back to the release before
+```
+
+Releases sit side by side and never change, and an update moves one link. No file is merged, and your instance is only touched by a migration the changelog names.
+
+## Principles
+
+- [Scripts over prose](docs/principles/scripts-over-prose.md): a deterministic step is a tool with a `--help` and an exit code.
+- [The map is a contract](docs/principles/the-map-is-a-contract.md): each Mac has a record, and `map-check` fails when it drifts.
+- [Questions don't stop the work](docs/principles/questions-dont-stop-the-work.md): ask with a default, carry on, and let the human end it.
+- [One committer per repo](docs/principles/one-committer-per-repo.md): other sessions edit and tell; they do not commit.
+- [Nothing is lost between sessions](docs/principles/nothing-is-lost-between-sessions.md): tasks, a Resume line, `/bye` and a restore after compaction.
+- [Ask by consequence](docs/principles/ask-by-consequence.md): destructive, credentials, money and publishing always ask.
+- [Fast CI](docs/principles/fast-ci.md): run only what a commit can affect, and deploy only on green.
+- [Files over databases](docs/principles/files-over-databases.md): six plain files, each with one writer and a test.
+- [Packs, not features](docs/principles/packs-not-features.md): the core is the first hour, and the rest is opt-in.
+
+## Read next
+
+- [`docs/INSTALL.md`](docs/INSTALL.md) and [`docs/FIRST-PROMPT.md`](docs/FIRST-PROMPT.md): the installer and the first session.
+- [`docs/CONSOLE.md`](docs/CONSOLE.md): the pages, their buttons and why they are safe.
+- [`docs/CONTRACTS.md`](docs/CONTRACTS.md): the six files.
+- [`docs/SECRETS.md`](docs/SECRETS.md): the secrets store, and every secret the tools expect.
+- [`docs/TRUST.md`](docs/TRUST.md): what the guard rails are, and are not.
+- [`docs/DEV-GUIDELINES.md`](docs/DEV-GUIDELINES.md): how projects are built.
+- [`docs/TEMPLATE-DECISIONS.md`](docs/TEMPLATE-DECISIONS.md) and [`CHANGELOG.md`](CHANGELOG.md): why it is built this way, and what changed.
+- [`docs/WHY.md`](docs/WHY.md): why the author built it.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`SECURITY.md`](SECURITY.md): contributing, and reporting a security problem (privately, never an issue).
 
 ---
 
-MIT licensed. Built by a human who authenticated, set the mode and decided, and by Claude Code, which did the rest. claude-computer is an independent open-source project. It is not affiliated with, endorsed by or sponsored by Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC.
+MIT licensed. claude-computer is an independent open-source project. It is not affiliated with, endorsed by or sponsored by Anthropic. Claude and Claude Code are trademarks of Anthropic, PBC.

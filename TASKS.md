@@ -6,12 +6,12 @@
 
 ## Now
 
-- [ ] **Resume here:** step 5: the words (step 4, the packs, is done). #1.0
+- [ ] **Resume here:** step 5: the words. The README, the principle pages, INSTALL, FIRST-PROMPT, TRUST and the diagrams are done (on `upstream/1.0-words`); left: `docs/WHY.md` (the owner writes it), the site sync and the 1.0 release. #1.0
 
 ## Next
 
-- [ ] 1.0 — the README and the diagrams (`docs/diagrams/render.py`) still describe the 0.x fork-and-pull flow: rewrite with step 5 (the words). #1.0 #docs
 - [ ] 1.0, step 5 — words: README and site open with the story (below), then the first hour and the daily loop; product docs in a neutral voice, plus one short "why I built this" page in the author's; the first page says the assumptions (macOS, a Claude Max subscription, auto mode with ask and deny rules); one short page per principle; 1.0 released, site synced. Name and domain stay. #1.0 #docs
+      Done 2026-11-30 (on `upstream/1.0-words`): the README and the diagrams (`docs/diagrams/render.py`), the nine principle pages, TRUST, INSTALL and FIRST-PROMPT, `tests/docs-links.sh`. Left: `docs/WHY.md` (a placeholder; the owner writes it), the site, the release.
       Story: This template set out to be "a Claude-first Mac setup for a solo developer". Over 1,000+ commits it learned a way of working with Claude across many projects — Claude knows the machine(s) and every project, it gives you easy to read browser-based surfaces coupled with a powerful terminal interface, you keep the decisions, and nothing is lost between sessions. The core has everything a solo dev on one Mac needs in the first hour, and everything else is in opt-in packs.
 
 ## Later
