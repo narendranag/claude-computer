@@ -1,0 +1,97 @@
+# CI
+
+How CI, the deploy gate and the pre-push gate work in projects made with claude-computer. How tests are written, and which run where: [`TESTING.md`](TESTING.md).
+
+**The principle:** check on the Mac, where it is free; use GitHub only for the short proof the deploy gate needs; run the full suite once, just before anything ships. A green run must always mean something. Which tests run at each point is the table in [`TESTING.md`, "Where tests run"](TESTING.md#where-tests-run).
+
+**What is here, and what is not yet.** `lib/ci/` holds the shared scripts this page describes: `ci-lib.sh`, `ci-changes.sh`, `ci-green.sh`, `test-change.sh` and `shard.sh`. The scaffolds that `new-app` makes, `ci-sync`, `ci-check`, the deploy-time end-to-end script and the pre-push hook for projects arrive in later changes; until then a scaffold still carries the earlier model (a `changes` job and a nightly run, in [`templates/_shared/ci/`](../templates/_shared/ci/README.md)).
+
+## The config
+
+A project's CI tuning is one file, `.github/ci/config`: plain shell, assignments only. `lib/ci/ci-lib.sh` reads it, and so does every script here. A variable set in the environment beats the file, even set to the empty string, so a workflow step can override one for one run. With no file the defaults apply.
+
+| Variable                                                                                      | What                                                                                                                                                          |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CC_CI`                                                                                       | The version of the shared CI files this project carries (`CC_CI=1`). `ci-sync` writes it.                                                                     |
+| `CI_SKIP`                                                                                     | What is content: shell `case` globs, space separated, `*` crosses `/`. Default `*.md docs/*`.                                                                 |
+| `CI_KEEP`                                                                                     | Code even when it matches `CI_SKIP`; it wins. Default `src/* public/* content/* test/* tests/* e2e/* lib/* bin/* scripts/*`.                                  |
+| `CORE_PATHS`                                                                                  | The paths a change must pass `mutate-review` for before it merges (auth, scope, keys, payments). Empty: none yet.                                             |
+| `TEST_BUDGET_UNIT_S`, `TEST_BUDGET_INTEGRATION_S`, `TEST_BUDGET_RUN_S`, `CI_INTEGRATION_GLOB` | The test time budgets (seconds per unit file, per integration file, for the whole run) and which files are integration tests. See [`TESTING.md`](TESTING.md). |
+
+A file that matches neither `CI_SKIP` nor `CI_KEEP` is code, so the safe error is a longer `CI_KEEP`, never a shorter one. Markdown that a build, a test, a command or a content collection reads is code: `CI_KEEP` names its folder.
+
+## CI rules
+
+1. **One workflow, named `ci`, in `.github/workflows/ci.yml`.** The deploy gate looks it up by that file.
+2. **Push triggers on `main` only, plus `pull_request`, and `workflow_dispatch` for a run by hand,** so a pull request never runs twice. There is no scheduled run: a nightly run of an unchanged commit proves nothing the last run did not.
+3. **Content never starts a run.** The workflow's `paths` filter excludes notes, docs and content, re-including any Markdown that code reads (`src/`, `test/`, `e2e/`, `content/` for sites). The filter and the config's `CI_SKIP` and `CI_KEEP` are one definition, and a test keeps them in agreement.
+4. **Few jobs.**
+   - Every job is billed rounded up to the minute and repeats its setup.
+   - The default is one job. A second job (`@critical` end-to-end tests in WebKit, a separate lane) is added only when it runs in parallel and saves more than it costs.
+   - Shard only a suite that stays over 5 minutes, balanced by measured time (`shard.sh`), with `fail-fast: false`.
+5. **Expensive steps wait for cheap ones.** The test-change check runs first, as a step in the check job, so a changed test that arrived by a web edit is caught too. It needs `fetch-depth: 0` to see each commit's parent, and it is the real gate, since `--no-verify` and squash merges can bypass or merge trailers. Within the job, lint and typecheck come before the build, and the build before the browsers start.
+6. **Cancel what is outdated.** A `concurrency` group cancels a run when a newer push arrives. On `main`, every commit keeps its run (the group includes `github.sha`).
+7. **Every job has `timeout-minutes`:** 10 for the check, 15 for end-to-end tests. The default is 6 hours.
+8. **Caches for everything that installs:** the pnpm store, uv, and Playwright browsers keyed by version. The system libraries a browser needs are installed only for the browsers that run.
+9. **Failure leaves evidence.**
+   - Playwright keeps a trace, a screenshot and a video only on failure.
+   - `if: failure()` uploads `playwright-report/` and `test-results/`, kept 7 days.
+   - The run also prints the flaky tests.
+10. **No secrets in CI.** Tests run on local bindings, so Dependabot and fork pull requests pass the same way. `permissions:` is set explicitly (`contents: read`, `actions: read`).
+11. **No required status checks** on a repository whose workflow can be skipped by paths: a skipped workflow reports nothing, so a required check waits forever. A repository that needs a required check keeps one job that always runs and gates the rest, as claude-computer's own repository does with its `changes` job (see [`TEMPLATE-DECISIONS.md`](TEMPLATE-DECISIONS.md)).
+12. **The shared files are copies, versioned `CC_CI`, and applied with `ci-sync`.** A project's own tuning lives in `.github/ci/config`, which the sync never overwrites. `brains-audit` flags a project on an old version, or one whose CI runs every job on every push.
+
+## The deploy gate
+
+1. **`just deploy` ships only `main`, clean and pushed:** `HEAD` must equal `origin/main` after a fetch, and the recipe passes `--clean` so an uncommitted tree is refused too.
+2. **CI must vouch for `HEAD`.** `ci-green.sh` takes the nearest ancestor with a successful `ci` run on `main` (event `push` or `workflow_dispatch`, never a pull request's run), then diffs it against `HEAD`. If `HEAD` is that commit, or everything since is content, it passes; otherwise it refuses and prints the command for a fresh run (`gh workflow run ci.yml --ref main`). It does not need a green run on the exact commit, which is what lets a content-only commit, one that never started a run, ship. A `gh` that fails is not read as "no green run": the gate exits 3 and does not deploy on a guess.
+3. **The full end-to-end suite runs at deploy, in deploy mode:**
+   - a fresh server on its own port, never one already running;
+   - `forbidOnly: true` (as everywhere; `.only` never runs);
+   - workers set once for the machine;
+   - one suite at a time per machine, under a lock.
+4. **A passing full suite is stamped by commit and Playwright version,** so a retried deploy, or a content-only deploy since a stamped commit, does not rerun it.
+5. **`--skip-e2e` is the owner's alone.** A Claude session never passes it, as with `--no-verify`. `ci-check` reports any production build deployed with the suite skipped.
+6. **After the deploy, `just smoke` checks production:** `/api/health` and one real flow. A failure means a rollback (`wrangler rollback`), then the fix.
+
+## The pre-push gate
+
+1. **Every project with code has `.githooks/pre-push`.** `just setup` turns it on (`core.hooksPath`), and `brains-audit` checks that it is on.
+2. **It checks what is pushed, not the working tree:** a clean worktree at the pushed commit, with `pnpm install --frozen-lockfile --offline`.
+3. **It runs:**
+   - lint;
+   - whole-project typecheck;
+   - the unit project, in full;
+   - integration tests related to the changed files (`vitest related --run --passWithNoTests`, with `drizzle/*.sql` and `wrangler.jsonc` in `forceRerunTriggers`). Above a set number of related files, those are left to CI;
+   - Markdown lint;
+   - the content schema check for sites;
+   - the test-change check: a commit that modifies or deletes lines in existing tests, snapshots or test config, or adds a skip, needs a `Test-change: <why>` trailer ([`TESTING.md`](TESTING.md#order-and-honesty)). `lib/ci/test-change.sh` checks each commit in the push against its own diff; a new branch is compared with its merge-base on `origin/main`.
+4. **It has a 30-second budget.** Whatever does not fit is left to CI, and the hook says so.
+5. **A refused push is a failure to fix.** Never `--no-verify`.
+6. **Commits that do not pass through the Mac** (Dependabot merges, web edits, a Worker writing through the GitHub API, a scheduled publish) get no pre-push. A project that receives content that way keeps a small path-filtered content build on GitHub.
+
+## Decided
+
+1. **Content that lands off the Mac keeps a small GitHub build.** A project that receives content commits on GitHub (a scheduled publish, web edits) keeps one path-filtered job that builds and deploys that content. Everything else follows the rules above.
+2. **No self-hosted runners.** CI runs on GitHub's hosted runners only. The savings come from running less, not from running it elsewhere.
+
+## Dependencies
+
+1. **Dependabot is on for every code project:** alerts, security-fix pull requests, and on by default for new repositories.
+2. **Every scaffold has a `dependabot.yml`:**
+   - GitHub Actions, grouped, weekly;
+   - app packages monthly, minor and patch grouped into one `chore(deps)` pull request;
+   - security updates in their own group (`applies-to: security-updates`);
+   - a 7-day cooldown on version updates.
+3. **Pinned tools are ignored by the bot:** `@playwright/test` and `playwright` are pinned to one version across projects, since each version wants its own browser build, and bumped on purpose.
+4. **A bot pull request is a pull request.** It runs the pull request lane, you merge it, and the full suite runs on the Mac at the next deploy.
+5. **`ci-check` reports:**
+   - open high and critical alerts;
+   - Dependabot pull requests open longer than two weeks;
+   - projects whose `main` holds a security fix that production has not deployed.
+
+## Measuring
+
+1. **CI minutes are watched, not guessed:** `ci-check` reports billed minutes per project each week. That needs the `user` scope on `gh`, which is your login step.
+2. **A change to CI is measured before and after** on a real project, for a code push, a content push and three quick pushes.
+3. **The suite's slowest files and its flaky tests** are printed on every run and reviewed in `/review`.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# tests/ci-changes.sh — lib/ci/ci-changes.sh and lib/ci/ci-green.sh against throwaway git repos
-# and a stub gh.
+# tests/ci-changes.sh — lib/ci/ci-changes.sh against throwaway git repos and a stub gh. (The deploy
+# gate, lib/ci/ci-green.sh, has its own test: tests/ci-green.sh.)
 #
 # Usage: ./tests/ci-changes.sh
 #
@@ -16,8 +16,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHANGES="$ROOT/lib/ci/ci-changes.sh"
-GREEN="$ROOT/lib/ci/ci-green.sh"
-[ -x "$CHANGES" ] && [ -x "$GREEN" ] || { echo "lib/ci scripts are not executable" >&2; exit 1; }
+[ -x "$CHANGES" ] || { echo "lib/ci/ci-changes.sh is not executable" >&2; exit 1; }
 command -v jq >/dev/null || { echo "jq is required" >&2; exit 1; }
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cc-ci-changes-test.XXXXXX")"
@@ -60,7 +59,7 @@ export PATH="$STUBS:$PATH"
 
 # A hermetic git, with nothing inherited from a hook that may be running us.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-unset GITHUB_OUTPUT GITHUB_REPOSITORY CI_SKIP CI_KEEP CI_WORKFLOW CI_LIMIT EVENT BRANCH BASE_BRANCH STUB_GH_FAIL
+unset GITHUB_OUTPUT GITHUB_REPOSITORY CI_SKIP CI_KEEP CI_CONFIG CC_CI CI_WORKFLOW CI_LIMIT EVENT BRANCH BASE_BRANCH STUB_GH_FAIL
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 
@@ -96,9 +95,6 @@ changes() {
 }
 expect_code() { # <true|false> <label>
   if [ "$OUT" = "code=$1" ]; then ok "$2"; else bad "$2 (got '$OUT': $LOG)"; fi
-}
-expect_rc() { # <code> <label>
-  if [ "$RC" -eq "$1" ]; then ok "$2"; else bad "$2 (rc=$RC: $LOG)"; fi
 }
 mark_green() { printf '%s completed success\n' "$1" >> "$STUB_RUNS"; }
 reset_runs() { : > "$STUB_RUNS"; : > "$STUB_LOG"; }
@@ -217,38 +213,6 @@ mkdir -p "$REPO/docs"; : > "$REPO/docs/x.md"   # a stray file a bare * could exp
 changes; expect_code false "docs/only.md is notes"
 rm -f "$REPO/docs/x.md"
 
-# ---- ci-green ----
-case_ "(14) ci-green: green on exactly that commit"
-HEADSHA="$(g rev-parse HEAD)"
-green() { LOG="$(cd "$REPO" && "$GREEN" "$@" 2>&1)"; RC=$?; }
-reset_runs; printf '%s completed success\n' "$HEADSHA" > "$STUB_RUNS"
-green; expect_rc 0 "HEAD green: exit 0"
-green "$HEADSHA"; expect_rc 0 "named commit green: exit 0"
-
-case_ "(15) ci-green: not green"
-reset_runs; printf '%s completed failure\n' "$HEADSHA" > "$STUB_RUNS"
-green; expect_rc 1 "red: exit 1"
-case "$LOG" in *failure*) ok "names the failure" ;; *) bad "log: $LOG" ;; esac
-reset_runs; printf '%s in_progress \n' "$HEADSHA" > "$STUB_RUNS"
-green; expect_rc 1 "still running: exit 1"
-reset_runs; printf '%s completed success\n' "$A" > "$STUB_RUNS"
-green; expect_rc 1 "green on another commit only: exit 1"
-case "$LOG" in *"no run found"*) ok "says no run" ;; *) bad "log: $LOG" ;; esac
-reset_runs; printf '%s completed success\n' "$A" > "$STUB_RUNS"
-green "$A"; expect_rc 0 "an older commit named explicitly is judged on its own run"
-
-case_ "(16) ci-green: cannot tell, bad input, dirty tree"
-reset_runs
-STUB_GH_FAIL=1 green; expect_rc 3 "gh fails: exit 3, no guess"
-green not-a-commit; expect_rc 2 "unknown commit: exit 2"
-green --nope; expect_rc 2 "unknown option: exit 2"
-printf '%s completed success\n' "$HEADSHA" > "$STUB_RUNS"
-echo dirty >> "$REPO/LICENSE"
-green; expect_rc 0 "dirty tree is fine without --clean"
-green --clean; expect_rc 1 "--clean refuses a dirty tree"
-g checkout -q -- LICENSE
-green --clean; expect_rc 0 "--clean passes on a clean tree"
-
 case_ "(17) a pull request's first run: the base branch's green run counts"
 # HEAD_NOTES's history: A (code, green on main) then notes only. The feature branch has no run yet.
 g checkout -q -b pr-first "$HEAD_NOTES"
@@ -264,9 +228,27 @@ if [ "$(grep -c -- '--branch main' "$STUB_LOG")" -eq 1 ]; then ok "BASE_BRANCH e
 g checkout -q -
 
 case_ "(18) --help prints the header and exits 0"
-for s in "$CHANGES" "$GREEN"; do
-  if "$s" --help | grep -q 'Exit codes'; then ok "$(basename "$s") --help"; else bad "$(basename "$s") --help"; fi
-done
+if "$CHANGES" --help | grep -q 'Exit codes'; then ok "ci-changes.sh --help"; else bad "ci-changes.sh --help"; fi
+
+case_ "(19) the project's .github/ci/config is the definition of content"
+g checkout -q main
+CFG_BASE="$(g rev-parse HEAD)"
+reset_runs; mark_green "$CFG_BASE"
+commit "n" data/export.csv notes.txt
+changes; expect_code true "without a config: a .csv and a .txt are code"
+mkdir -p "$REPO/.github/ci"
+printf "CC_CI=1\nCI_SKIP='*.md docs/* data/* *.txt'\nCI_KEEP='src/*'\n" > "$REPO/.github/ci/config"
+changes; expect_code false "the repo's config skips data/ and *.txt"
+case "$LOG" in *"since ${CFG_BASE:0:9}"*) ok "still names the base" ;; *) bad "log: $LOG" ;; esac
+CI_SKIP='*.md' changes; expect_code true "CI_SKIP in the environment wins over the config"
+CI_SKIP='*.md docs/* data/* *.txt' CI_KEEP='data/*' changes; expect_code true "CI_KEEP in the environment wins over the config"
+(cd "$REPO" && mkdir -p sub && cd sub && : > "$OUTFILE" && GITHUB_OUTPUT="$OUTFILE" "$CHANGES" > /dev/null 2>&1); OUT="$(cat "$OUTFILE")"
+expect_code false "run from a folder below the repository's top: the same config"
+printf "CI_SKIP='*.md'\nCI_KEEP=''\n" > "$WORK/cfg-narrow"
+CI_CONFIG="$WORK/cfg-narrow" changes; expect_code true "CI_CONFIG names another file"
+RC=0; LOG="$(cd "$REPO" && CI_CONFIG="$WORK/nope" GITHUB_OUTPUT="$OUTFILE" "$CHANGES" 2>&1)" || RC=$?
+if [ "$RC" -eq 5 ]; then ok "a CI_CONFIG that is not there: exit 5"; else bad "missing CI_CONFIG: rc=$RC ($LOG)"; fi
+rm -rf "$REPO/.github" "$REPO/sub"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

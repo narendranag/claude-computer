@@ -2,19 +2,21 @@
 
 ## What it means
 
-CI runs only what a commit can affect. A change to notes does not run the code's tests, and a change to one pack does not wait for every other. "Green" has to stay trustworthy while it gets quicker, so a deploy still waits for CI to be green on that exact commit.
+CI runs only what a commit can affect. A change to notes does not run the code's tests, and a change to one pack does not wait for every other. "Green" has to stay trustworthy while it gets quicker, so a deploy still needs CI to vouch for what ships.
 
 ## Why
 
-Checks that take long, or that run for changes they cannot affect, get skipped, bypassed or ignored. The product keeps them short in the open: a commit is compared with the last one that was green, not with its parent, so a green run vouches for everything up to it, and a commit after a red run still runs whatever the red one needed.
+Checks that take long, or that run for changes they cannot affect, get skipped, bypassed or ignored. The product keeps them short in the open: a commit is compared with the last one that was green, not with its parent, so a green run vouches for everything up to it, and a commit after a red run still runs whatever the red one needed. A change to notes starts no run at all, and the deploy gate does not need one.
 
 ## How the product does it
 
-- `lib/ci/ci-changes.sh` compares HEAD with the nearest ancestor that has a green `ci` run. If only notes or data changed, the code jobs are skipped and the Markdown check still runs. With nothing safe to compare against, everything runs. A repo says what counts as notes with `CI_SKIP` and `CI_KEEP`.
-- `lib/ci/ci-green.sh <commit>` is the deploy gate: it exits 0 only if CI is green on that commit. The `just deploy` recipe of each web scaffold calls the scaffold's own copy.
+- A workflow's `paths` filter keeps content (notes, docs) from starting a run. `.github/ci/config` (`CI_SKIP` and `CI_KEEP`, read by `lib/ci/ci-lib.sh`) is the one definition of content that the filter, the scripts and the deploy gate share.
+- `lib/ci/ci-changes.sh` is for a workflow that cannot use a filter, as this repository's own cannot (it has a required check): it compares HEAD with the nearest ancestor that has a green `ci` run, and skips the code jobs when only content changed. With nothing safe to compare against, everything runs.
+- `lib/ci/ci-green.sh` is the deploy gate. It takes the nearest ancestor of HEAD with a green `push` or by-hand run of `ci` on `main`, and passes if everything since is content; otherwise it prints the command for a fresh run. Where `new-app` copies it, `just deploy` calls the copy.
+- `lib/ci/test-change.sh` fails a commit that changes or deletes lines in an existing test, or adds a skip, without a `Test-change:` trailer.
 - `lib/ci/shard.sh` deals the tests into four parallel shards, balanced by the seconds in `lib/ci/test-weights.txt`.
 - Every CI file the product generates uses the same scripts: `new-app` scaffolds, `new-tool`, packs.
 - `brains-audit` flags a brain whose CI runs everything on every push.
 - The `pre-push` hook runs the checks that cover what you are pushing, so a broken push stops on your Mac.
 
-The rule is in [`DEV-GUIDELINES.md`](../DEV-GUIDELINES.md), in the CI row.
+The standard is [`CI.md`](../CI.md); the short form is in [`DEV-GUIDELINES.md`](../DEV-GUIDELINES.md), in the CI row.

@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Added
+
+- **`docs/CI.md`, and the CI scripts it describes.** `lib/ci/ci-lib.sh` reads one `.github/ci/config` (`CC_CI`, `CI_SKIP`, `CI_KEEP`, `CORE_PATHS` and the test budgets, with the environment overriding the file), `lib/ci/test-change.sh` checks that a commit which changes an existing test, or adds a skip, carries a `Test-change:` trailer, and the deploy gate, `lib/ci/ci-green.sh`, accepts a content-only change since a green run on `main` instead of requiring a run on the exact commit. It also refuses unless `HEAD` is `origin/main`, and no longer takes a commit argument. The scaffolds move to the new model in the next change; until then a scaffold's copy of `ci-changes.sh` or `ci-green.sh` needs `ci-lib.sh` beside it.
+
 ### Fixed
 
 - **A pull request's first CI run no longer runs everything when only notes changed.** `lib/ci/ci-changes.sh` looked for green runs on the pull request's own branch, and a new branch has none, so every first run ran every job. It now also counts the green runs of `BASE_BRANCH` (the pull request's base, or the default branch on a push), which the template's workflow and the app scaffolds' shared CI pass in. A project made before this keeps its own copy of the script: copy `lib/ci/ci-changes.sh` over `.github/ci/ci-changes.sh` and add the `BASE_BRANCH` line to the `changes` step.

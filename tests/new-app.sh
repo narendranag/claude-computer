@@ -1,3 +1,4 @@
+  cmp -s "$d/.github/ci/ci-lib.sh" "$ROOT/lib/ci/ci-lib.sh" && ok "ci-lib.sh is beside ci-changes.sh, identical to lib/ci/" || bad "ci-lib.sh missing or differs from lib/ci/"
 #!/usr/bin/env bash
 # tests/new-app.sh — bin/new-app for the core's one target, cli, against stand-ins for the stack scaffolder, then
 # the result against the brain standard. web, ssr and site belong to the app-cloudflare pack (its test is

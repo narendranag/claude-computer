@@ -24,6 +24,8 @@ default 2
 3 tests/contracts.sh
 3 tests/session-open.sh
 3 tests/ci-changes.sh
+10 tests/ci-green.sh
+13 tests/test-change.sh
 3 tests/brains-audit.sh
 3 tests/dashboard.sh
 3 tests/pre-push.sh
