@@ -34,7 +34,7 @@ ROOT="$PWD"
 command -v uv > /dev/null || { echo "uv is required (the tools are uv scripts)" >&2; exit 1; }
 command -v jq > /dev/null || { echo "jq is required" >&2; exit 1; }
 REAL_UV="$(command -v uv)"
-HAVE_RUBY=0; command -v ruby > /dev/null && HAVE_RUBY=1
+export HAVE_RUBY=0; command -v ruby > /dev/null && HAVE_RUBY=1
 HAVE_JUST=0; command -v just > /dev/null && HAVE_JUST=1
 
 WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-new-app-test.XXXXXX")" && pwd -P)"
