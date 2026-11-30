@@ -6,7 +6,7 @@
 
 ## Now
 
-- [ ] **Resume here:** the testing and CI standard is on `main` (#73–#83, 2026-11-30), unreleased. Next: the owner's word on a release (1.1.0: new tools `ci-check` and `ci-sync`, scaffolds on `CC_CI=1`), then the monthly fleet study. #1.0
+- [ ] **Resume here:** 1.1.0 is out (2026-11-30): the testing and CI standard, tagged, released (Latest), the site live with `ci-check` and `ci-sync` on The Stack. Next: the four follow-ups under Later, then the monthly fleet study. #1.0
 
 ## Next
 
@@ -25,6 +25,7 @@
 
 ## Done
 
+- [x] 1.1.0 released: #85 merged, `v1.1.0` tagged, a GitHub Release marked Latest, the site synced, previewed and live on the owner's word. #release ✅ 2026-11-30
 - [x] Testing and CI standard, from the fleet study (2026-11-30), ten PRs: `docs/TESTING.md` (#74), the `testing` skill and `tests/skills.sh` (#76), the agents carry the rules (#75), `docs/CI.md` and `lib/ci/` (#77), every scaffold on `CC_CI=1` (#79), app-cloudflare's test layout, budgets and deploy-time E2E (#82), `mutate-review` and the flaky report (#83), app-native (#80), `ci-sync` with `--app-dir` and 1.0.0 workflows recognised (#81), `ci-check` (#78). Decisions: one-job CI behind a paths filter for scaffolds, `CC_CI`, a core `ci-check` (owner). #ci #testing ✅ 2026-11-30
 - [x] 1.0 release, site — sync `../claude-computer-site` (the installer serves 1.0, the front page carries the story and key ideas), preview, deploy on the owner's word. #1.0 #release #site ✅ 2026-11-30
 - [x] 1.0 release — the blog post goes out after the release, with its principles link on `main` (blog brain). #1.0 #release ✅ 2026-11-30
