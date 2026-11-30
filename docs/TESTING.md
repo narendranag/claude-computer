@@ -1,6 +1,6 @@
 # Testing
 
-How projects made with claude-computer write and run their tests. This document is the source. The `testing` skill is built from it for agents to load; if the two disagree, this document wins and the skill is rebuilt. How CI and the gates run the tests: [`CI.md`](CI.md).
+How projects made with claude-computer write and run their tests. This document is the source. The `testing` skill is built from it for agents to load; if the two disagree, this document wins and the skill is rebuilt. To change the rules, change this document first, then the skill, then the `built_from_sha256` in the skill's front matter (`shasum -a 256 docs/TESTING.md`); `tests/skills.sh` fails until the hash matches. How CI and the gates run the tests: [`CI.md`](CI.md).
 
 **The principle:** tests check behaviour against the real thing, cover the edges, and would fail if the code were wrong. The cheap ones run on every push; the full suite runs once, just before anything ships. A changed test is always visible, and someone other than its author reads why.
 
