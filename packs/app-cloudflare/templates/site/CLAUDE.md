@@ -19,7 +19,7 @@ Deviations from DEV-GUIDELINES: _none_
 
 ## Run
 
-`just setup` · `just run` (http://localhost:4321) · `just test` · `just e2e` · `just e2e-full` · `just lint` · `just preview` · `just deploy`
+`just setup` · `just run` (http://localhost:4321) · `just test` · `just e2e` · `just e2e-full` · `just mutate-review` · `just lint` · `just preview` · `just deploy`
 
 ## Tests
 
@@ -29,6 +29,7 @@ Load the `testing` skill before you write or change a test; the rules are in `do
 - `e2e/critical.spec.ts` holds the `@critical` tests, each page checked with axe. CI runs `--grep @critical` (Chromium on a pull request, Chromium and WebKit on `main`).
 - `just test` runs the unit project, then checks each file's time against its budget (1 s a unit file, 60 s a run; `.github/ci/config`). A file that is slow on purpose says `// budget: breadth — <why>` in its first lines.
 - A commit that changes an existing test, a snapshot or a test config carries a `Test-change: <why>` trailer; the pre-push hook and CI check it. Never skip a test or add `.only`; never raise retries.
+- Before merging a change to a core path (`CORE_PATHS` in `.github/ci/config`: sign-in, scoping, keys, payments), run `just mutate-review`: it mutates only the changed lines and prints each survivor as `file:line mutator original → replacement` with the tests that cover it. Read each one: a new test derived from the spec, or `// Stryker disable next-line <mutator>: <reason>` that the main session approves. A NoCoverage it reports as a fault in the run is not a missing test. A test that passes only on retry makes CI open a `flaky` issue: fix the test, never raise retries.
 
 ## Health
 

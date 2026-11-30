@@ -28,6 +28,8 @@
     "@cloudflare/vite-plugin": "^1",
     "@cloudflare/workers-types": "^5",
     "@playwright/test": "__PLAYWRIGHT_VERSION__",
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6",

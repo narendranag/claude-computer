@@ -13,3 +13,6 @@ backups/
 test-results/
 playwright-report/
 playwright/.cache/
+# mutate-review (scripts/mutate-review.sh): Stryker's sandbox, its JSON report and its incremental file
+.stryker-tmp/
+/reports/

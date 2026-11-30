@@ -15,7 +15,7 @@
 # (packs/<pack>/templates/<type> for the five pack targets: README.md, CLAUDE.md, TASKS.md, justfile, …) →
 # substitute __NAME__ → (mobile, desktop) app id placeholder, Biome formats what the scaffolder wrote once →
 # docs/ → CI version 1 (docs/CI.md: .github/workflows/ci.yml, .github/ci/config, dependabot.yml and its own copy of
-# lib/ci/ci-lib.sh and test-change.sh; ci-green.sh and the pack's test-budget.mjs and e2e-deploy.sh too where
+# lib/ci/ci-lib.sh and test-change.sh; ci-green.sh and the pack's test-budget.mjs, e2e-deploy.sh, mutate-review.sh and flaky-report.sh too where
 # `just deploy` exists) → the secret-scan pre-commit hook
 # and the pre-push gate (.githooks/, core.hooksPath) → first commit → gh repo create --private --push. The result
 # meets the brain standard (docs/DEV-GUIDELINES.md, "Every brain has"): `brains-audit` finds nothing.
@@ -232,12 +232,12 @@ if [ "$dry" -eq 0 ]; then
   done
   if [ "$is_app" -eq 1 ]; then
     cp "$(cc_product_path lib/ci/ci-green.sh)" "$dir/.github/ci/ci-green.sh" || cc_die "$EX_FAIL" "could not copy ci-green.sh"
-    # The test budget and the deploy-time E2E script are the pack's, the same for web, ssr and site.
+    # The test budget, the deploy-time E2E script, the mutation review and the flaky report are the pack's, the same for web, ssr and site.
     mkdir -p "$dir/scripts"
-    for f in test-budget.mjs e2e-deploy.sh; do
+    for f in test-budget.mjs e2e-deploy.sh mutate-review.sh flaky-report.sh; do
       cp "$(cc_product_path "packs/app-cloudflare/templates/scripts/$f")" "$dir/scripts/$f" || cc_die "$EX_FAIL" "could not copy $f"
     done
-    chmod +x "$dir"/scripts/e2e-deploy.sh "$dir"/scripts/test-budget.mjs
+    chmod +x "$dir"/scripts/*
   fi
   chmod +x "$dir"/.github/ci/*.sh
   # Dependabot: Actions, then the stack's packages (Playwright is pinned, so the bot leaves it where there is one).
