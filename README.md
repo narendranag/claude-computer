@@ -100,7 +100,7 @@ Add them one at a time, `claude-computer pack add research`, and so on. Each say
 - **What you build goes live on Cloudflare.** `new-app web`, `ssr` or `site` makes a project on Workers and D1, with CI and a `deploy` that refuses unless CI is green on that commit.
 - **Phone and desktop apps too.** `new-app mobile` (Expo) and `new-app desktop` (Tauri v2), built and tested with no store account.
 - **The console becomes your start page.** Home gains clocks for the zones you work across, a grid of every brain with its Now count, dashboard and buttons to open it, one search box, and your calendar with the google pack. A live page maps every Claude session around a hub, with its subagents, the messages between sessions and today's cost from `ccusage`. Reading your browser's bookmarks and history is off until you turn it on.
-- **More than one machine.** `fleet add` puts another Mac or a headless box in `docs/FLEET.md`, `fleet check` compares it with a read-only probe over ssh, and the console's This Mac page lists every machine. With the homepage pack, the live page also shows each device on your tailnet.
+- **More than one machine.** `fleet add` puts another Mac or a headless box in `docs/FLEET.md`, `fleet check` compares it with a read-only probe over ssh, and the console's This Mac page lists every machine. With the homepage pack, Home also shows each device on your tailnet.
 
 Every pack is a folder in the release you can read first, and `pack remove NAME` takes it off again: its tools, skills and jobs go, and your packages, secrets and machine record stay.
 
