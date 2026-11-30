@@ -1,0 +1,27 @@
+# .github/ci/config — this project's CI tuning (docs/CI.md). Plain shell: assignments only. ci-sync never overwrites it.
+#
+# CC_CI is the version of the shared CI files this project carries: .github/ci/*.sh, the workflow, the pre-push hook
+# and dependabot.yml. new-app and ci-sync write it.
+CC_CI=__CC_CI__
+#
+# What counts as content: shell `case` globs, space separated, `*` crosses `/`. A change that is only content never
+# starts a run (the `paths` filter in .github/workflows/ci.yml says the same) and needs no fresh CI to deploy
+# (.github/ci/ci-green.sh). CI_KEEP wins over CI_SKIP: Markdown that a build, a test or a content collection reads is
+# code. A file that matches neither is code, so the safe mistake is a longer CI_KEEP. Keep the workflow's `paths` list
+# in step with these two; claude-computer's tests check the scaffolds.
+CI_SKIP='__CI_SKIP__'
+CI_KEEP='__CI_KEEP__'
+#
+# The paths a change must pass mutate-review before it merges (space separated globs): sign-in, scoping, keys,
+# payments. Empty: none yet.
+CORE_PATHS=''
+#
+# The time budgets (docs/TESTING.md, "Speed and reliability"): seconds per unit file, per integration file and for the
+# whole run, and which files are integration tests (space separated globs; `*` crosses `/`). Where a stack has a budget
+# script (the cli scaffold's scripts/test_budget.py), `just test` enforces them on your machine and CI only prints
+# them. These are the defaults; uncomment one to change it. A file that is slow on
+# purpose says so in its first lines: `# budget: breadth — <why>`.
+# TEST_BUDGET_UNIT_S=1
+# TEST_BUDGET_INTEGRATION_S=10
+# TEST_BUDGET_RUN_S=60
+# CI_INTEGRATION_GLOB='__CI_INTEGRATION_GLOB__'

@@ -1,8 +1,10 @@
 # justfile — setup / test / lint / run / deploy are the contract every repo keeps.
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-# Install the packages, write the first migration from src/worker/db/schema.ts, apply it to the local D1.
+# Turn on the git hooks in .githooks/ (the secret scan and the pre-push gate), install the packages, write the first
+# migration from src/worker/db/schema.ts, apply it to the local D1.
 setup:
+    git config core.hooksPath .githooks
     pnpm install
     pnpm db:generate
     pnpm db:migrate:local
@@ -21,6 +23,12 @@ lint:
     pnpm lint
     pnpm typecheck
     docs-build --check docs
+
+# What the pre-push hook runs, on the commit being pushed: lint, types and the unit tests.
+pre-push:
+    pnpm lint
+    pnpm typecheck
+    pnpm test
 
 e2e:
     pnpm exec playwright test

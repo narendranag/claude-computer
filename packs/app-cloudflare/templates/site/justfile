@@ -1,7 +1,9 @@
 # justfile — setup / test / lint / run / deploy are the contract every repo keeps.
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
+# Turn on the git hooks in .githooks/ (the secret scan and the pre-push gate), install the packages.
 setup:
+    git config core.hooksPath .githooks
     pnpm install
 
 # The site in workerd: http://localhost:4321
@@ -17,6 +19,11 @@ test:
 lint:
     pnpm lint
     docs-build --check docs
+
+# What the pre-push hook runs, on the commit being pushed: lint and the unit tests.
+pre-push:
+    pnpm lint
+    pnpm test
 
 e2e:
     pnpm exec playwright test

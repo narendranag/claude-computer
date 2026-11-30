@@ -1,0 +1,4 @@
+    # Playwright is pinned to one version (each wants its own browser build) and bumped on purpose, so the bot leaves it.
+    ignore:
+      - dependency-name: "@playwright/test"
+      - dependency-name: "playwright"

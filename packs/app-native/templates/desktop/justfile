@@ -1,6 +1,8 @@
 # justfile — setup / test / lint / run are the contract every repo keeps.
 
+# Turn on the git hooks in .githooks/ (the secret scan and the pre-push gate), install the packages.
 setup:
+    git config core.hooksPath .githooks
     pnpm install
 
 dev:
@@ -15,6 +17,12 @@ lint:
 
 typecheck:
     pnpm typecheck
+
+# What the pre-push hook runs, on the commit being pushed: lint, types and the unit tests.
+pre-push:
+    pnpm lint
+    pnpm typecheck
+    pnpm test
 
 run: dev
 

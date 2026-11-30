@@ -1,4 +1,3 @@
-  cmp -s "$d/.github/ci/ci-lib.sh" "$ROOT/lib/ci/ci-lib.sh" && ok "ci-lib.sh is beside ci-changes.sh, identical to lib/ci/" || bad "ci-lib.sh missing or differs from lib/ci/"
 #!/usr/bin/env bash
 # tests/new-app.sh — bin/new-app for the core's one target, cli, against stand-ins for the stack scaffolder, then
 # the result against the brain standard. web, ssr and site belong to the app-cloudflare pack (its test is
@@ -15,12 +14,13 @@
 #
 # Cases, per target: (1) the files the brain standard asks of every brain and of a code brain · (2) no
 # placeholder left · (3) the pre-commit hook is in the repo, executable, and core.hooksPath names it ·
-# (4) the workflow parses, the code jobs are gated on `changes`, the Markdown job is not, and the scheduled
-# run exists · (5) .github/ci/ci-changes.sh is byte-identical to lib/ci/ci-changes.sh, and ci-green.sh
-# is absent (the core's targets have no `just deploy`) · (6) the justfile parses ·
-# (7) `brains-audit` on the scaffold, registered in a throwaway CC_HOME, finds nothing. Then: the cli's
-# code runs on argparse alone and the stub shows no Typer or Rich; --dry-run changes nothing; a run with
-# a remote asks gh for a private repo.
+# (4) CI version 1 (docs/CI.md): everything in tests/lib/scaffold-ci.sh, which the pack targets' tests share: one
+# job, a `paths` filter that agrees with .github/ci/config, the pre-push hook, dependabot.yml, the scripts copied
+# from lib/ci/ (no ci-green.sh: the core's targets have no `just deploy`) · (5) the justfile parses ·
+# (6) `brains-audit` on the scaffold, registered in a throwaway CC_HOME, finds nothing, reads CC_CI 1 and the
+# pre-push hook as on. Then: the cli's code runs on argparse alone and the stub shows no Typer or Rich; its tests
+# are in tests/unit and tests/integration, with the budget script; --dry-run changes nothing; a run with a remote
+# asks gh for a private repo.
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -105,23 +105,8 @@ PATH="$STUBS:$ROOT/bin:$PATH"
 OUT="$WORK/out.txt"
 run() { "$@" > "$OUT" 2> "$WORK/err.txt"; }
 
-# The structural check on a workflow: it parses, `changes` and `docs` exist, `docs` has no `needs`, and
-# every other job needs `changes` and runs only when its `code` output is true.
-CHECK_YAML="$WORK/check.rb"
-cat > "$CHECK_YAML" << 'EOF'
-require 'yaml'
-d = YAML.load_file(ARGV[0])
-jobs = d['jobs'] or abort 'no jobs'
-abort 'no changes job' unless jobs['changes']
-abort 'no docs job' unless jobs['docs']
-abort 'the docs job must run every time' if jobs['docs'].key?('needs') || jobs['docs'].key?('if')
-code = jobs.reject { |k, _| %w[changes docs].include?(k) }
-abort 'no code job' if code.empty?
-code.each do |k, j|
-  abort "#{k} is not gated on changes" unless j['needs'] == 'changes' && j['if'].to_s.include?("needs.changes.outputs.code == 'true'")
-end
-puts 'ok'
-EOF
+# The CI files every scaffold has (docs/CI.md), shared with the pack targets' tests.
+. tests/lib/scaffold-ci.sh
 
 TOML="$CC_HOME/brains.toml"
 : > "$TOML"
@@ -140,7 +125,7 @@ target() {
   is "$(tail -1 "$OUT")" "$d" "prints the folder"
 
   for f in README.md CLAUDE.md TASKS.md DECISIONS.md .gitignore .editorconfig justfile \
-    .githooks/pre-commit .github/workflows/ci.yml .github/ci/ci-changes.sh; do
+    .githooks/pre-commit .github/workflows/ci.yml .github/ci/config .github/dependabot.yml; do
     has "$d" "$f"
   done
   for s in Now Next Later Done; do says "$d/TASKS.md" "## $s"; done
@@ -158,21 +143,8 @@ target() {
   says "$d/.githooks/pre-commit" "gitleaks"
   is "$(git -C "$d" status --porcelain | wc -l | tr -d ' ')" "0" "everything is committed"
 
-  # the workflow
-  ci="$d/.github/workflows/ci.yml"
-  says "$ci" "workflow_dispatch:"
-  says "$ci" "schedule:"
-  says "$ci" ".github/ci/ci-changes.sh"
-  says "$ci" "CI_SKIP:"
-  says "$ci" "CI_KEEP:"
-  if [ "$HAVE_RUBY" -eq 1 ]; then
-    is "$(ruby "$CHECK_YAML" "$ci" 2>&1)" "ok" "the workflow parses; the code jobs wait for changes, docs does not"
-  else
-    printf '    skip the workflow structure check: no ruby\n'
-  fi
-  cmp -s "$d/.github/ci/ci-changes.sh" "$ROOT/lib/ci/ci-changes.sh" && ok "ci-changes.sh is identical to lib/ci/" || bad "ci-changes.sh differs from lib/ci/"
-  [ -x "$d/.github/ci/ci-changes.sh" ] && ok "ci-changes.sh is executable" || bad "ci-changes.sh is not executable"
-  hasnt "$d" ".github/ci/ci-green.sh"
+  # CI version 1: the workflow, the config, the copied scripts, the hook, dependabot.yml, the justfile's pre-push
+  scaffold_ci "$d" "$t"
   lacks "$d/justfile" "ci-green"
   if [ "$HAVE_JUST" -eq 1 ]; then
     just --justfile "$d/justfile" --summary > "$OUT" 2>&1 && ok "the justfile parses" || bad "the justfile does not parse: $(head -c 300 "$OUT")"
@@ -189,6 +161,8 @@ target() {
   is "$(printf '%s' "$json" | jq -c '.[0].not_checked' 2> /dev/null)" '[]' "brains-audit: nothing unchecked"
   is "$(printf '%s' "$json" | jq -c '.[0].checks["fast-ci"].state' 2> /dev/null)" '"pass"' "brains-audit: fast CI passes"
   is "$(printf '%s' "$json" | jq -c '.[0].checks.hook.state' 2> /dev/null)" '"pass"' "brains-audit: the hook passes"
+  is "$(printf '%s' "$json" | jq -c '.[0].checks["ci-version"]' 2> /dev/null)" '{"state":"pass","note":"CC_CI=1"}' "brains-audit: reads CC_CI 1 from .github/ci/config"
+  is "$(printf '%s' "$json" | jq -c '.[0].checks["pre-push"].state' 2> /dev/null)" '"pass"' "brains-audit: the pre-push hook is on"
 }
 
 target cli
@@ -204,11 +178,17 @@ printf '\n(cli) the code runs on the standard library\n'
 d="$WORK/case-cli/demo-cli"
 has "$d" "src/demo_cli/__init__.py"
 hasnt "$d" "src/__PKG__"
-has "$d" "tests/test_cli.py"
-says "$d/tests/test_cli.py" "from demo_cli import main"
+hasnt "$d" "tests/test_cli.py"
+has "$d" "tests/unit/test_cli.py"
+has "$d" "tests/integration/test_cli_process.py"
+has "$d" "scripts/test_budget.py"
+says "$d/tests/unit/test_cli.py" "from demo_cli import main"
+says "$d/tests/unit/test_cli.py" "@pytest.mark.parametrize"
+says "$d/tests/integration/test_cli_process.py" "subprocess"
+lacks "$d/pyproject.toml" "rerun"
 lacks "$d/src/demo_cli/__init__.py" "typer"
 lacks "$d/src/demo_cli/__init__.py" "rich"
-python3 -m py_compile "$d/src/demo_cli/__init__.py" "$d/tests/test_cli.py" 2> "$WORK/err.txt" && ok "the code compiles" || bad "the code does not compile: $(cat "$WORK/err.txt")"
+python3 -m py_compile "$d/src/demo_cli/__init__.py" "$d/tests/unit/test_cli.py" "$d/tests/integration/test_cli_process.py" "$d/scripts/test_budget.py" 2> "$WORK/err.txt" && ok "the code compiles" || bad "the code does not compile: $(cat "$WORK/err.txt")"
 is "$(PYTHONPATH="$d/src" PYTHONDONTWRITEBYTECODE=1 python3 -c 'from demo_cli import main; raise SystemExit(main(["--json", "Ada"]))')" '{"greeting": "Hello, Ada"}' "main(['--json', 'Ada']) answers in JSON"
 is "$(PYTHONPATH="$d/src" PYTHONDONTWRITEBYTECODE=1 python3 -c 'from demo_cli import main; raise SystemExit(main(["--help"]))' | head -1 | cut -c1-6)" "usage:" "--help works"
 find "$d" -name __pycache__ -prune -exec rm -rf {} + 2> /dev/null

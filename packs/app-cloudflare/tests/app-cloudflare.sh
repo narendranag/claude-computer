@@ -13,8 +13,8 @@
 # wrangler installed, `lint` calls Biome, Playwright pinned to setup-tools.sh), wrangler.jsonc parses and has its
 # bindings, the health route's source names the bindings and secrets it requires, errors are off without
 # SENTRY_DSN, the justfile has dev/test/lint/deploy/smoke and `deploy` starts with the CI gate · (3) `deploy`
-# refuses when the gate fails, before any build or wrangler call · (4) the workflow parses, the code jobs wait for
-# changes · (5) brains-audit finds nothing · (6) Biome passes on the scaffold, when biome is installed · (7) the
+# refuses when the gate fails, before any build or wrangler call · (4) CI version 1: one job, a paths filter that agrees
+# with .github/ci/config, the hook, dependabot.yml (tests/lib/scaffold-ci.sh) · (5) brains-audit finds nothing · (6) Biome passes on the scaffold, when biome is installed · (7) the
 # health logic, run by node itself, names what is missing and answers 503 · (8) https-check's usage
 #
 # Exit codes: 0 every case passed · 1 a case failed
@@ -76,21 +76,8 @@ run() { "$@" > "$OUT" 2> "$ERR"; }
 
 PW="$(sed -n 's/^PLAYWRIGHT_VERSION="\([^"]*\)".*/\1/p' "$ROOT/setup-tools.sh")"
 
-CHECK_YAML="$WORK/check.rb"
-cat > "$CHECK_YAML" << 'EOF'
-require 'yaml'
-d = YAML.load_file(ARGV[0])
-jobs = d['jobs'] or abort 'no jobs'
-abort 'no changes job' unless jobs['changes']
-abort 'no docs job' unless jobs['docs']
-abort 'the docs job must run every time' if jobs['docs'].key?('needs') || jobs['docs'].key?('if')
-code = jobs.reject { |k, _| %w[changes docs].include?(k) }
-abort 'no code job' if code.empty?
-code.each do |k, j|
-  abort "#{k} is not gated on changes" unless j['needs'] == 'changes' && j['if'].to_s.include?("needs.changes.outputs.code == 'true'")
-end
-puts 'ok'
-EOF
+# The CI files every scaffold has (docs/CI.md), shared with the other targets' tests.
+. "$ROOT/tests/lib/scaffold-ci.sh"
 
 # ---------------------------------------------------------------- (1) the pack is off
 banner "(off) the pack is not turned on"
@@ -125,7 +112,7 @@ target() {
 
   for f in README.md CLAUDE.md TASKS.md DECISIONS.md .gitignore .editorconfig justfile package.json biome.json \
     wrangler.jsonc vitest.config.ts playwright.config.ts e2e/smoke.spec.ts test/health.test.ts \
-    .githooks/pre-commit .github/workflows/ci.yml .github/ci/ci-changes.sh .github/ci/ci-green.sh; do
+    .githooks/pre-commit .github/workflows/ci.yml .github/ci/config .github/ci/ci-green.sh .github/dependabot.yml; do
     has "$d" "$f"
   done
   left="$(grep -rIl -e '__NAME__' -e '__PKG__' -e '__CI_' -e '__PLAYWRIGHT_VERSION__' "$d" --exclude-dir=node_modules --exclude-dir=.git 2> /dev/null | tr '\n' ' ')"
@@ -134,9 +121,6 @@ target() {
   is "$(git -C "$d" status --porcelain | wc -l | tr -d ' ')" "0" "everything is committed"
   is "$(git -C "$d" config --get core.hooksPath)" ".githooks" "core.hooksPath names .githooks"
   is "$(wc -l < "$STUB_LOG" | tr -d ' ')" "0" "no pnpm, gh or wrangler call: the scaffold needs no network"
-  cmp -s "$d/.github/ci/ci-green.sh" "$ROOT/lib/ci/ci-green.sh" && ok "ci-green.sh is identical to lib/ci/" || bad "ci-green.sh differs from lib/ci/"
-  cmp -s "$d/.github/ci/ci-changes.sh" "$ROOT/lib/ci/ci-changes.sh" && ok "ci-changes.sh is identical to lib/ci/" || bad "ci-changes.sh differs from lib/ci/"
-  [ -x "$d/.github/ci/ci-green.sh" ] && ok "ci-green.sh is executable" || bad "ci-green.sh is not executable"
 
   # package.json: Biome and wrangler are installed by the project, and lint calls Biome
   is "$(jq -r '.scripts.lint' "$d/package.json")" "biome check ." "package.json: lint is biome check ."
@@ -212,17 +196,12 @@ target() {
   # the workflow
   ci="$d/.github/workflows/ci.yml"
   says "$ci" "workflow_dispatch:"
-  says "$ci" "schedule:"
-  says "$ci" ".github/ci/ci-changes.sh"
   says "$ci" "pnpm lint"
   says "$ci" "pnpm test"
   says "$ci" "pnpm build"
   says "$ci" "playwright test"
-  if [ "$HAVE_RUBY" -eq 1 ]; then
-    is "$(ruby "$CHECK_YAML" "$ci" 2>&1)" "ok" "the workflow parses; the code jobs wait for changes, docs does not"
-  else
-    printf '    skip the workflow structure check: no ruby\n'
-  fi
+  # CI version 1: one job, the paths filter and the config in agreement, the config, the hook, dependabot.yml
+  scaffold_ci "$d" "$t"
 
   # pnpm 10+ runs no install scripts it was not told to: without this, esbuild and workerd never fetch their binaries
   # and `vite dev` has no workerd (found by a real install, 2026-11-30)

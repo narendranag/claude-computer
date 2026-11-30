@@ -1,0 +1,17 @@
+# Dependabot (docs/CI.md, "Dependencies"): GitHub Actions weekly, app packages monthly with minor and patch in one
+# chore(deps) pull request, security fixes in a group of their own, majors as their own pull requests, and a 7-day
+# cooldown on version updates so a release that is pulled within a week never reaches you. A bot pull request is a
+# pull request: it runs the pull request lane, and you merge it.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      actions:
+        patterns: ["*"]

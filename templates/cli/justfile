@@ -1,14 +1,31 @@
 # justfile — setup / test / lint / run are the contract every repo keeps.
 
+# Install the packages and turn on the git hooks in .githooks/ (the secret scan and the pre-push gate).
 setup:
     uv sync
+    git config core.hooksPath .githooks
 
+# Every test, then the time budgets (.github/ci/config): a file over its budget fails here. CI prints them only.
 test:
-    uv run pytest
+    #!/usr/bin/env bash
+    set -euo pipefail
+    . .github/ci/ci-lib.sh
+    ci_load_config
+    junit="$(mktemp)"
+    trap 'rm -f "$junit"' EXIT
+    uv run pytest -o junit_family=xunit1 --junitxml="$junit"
+    python3 scripts/test_budget.py "$junit"
 
 lint:
     uv run ruff check . && uv run ruff format --check . && uv run pyright
     docs-build --check docs
+
+# What the pre-push hook runs, on the commit being pushed: lint, types and the unit tests.
+pre-push:
+    uv run ruff check .
+    uv run ruff format --check .
+    uv run pyright
+    uv run pytest tests/unit
 
 run *args:
     uv run __NAME__ {{args}}

@@ -1,51 +1,52 @@
+# CI is one job (docs/CI.md): the test-change check and the Markdown check first, then the stack's lint, tests and
+# build. A deploy needs a green run of this workflow, named `ci` (.github/ci/ci-green.sh looks it up by file name).
+#
+# Content never starts a run. `paths` says what CI_SKIP and CI_KEEP in .github/ci/config say: GitHub tries the
+# patterns in order, a `!` pattern removes a file and a later pattern puts it back, so "everything, minus the notes,
+# plus the code the notes folders hold" is exact. A run starts when any changed file ends up included. (`paths-ignore`
+# cannot put a file back, so it cannot say CI_KEEP.) Keep the two in step; a test in claude-computer checks the
+# scaffolds. No required status checks on a repository with this filter: a skipped workflow reports nothing, so a
+# required check would wait forever.
 name: ci
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]
+    paths:
+__CI_PATHS__
   pull_request:
+    paths:
+__CI_PATHS__
   workflow_dispatch:
-  schedule:
-    - cron: "17 3 * * *"
 
-# actions: read lets the changes job ask which commits already have a green run.
 permissions:
   contents: read
   actions: read
 
+# A newer push to a branch replaces the run in progress. On main every commit gets a group of its own, so no run is
+# cancelled behind another: the deploy gate looks for the nearest green run on main.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
-  # CI runs only what a commit can affect. This job compares HEAD with the nearest ancestor that already
-  # has a green run; if only notes changed since, the code jobs are skipped (a skipped job leaves the
-  # run green, so .github/ci/ci-green.sh still holds) and only the docs job runs. No green ancestor,
-  # HEAD already green, gh failing, a nightly or by-hand run: everything runs. CI_SKIP lists the notes;
-  # CI_KEEP lists what is code even when it matches CI_SKIP, and wins. A file in neither list is code.
-  changes:
-    name: changes
+  check:
+    name: check
     runs-on: ubuntu-latest
-    outputs:
-      code: ${{ steps.diff.outputs.code }}
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      # fetch-depth 0: the test-change check reads each pushed commit and its parent.
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - id: diff
+      # Cheapest first: a changed test without its Test-change: trailer stops the run before anything installs. This
+      # is the real gate: a squash merge or a skipped hook can get past the pre-push check.
+      - name: Test-change check
+        run: .github/ci/test-change.sh "$BASE" "$HEAD_SHA"
         env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          BRANCH: ${{ github.head_ref || github.ref_name }}
-          BASE_BRANCH: ${{ github.base_ref || github.event.repository.default_branch }}
-          CI_SKIP: "__CI_SKIP__"
-          CI_KEEP: "__CI_KEEP__"
-        run: .github/ci/ci-changes.sh
-
-  # The one check that always runs, including when only notes changed.
-  docs:
-    name: docs
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Markdown is Prettier-formatted
         env:
           PRETTIER_VERSION: "3.6.2"
         run: npx --yes "prettier@${PRETTIER_VERSION}" --check README.md CLAUDE.md TASKS.md DECISIONS.md
-
