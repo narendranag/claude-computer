@@ -9,7 +9,7 @@ One small server, standard library only, that reads brains.toml, each brain's TA
 the summaries and the notify log, and draws them in the one fixed design (claude/DESIGN.md). It owns no
 data: if it is down, nothing is lost, and every file is still there. Pages: Home (/), Dashboards
 (/dashboards, /dashboards/<brain>), Tasks (/tasks, /tasks/<brain>), Sessions (/sessions), This Mac (/mac)
-and /state.json. Every block shows its reader's status (missing, stale, broken, newer) in place of data when
+and /state.json; with the homepage pack on, a richer Home and /live (packs/homepage/lib/homepage.py). Every block shows its reader's status (missing, stale, broken, newer) in place of data when
 it is not ok. A button is one POST to /act that runs one whitelisted command (questions, tasks, session-open,
 open) and shows an Undo for 10 s; the same command is one you could type (docs/CONSOLE.md lists them).
 
@@ -25,7 +25,8 @@ Usage:
           --watch also checks the sessions every 30 s and sends `notify --urgent` once when one has been
           blocked for 5 minutes
   open    start a detached server if nothing answers on the port, wait until it does, then open PAGE in the
-          browser: home (default), dashboards, tasks, sessions, mac, dashboards/<brain> or tasks/<brain>. The first
+          browser: home (default), dashboards, tasks, sessions, mac, dashboards/<brain> or tasks/<brain>, and live
+          with the homepage pack on. The first
           time it also prints one line on how to make Home the browser's start page, by hand
   state   print what the pages are built from, with no server; --json prints all of it
   stop    stop the server that serve or open started (its pid is in $CC_STATE/console.pid)
@@ -59,6 +60,7 @@ import html
 import functools
 import hmac
 import http.client
+import importlib.util
 import json
 import os
 import re
@@ -98,6 +100,7 @@ PAGES = ("home", "dashboards", "tasks", "sessions", "mac")
 NAV = (("Home", "/", "home"), ("Dashboards", "/dashboards", "dashboards"), ("Tasks", "/tasks", "tasks"),
        ("Sessions", "/sessions", "sessions"), ("This Mac", "/mac", "mac"))
 WORD = {"ok": "ok", "missing": "missing", "stale": "stale", "broken": "broken", "newer": "newer version"}
+PACK_PAGES = ("live",)  # pages the homepage pack adds, when it is on
 
 
 def die(code: int, msg: str):
@@ -128,6 +131,46 @@ def safe(fn, *args, empty=None, label: str = "file") -> contracts.Read:
         return fn(*args)
     except Exception as e:  # noqa: BLE001 - a page must still draw
         return contracts.Read(contracts.BROKEN, empty, f"{label}: could not be read ({type(e).__name__})")
+
+
+# ---------------------------------------------------------------- the homepage pack
+# With the pack off nothing below changes a page. With it on, packs/homepage/lib/homepage.py is loaded (once, until
+# one of its files changes) and adds a nav link, a stylesheet, a script, a richer Home and the /live page. It gets
+# this module as `ui` to draw with, and adds no action, no POST and no source the Content-Security-Policy lacks.
+
+_PACK: dict = {"key": None, "mod": None, "css": "", "js": "", "error": ""}
+
+
+def pack_on(name: str) -> bool:
+    return name in (safe(cc_packs.read_enabled, empty=[], label="packs.toml").data or [])
+
+
+def homepage():
+    """The homepage pack's module when the pack is on and loads, else None (`homepage_error()` says why, if it is on)."""
+    if not pack_on("homepage"):
+        return None
+    folder = cc.product_path("packs", "homepage", "lib")
+    files = [folder / n for n in ("homepage.py", "style.css", "home.js")]
+    try:
+        key = tuple(f.stat().st_mtime_ns for f in files)
+    except OSError:
+        _PACK.update(key=None, mod=None, error="the release has no packs/homepage/lib")
+        return None
+    if _PACK["key"] != key:
+        _PACK.update(key=key, mod=None, error="")
+        try:
+            spec = importlib.util.spec_from_file_location("cc_homepage", files[0])
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            _PACK.update(mod=mod, css=mod.css(), js=mod.script())
+        except Exception as err:  # noqa: BLE001 - a broken pack must not take the console down
+            traceback.print_exc(file=sys.stderr)
+            _PACK["error"] = f"could not be loaded ({type(err).__name__})"
+    return _PACK["mod"]
+
+
+def homepage_error() -> str:
+    return "" if homepage() else _PACK["error"] if pack_on("homepage") else ""
 
 
 def get_port() -> int:
@@ -474,10 +517,18 @@ def policy(styles: list[str], scripts: list[str], img: str = "'none'") -> str:
             f"connect-src {connect}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
 
+def page_style() -> str:
+    return load_style() + ("\n" + _PACK["css"] if homepage() else "")
+
+
+def page_script() -> str:
+    return SCRIPT + ("\n" + _PACK["js"] if homepage() else "")
+
+
 def layout(heading: str, current: str, sub: str, body: str) -> str:
-    style = load_style()
+    style = page_style()
     here = ' aria-current="page"'
-    nav = "".join(f'<a href="{href}"{here if key == current else ""}>{label}</a>' for label, href, key in NAV)
+    nav = "".join(f'<a href="{href}"{here if key == current else ""}>{label}</a>' for label, href, key in NAV + (homepage().NAV if homepage() else ()))
     return (
         '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
@@ -485,12 +536,12 @@ def layout(heading: str, current: str, sub: str, body: str) -> str:
         f"<title>{e(heading)} — console</title>\n<style>{style}</style>\n</head>\n<body>\n<div class=\"page\">\n"
         f'<nav class="nav" aria-label="Console"><span class="nav-brand">claude-computer</span>{nav}</nav>\n'
         f'<header class="top"><div class="heading"><h1 class="title">{e(heading)}</h1><p class="goal">{sub}</p></div></header>\n'
-        f"<main>\n{body}\n</main>\n</div>\n<script>{SCRIPT}</script>\n</body>\n</html>\n"
+        f"<main>\n{body}\n</main>\n</div>\n<script>{page_script()}</script>\n</body>\n</html>\n"
     )
 
 
 def page_csp() -> str:
-    return policy([load_style()], [SCRIPT])
+    return policy([page_style()], [page_script()])
 
 
 # ---- Home
@@ -640,10 +691,16 @@ def notes_card(c: dict, t: dt.datetime) -> str:
 
 
 def page_home(c: dict, t: dt.datetime) -> str:
+    hp = homepage()
+    if hp:
+        sub = f"{count_word(len(c['brains']), 'brain')} · read {when(c['generated'], t, 'meta')}"
+        parts = {"waiting": waiting_card(c, t), "mac": mac_card(c, t), "notes": notes_card(c, t)}
+        return layout("Home", "home", sub, hp.home(sys.modules[__name__], c, t, parts))
     body = (waiting_card(c, t) + '\n<div class="split"><div>' + now_card(c, t) + "</div><div>"
             + mac_card(c, t) + links_card(c) + notes_card(c, t) + "</div></div>")
     sub = f"{count_word(len(c['brains']), 'brain')} · read {when(c['generated'], t, 'meta')}"
-    return layout("Home", "home", sub, f'<div class="stack">{body}</div>')
+    lead = problem("the homepage pack", contracts.BROKEN, homepage_error()) if homepage_error() else ""
+    return layout("Home", "home", sub, f'<div class="stack">{lead}{body}</div>')
 
 
 # ---- Dashboards
@@ -1196,6 +1253,9 @@ class Handler(BaseHTTPRequestHandler):
         t = now()
         if parts == ["sessions"]:
             return self.page(200, page_sessions(t))
+        hp = homepage()
+        if hp and (hit := hp.route(sys.modules[__name__], parts, t)) is not None:
+            return self.respond(200, hit[1].encode("utf-8"), hit[0])
         if parts == [] or parts == ["dashboards"] or parts == ["tasks"] or parts == ["mac"] or parts == ["state.json"]:
             c = collect()
             if not parts:
@@ -1366,7 +1426,7 @@ def page_path(page: str | None) -> str:
     if not page or page == "home":
         return "/"
     m = re.fullmatch(r"([a-z]+)(?:/([A-Za-z0-9][A-Za-z0-9._-]{0,63}))?", page.strip("/"))
-    if not m or m.group(1) not in PAGES or m.group(1) == "home" or (m.group(2) and m.group(1) not in ("dashboards", "tasks")):
+    if not m or m.group(1) not in PAGES + (PACK_PAGES if homepage() else ()) or m.group(1) == "home" or (m.group(2) and m.group(1) not in ("dashboards", "tasks")):
         die(cc.EX_USAGE, f"PAGE {page!r}: one of {', '.join(PAGES)}, dashboards/<brain> or tasks/<brain>")
     return "/" + m.group(0)
 
