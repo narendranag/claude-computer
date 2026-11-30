@@ -186,6 +186,22 @@ if [ "$rc" = 0 ] && grep -q 'no pre-push recipe' "$W/out" && [ "$(logged 'just p
 fresh; commit "notes" README.md; PUSH_PATH="$W/plain" push; rc=$?
 if [ "$rc" = 0 ] && grep -q 'prettier is not installed' "$W/out"; then ok "no prettier: Markdown is reported as left to CI"; else bad "no prettier ($(why))"; fi
 
+echo "(8b) an app in a subfolder (CI_APP_DIR) and notes left out of the Markdown check (CI_MD_SKIP)"
+fresh pkg
+mkdir -p "$R/studio/src"
+printf '{"name":"studio"}\n' > "$R/studio/package.json"
+printf 'pre-push:\n    echo ok\n' > "$R/studio/justfile"
+printf "CC_CI=1\nCI_APP_DIR='studio'\nCI_SKIP='*'\nCI_KEEP='studio/* .github/*'\nCI_MD_SKIP='README.md'\n" > "$R/.github/ci/config"
+git -C "$R" add -A && git -C "$R" commit -q -m "an app in studio/"
+: > "$STUB_LOG"
+commit "code" studio/src/app.ts; push; rc=$?
+if [ "$rc" = 0 ]; then ok "the push goes through"; else bad "the push goes through ($(why))"; fi
+if grep -qE 'pnpm install --frozen-lockfile --offline \[in .*/studio\]' "$STUB_LOG"; then ok "the install runs in the app's folder"; else bad "the install runs in studio/ ($(tr '\n' '|' < "$STUB_LOG"))"; fi
+if grep -qE 'just pre-push \[in .*/studio\]' "$STUB_LOG"; then ok "just pre-push runs in the app's folder"; else bad "just pre-push runs in studio/ ($(tr '\n' '|' < "$STUB_LOG"))"; fi
+: > "$STUB_LOG"
+commit "notes" README.md TASKS.md; push; rc=$?
+if grep -q 'prettier --check TASKS.md \[in ' "$STUB_LOG"; then ok "a note in CI_MD_SKIP is not checked, the others are"; else bad "README.md left out ($(tr '\n' '|' < "$STUB_LOG"))"; fi
+
 echo "(9) cleanup"
 if [ "$(git -C "$R" worktree list | wc -l | tr -d ' ')" = 1 ]; then ok "no worktree is left behind"; else bad "no worktree is left behind ($(why))"; fi
 if [ "$(grep -c -- '--no-verify' "$HOOK")" = 0 ]; then ok "the hook never mentions skipping itself"; else bad "the hook mentions --no-verify"; fi

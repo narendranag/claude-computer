@@ -6,6 +6,8 @@
 #   CC_CI                     the version of the CI files this project carries (empty if the config has none)
 #   CI_SKIP CI_KEEP           what is content: shell `case` globs, `*` crosses `/`
 #   CORE_PATHS                the paths a change must pass mutate-review for before it merges
+#   CI_APP_DIR                the folder the app lives in when it is not the repo root (empty: the root)
+#   CI_MD_SKIP                the notes the Markdown check leaves out (space separated file names; empty: none)
 #   TEST_BUDGET_UNIT_S TEST_BUDGET_INTEGRATION_S TEST_BUDGET_RUN_S CI_INTEGRATION_GLOB
 #                             the test time budgets and which files are integration tests
 #   ci_is_code <path>         true when the path is not content (KEEP wins over SKIP)
@@ -24,7 +26,7 @@
 EX_FAIL=1 EX_USAGE=2 EX_DEPS=3 EX_CONFIG=5
 
 # The variables a config may set. Anything else in it is the caller's business.
-CI_CONFIG_VARS="CC_CI CI_SKIP CI_KEEP CORE_PATHS TEST_BUDGET_UNIT_S TEST_BUDGET_INTEGRATION_S TEST_BUDGET_RUN_S CI_INTEGRATION_GLOB"
+CI_CONFIG_VARS="CC_CI CI_SKIP CI_KEEP CORE_PATHS CI_APP_DIR CI_MD_SKIP TEST_BUDGET_UNIT_S TEST_BUDGET_INTEGRATION_S TEST_BUDGET_RUN_S CI_INTEGRATION_GLOB"
 
 # Notes and data, and the folders that hold code. A file in neither list is code, so the safe error is a
 # longer CI_KEEP, never a shorter one.
@@ -58,7 +60,7 @@ ci_load_config() {
 
   CI_SKIP="${CI_SKIP-$CI_DEFAULT_SKIP}"
   CI_KEEP="${CI_KEEP-$CI_DEFAULT_KEEP}"
-  CC_CI="${CC_CI-}" CORE_PATHS="${CORE_PATHS-}"
+  CC_CI="${CC_CI-}" CORE_PATHS="${CORE_PATHS-}" CI_APP_DIR="${CI_APP_DIR-}" CI_MD_SKIP="${CI_MD_SKIP-}"
   TEST_BUDGET_UNIT_S="${TEST_BUDGET_UNIT_S-}" TEST_BUDGET_INTEGRATION_S="${TEST_BUDGET_INTEGRATION_S-}"
   TEST_BUDGET_RUN_S="${TEST_BUDGET_RUN_S-}" CI_INTEGRATION_GLOB="${CI_INTEGRATION_GLOB-}"
   # shellcheck disable=SC2086,SC2163 # the names, split on purpose

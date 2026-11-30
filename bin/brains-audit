@@ -15,8 +15,9 @@ one or more kinds, inferred from the files it has, and is checked against every 
           justfile · .editorconfig · a CI workflow in .github/workflows · fast CI: a workflow that runs
           on a push or pull request has change detection (a `paths` or `paths-ignore` filter on its triggers,
           `ci-changes`, `paths-filter`, or an `if:` on a changes job's outputs). One that runs everything on
-          every push is a finding. · ci-version: the CI version in .github/ci/config (`CC_CI=1`), or "no CI
-          version"; reported, not a finding · pre-push: a pre-push hook the repo carries in .githooks/ must be the
+          every push is a finding. · ci-version: the CI version in .github/ci/config (`CC_CI=1`) against the
+          product's (lib/ci/VERSION): behind it is a finding that names the fix (`behind (0 < 1): run ci-sync
+          <path>`); "no CI version" is reported, with the same suggestion, not a finding · pre-push: a pre-push hook the repo carries in .githooks/ must be the
           one git runs (core.hooksPath); a project with none yet is n/a.
 
 A brain registered in brains.toml whose folder is missing is a finding, and its other checks are "not
@@ -62,6 +63,7 @@ CC_CI_LINE = re.compile(r"""^\s*CC_CI=["']?(\d+)["']?\s*(?:#.*)?$""", re.M)
 EVERY_ORDER = ("claude", "tasks", "decisions", "readme", "gitignore", "hook")
 CODE_ORDER = ("justfile", "editorconfig", "ci", "fast-ci", "ci-version", "pre-push")
 FAST_CI_FINDING = "CI runs everything on every push; see the fast-CI rule"
+NO_CI_VERSION = "no CI version"
 
 
 class Brain:
@@ -160,18 +162,29 @@ def check_fast_ci(b: Brain, files: list[Path]) -> None:
     b.mark("fast-ci", detected, FAST_CI_FINDING)
 
 
+def product_ci_version() -> int | None:
+    """The CI version the product writes (lib/ci/VERSION); None when the file cannot be read."""
+    try:
+        return int(cc.product_path("lib", "ci", "VERSION").read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
 def check_ci_version(b: Brain) -> None:
-    """Report the CI version the project carries (CC_CI in .github/ci/config). Reported, not a finding: whether it is
-    behind the product's (lib/ci/VERSION) is for ci-sync."""
+    """The CI version the project carries (CC_CI in .github/ci/config) against the product's: behind is a finding that
+    says what to run. No version is reported with the same suggestion (see print_table), not a finding."""
     try:
         text = (b.dir / ".github" / "ci" / "config").read_text(encoding="utf-8", errors="replace")
     except OSError:
         text = ""
     found = CC_CI_LINE.findall(text)
-    if found:
-        b.set("ci-version", PASS, f"CC_CI={found[-1]}")
-    else:
-        b.set("ci-version", NA, "no CI version")
+    if not found:
+        return b.set("ci-version", NA, NO_CI_VERSION)
+    have = int(found[-1])
+    current = product_ci_version()
+    if current is not None and have < current:
+        return b.mark("ci-version", False, f"behind ({have} < {current}): run ci-sync {b.path}")
+    b.set("ci-version", PASS, f"CC_CI={have}")
 
 
 def check_pre_push(b: Brain) -> None:
@@ -240,8 +253,9 @@ def print_table(rows: list[Brain]) -> None:
         state = "ok" if d["ok"] else ("findings" if n else "not checked")
         print(f"{b.name:<{w}}  {'+'.join(b.kinds):<10}  {d['passed']} passed  {n} findings  {u} not checked  [{state}]")
         version = b.checks.get("ci-version")
-        if version:
-            print(f"{'':<{w}}    . ci-version: {version['note']}")
+        if version and version["state"] != FAIL:  # behind is listed below, with the finding
+            hint = f": run ci-sync {b.path}" if version["note"] == NO_CI_VERSION else ""
+            print(f"{'':<{w}}    . ci-version: {version['note']}{hint}")
         for f in b.listed(FAIL):
             print(f"{'':<{w}}    - {f['check']}: {f['message']}")
         for f in b.listed(UNCHECKED):

@@ -1,0 +1,17 @@
+  check:
+    name: lint, test and bundle
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install -g pnpm@10
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      # A JavaScript bundle for each phone platform, unsigned: it proves the app still builds. Store builds are yours.
+      - run: pnpm bundle

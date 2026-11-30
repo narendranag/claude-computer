@@ -99,6 +99,10 @@ scaffold_ci() {
   done
   if [ -x "$d/.githooks/pre-push" ]; then ok "the pre-push hook is executable"; else bad "the pre-push hook is not executable"; fi
   if bash -n "$d/.githooks/pre-push" 2> /dev/null; then ok "the pre-push hook parses"; else bad "the pre-push hook does not parse"; fi
+  sci_is "$(head -n 1 "$ci")" "# managed-by: claude-computer ci-sync (take this line out and ci-sync leaves the file alone)" "the workflow starts with ci-sync's marker"
+  # shellcheck disable=SC2016 # the workflow's text, not an expansion
+  if grep -q 'ci_matches "$f" "$CI_MD_SKIP"' "$ci"; then ok "the Markdown step leaves out what CI_MD_SKIP names"; else bad "the Markdown step does not read CI_MD_SKIP"; fi
+  sci_is "$(. "$d/.github/ci/config" && printf '%s' "${CI_MD_SKIP-unset}")" "" "config: CI_MD_SKIP is there and empty"
   if [ -e "$d/.github/ci/ci-changes.sh" ]; then bad "ci-changes.sh is copied, and nothing in the scaffold uses it"; else ok "no ci-changes.sh"; fi
   case "$stack" in
     web | ssr | site)

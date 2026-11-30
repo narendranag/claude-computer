@@ -16,6 +16,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 - **`docs/CI.md`, and the CI scripts it describes.** `lib/ci/ci-lib.sh` reads one `.github/ci/config` (`CC_CI`, `CI_SKIP`, `CI_KEEP`, `CORE_PATHS` and the test budgets, with the environment overriding the file), `lib/ci/test-change.sh` checks that a commit which changes an existing test, or adds a skip, carries a `Test-change:` trailer, and the deploy gate, `lib/ci/ci-green.sh`, accepts a content-only change since a green run on `main` instead of requiring a run on the exact commit. It also refuses unless `HEAD` is `origin/main`, and no longer takes a commit argument. The scaffolds move to the new model in the next change; until then a scaffold's copy of `ci-changes.sh` or `ci-green.sh` needs `ci-lib.sh` beside it.
 - New projects get one-job CI that content never starts, a pre-push gate, the test-change check and Dependabot (`CC_CI=1`). Every `new-app` target gets a `paths` filter made from the same lists as its [... omitted end of long line]
 - `brains-audit` reads a `paths` or `paths-ignore` filter as change detection, reports each code project's `CC_CI` version (or "no CI version"), and flags a `.githooks/pre-push` that `core.hooksPath`  [... omitted end of long line]
+- `ci-sync` brings an existing project's CI to the current version without touching its `.github/ci/config`, including an app in a subfolder; `brains-audit` says who is behind.
 
 ### Fixed
 

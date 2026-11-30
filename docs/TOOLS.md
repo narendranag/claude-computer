@@ -6,6 +6,7 @@ Every tool in the product's `bin/`, with the first line of its `--help`, then th
 - `brains-audit` — every brain against the brain standard (docs/DEV-GUIDELINES.md, "Every brain has"). Reads only.
 - `bye-check` — is this brain safe to close?
 - `ci-check` — is CI healthy in your repos? Dependabot, flaky tests, deploys with E2E skipped, Actions minutes.
+- `ci-sync` — bring a project's CI files to the product's current CI version (docs/CI.md, "Bringing a project up to date").
 - `claude-computer` — install, update, roll back and check the product, release by release.
 - `console` — local pages over the six files (docs/CONTRACTS.md), and the buttons to act on them, on this Mac only.
 - `dashboard` — a live progress page for a long task, in the project's .dashboard/ folder.
