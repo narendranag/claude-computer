@@ -58,12 +58,13 @@ name = "website"          # a unique slug: letters, digits, '.', '_', '-'
 path = "~/projects/website" # absolute, or starting with ~
 kind = "project"          # free text; the default is "project"
 note = "the public site"  # optional
+health = "https://example.com/api/health" # optional: where the deployed app reports its health; `ci-check` reads it
 
 [brain.links]             # optional: names and URLs the console shows
 docs = "https://example.com/docs"
 ```
 
-The instance itself is always the brain `claude-computer`, at `CC_HOME`. It is never listed, and a brain cannot take that name. The reader marks the file `broken` for a duplicate name or path, a relative path or a name that is not a slug; the entries before the fault are still returned. `brains add` and `brains remove` edit the file as text, so your comments and layout stay, and they refuse to write a file that cannot be read back.
+The instance itself is always the brain `claude-computer`, at `CC_HOME`. It is never listed, and a brain cannot take that name. The reader marks the file `broken` for a duplicate name or path, a relative path, a name that is not a slug or a `health` that is not an `http` or `https` address; the entries before the fault are still returned. `brains add` and `brains remove` edit the file as text, so your comments and layout stay, and they refuse to write a file that cannot be read back.
 
 ## `TASKS.md`
 
