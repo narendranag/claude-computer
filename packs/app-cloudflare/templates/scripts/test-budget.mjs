@@ -28,7 +28,8 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const usage = "usage: node scripts/test-budget.mjs [--vitest FILE]… [--junit FILE]… [--enforce] [--root DIR]";
+const usage =
+  "usage: node scripts/test-budget.mjs [--vitest FILE]… [--junit FILE]… [--enforce] [--root DIR]";
 const fail = (msg, code = 2) => {
   console.error(`test-budget: ${msg}`);
   process.exit(code);
@@ -62,7 +63,8 @@ function readConfig() {
   for (let dir = dirname(fileURLToPath(import.meta.url)); path === undefined; dir = dirname(dir)) {
     const up = dirname(dir);
     if (existsSync(join(up, ".github", "ci", "config"))) path = join(up, ".github", "ci", "config");
-    else if (up === dir) path = join(dirname(fileURLToPath(import.meta.url)), "..", ".github", "ci", "config");
+    else if (up === dir)
+      path = join(dirname(fileURLToPath(import.meta.url)), "..", ".github", "ci", "config");
   }
   const out = {};
   if (!existsSync(path)) return out;
@@ -178,7 +180,9 @@ for (const file of junitFiles) {
   // The run's wall clock: the <testsuites> time when there is one, else the suites' own.
   const root = rest.match(/<testsuites\b[^>]*>/);
   const rootTime = root ? Number(attrs(root[0]).time ?? 0) : 0;
-  const suites = [...rest.matchAll(/<testsuite\b[^>]*>/g)].map((m) => Number(attrs(m[0]).time ?? 0));
+  const suites = [...rest.matchAll(/<testsuite\b[^>]*>/g)].map((m) =>
+    Number(attrs(m[0]).time ?? 0),
+  );
   const wall = rootTime > 0 ? rootTime : suites.reduce((sum, t) => sum + t, 0) || suiteWall;
   if (wall > 0) walls.push(wall);
 }
@@ -197,7 +201,9 @@ function breadth(path) {
 
 const rows = [...files.entries()].map(([path, f]) => {
   const kind =
-    f.project === "integration" || integrationRes.some((re) => re.test(path)) ? "integration" : "unit";
+    f.project === "integration" || integrationRes.some((re) => re.test(path))
+      ? "integration"
+      : "unit";
   const limit = budget[kind];
   const exempt = f.seconds > limit ? breadth(path) : undefined;
   return { path, kind, seconds: f.seconds, limit, over: f.seconds > limit, exempt };
@@ -205,7 +211,8 @@ const rows = [...files.entries()].map(([path, f]) => {
 rows.sort((a, b) => b.seconds - a.seconds || (a.path < b.path ? -1 : 1));
 
 const fmt = (s) => `${s.toFixed(s < 10 ? 2 : 1)} s`;
-const total = walls.length > 0 ? walls.reduce((s, t) => s + t, 0) : rows.reduce((s, r) => s + r.seconds, 0);
+const total =
+  walls.length > 0 ? walls.reduce((s, t) => s + t, 0) : rows.reduce((s, r) => s + r.seconds, 0);
 
 console.log(`test-budget: ${rows.length} files`);
 console.log("slowest:");
@@ -216,9 +223,12 @@ const over = rows.filter((r) => r.over && r.exempt === undefined);
 const exempt = rows.filter((r) => r.over && r.exempt !== undefined);
 if (over.length === 0 && exempt.length === 0) console.log("over budget: none");
 else console.log("over budget:");
-for (const r of over) console.log(`  OVER  ${r.path}: ${fmt(r.seconds)}, ${r.kind} budget ${r.limit} s`);
+for (const r of over)
+  console.log(`  OVER  ${r.path}: ${fmt(r.seconds)}, ${r.kind} budget ${r.limit} s`);
 for (const r of exempt) {
-  console.log(`  breadth  ${r.path}: ${fmt(r.seconds)}, ${r.kind} budget ${r.limit} s (${r.exempt})`);
+  console.log(
+    `  breadth  ${r.path}: ${fmt(r.seconds)}, ${r.kind} budget ${r.limit} s (${r.exempt})`,
+  );
 }
 const runOver = total > budget.run;
 console.log(`run total: ${fmt(total)}, budget ${budget.run} s${runOver ? "  OVER" : ""}`);

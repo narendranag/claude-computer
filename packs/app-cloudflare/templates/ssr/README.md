@@ -7,13 +7,13 @@ A server-rendered React app on one Cloudflare Worker, started with `new-app ssr`
 ## Run
 
 ```sh
-just setup     # install the packages; write and apply the first migration locally
+just setup     # install the packages and browsers; apply the migrations to the local D1
 just run       # the app in workerd with a local D1, on http://localhost:3000
-just test      # vitest
-just e2e       # Playwright, in its own Chromium
+just test      # the unit and integration tests, and each file's time against its budget
+just e2e       # Playwright, in Chromium and WebKit
 just lint      # Biome and the docs
 just migrate   # after a schema change
-just deploy    # refuses unless CI is green on this commit
+just deploy    # refuses unless CI is green on this commit; runs the full E2E suite first
 ```
 
 ## More

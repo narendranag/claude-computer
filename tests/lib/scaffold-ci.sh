@@ -33,7 +33,7 @@ abort "cancel-in-progress is #{c["cancel-in-progress"]}" unless c["cancel-in-pro
 jobs = d["jobs"] or abort "no jobs"
 abort "jobs are #{jobs.keys}" unless jobs.keys == ["check"]
 j = jobs["check"]
-abort "timeout is #{j["timeout-minutes"]}" unless j["timeout-minutes"] == 10
+abort "timeout is #{j["timeout-minutes"]}, want #{ARGV[1]}" unless j["timeout-minutes"] == ARGV[1].to_i
 abort "the job waits for something" if j.key?("needs") || j.key?("if")
 steps = j["steps"]
 abort "the first step is not checkout" unless steps[0]["uses"].to_s.start_with?("actions/checkout@")
@@ -126,7 +126,9 @@ scaffold_ci() {
   if grep -q '^# TEST_BUDGET_UNIT_S=1$' "$d/.github/ci/config" && grep -q '^# TEST_BUDGET_RUN_S=60$' "$d/.github/ci/config"; then ok "config: the budgets are there, commented, with their defaults"; else bad "config: no commented budget defaults"; fi
 
   if [ "$HAVE_RUBY" -eq 1 ]; then
-    sci_is "$(ruby -e "$SCI_WORKFLOW_RB" "$ci" 2>&1)" "ok" "the workflow is one job: triggers, permissions, concurrency, timeout, test-change first"
+    # 10 minutes for the check; 15 for a job that also runs end-to-end tests (docs/CI.md, CI rules 7)
+    case "$stack" in web | ssr | site) t=15 ;; *) t=10 ;; esac
+    sci_is "$(ruby -e "$SCI_WORKFLOW_RB" "$ci" "$t" 2>&1)" "ok" "the workflow is one job: triggers, permissions, concurrency, timeout $t, test-change first"
     pairs=""
     for p in README.md docs/guide.md notes/todo.md TASKS.md DECISIONS.md CLAUDE.md docs/a/b.md \
       .github/workflows/ci.yml .github/ci/config justfile .githooks/pre-push; do
@@ -169,8 +171,10 @@ scaffold_ci() {
     if just --justfile "$d/justfile" --summary 2> /dev/null | tr ' ' '\n' | grep -qx 'pre-push'; then ok "just pre-push exists"; else bad "no just pre-push recipe"; fi
     case "$stack" in
       cli) want='uv run ruff check .|uv run ruff format --check .|uv run pyright|uv run pytest tests/unit' ;;
-      web | mobile | desktop) want='pnpm lint|pnpm typecheck|pnpm test' ;;
-      ssr | site) want='pnpm lint|pnpm test' ;;
+      mobile | desktop) want='pnpm lint|pnpm typecheck|pnpm test' ;;
+      web) want='pnpm lint|pnpm typecheck|pnpm vitest run --project unit|just related' ;;
+      ssr) want='pnpm lint|pnpm vitest run --project unit|just related' ;;
+      site) want='pnpm lint|pnpm vitest run --project unit' ;;
     esac
     got="$(just --justfile "$d/justfile" --show pre-push 2> /dev/null | sed -e '/^#/d' -e '/^pre-push/d' -e 's/^ *//' | tr '\n' '|')"
     sci_is "${got%|}" "$want" "just pre-push runs $stack's lint, types and unit tests"

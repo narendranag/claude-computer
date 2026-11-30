@@ -1,14 +1,12 @@
 import { expect, test } from "@playwright/test";
 
-test("the home page renders", async ({ page }) => {
+test("the home page renders its title and heading", async ({ page }) => {
   await page.goto("/");
-  await expect(page).toHaveTitle(/.+/);
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page).toHaveTitle("__NAME__");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("__NAME__");
 });
 
-test("the health route answers and names what is missing", async ({ request }) => {
-  const res = await request.get("/health");
-  const body = await res.json();
-  expect(Array.isArray(body.missing)).toBe(true);
-  expect(res.status()).toBe(body.ok ? 200 : 503);
+test("an unknown page is not found", async ({ request }) => {
+  const res = await request.get("/nothing-here");
+  expect(res.status()).toBe(404);
 });

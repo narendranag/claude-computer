@@ -55,3 +55,19 @@ describe("error reporting", () => {
     expect(o.dataCollection.httpBodies).toEqual([]);
   });
 });
+
+describe("health, when a deploy skipped the E2E suite", () => {
+  it("says so, so anyone reading /api/health can see it", async () => {
+    const { status, body } = await health({ DB: db(true), E2E_STATUS: "skipped" });
+    expect(status).toBe(200);
+    expect(body).toStrictEqual({ ok: true, version: "dev", missing: [], db: "ok", e2e: "skipped" });
+  });
+
+  it.each([["passed"], [""], ["Skipped"]])(
+    "says nothing about it when E2E_STATUS is %j",
+    async (value) => {
+      const { body } = await health({ DB: db(true), E2E_STATUS: value });
+      expect(body).toStrictEqual({ ok: true, version: "dev", missing: [], db: "ok" });
+    },
+  );
+});

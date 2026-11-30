@@ -7,14 +7,15 @@
     "build": "astro build",
     "preview": "astro preview",
     "lint": "biome check .",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
     "e2e": "playwright test"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^14",
-    "astro": "^7"
+    "astro": "^7.4.13"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@biomejs/biome": "^2",
     "@cloudflare/workers-types": "^5",
     "@playwright/test": "__PLAYWRIGHT_VERSION__",

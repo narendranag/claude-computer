@@ -8,7 +8,7 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.worker.json --noEmit",
     "lint": "biome check .",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run",
     "e2e": "playwright test",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
@@ -18,11 +18,12 @@
     "@sentry/cloudflare": "^11",
     "@tanstack/react-router": "^1",
     "drizzle-orm": "^0.45",
-    "hono": "^4",
+    "hono": "^4.13.23",
     "react": "^19",
     "react-dom": "^19"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@biomejs/biome": "^2",
     "@cloudflare/vite-plugin": "^1",
     "@cloudflare/workers-types": "^5",

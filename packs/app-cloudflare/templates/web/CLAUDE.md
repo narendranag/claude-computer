@@ -19,15 +19,24 @@ Deviations from DEV-GUIDELINES: _none_
 
 ## Run
 
-`just setup` · `just run` (http://localhost:5173) · `just test` · `just e2e` · `just lint` · `just migrate` · `just preview` · `just deploy`
+`just setup` · `just run` (http://localhost:5173) · `just test` · `just e2e` · `just e2e-full` · `just lint` · `just migrate` · `just preview` · `just deploy`
+
+## Tests
+
+Load the `testing` skill before you write or change a test; the rules are in `docs/TESTING.md` of the claude-computer product. In short:
+
+- `test/*.test.ts` is the **unit** project (pure logic, no bindings); `test/integration/` is the **integration** project, on a real local D1 (`localEnv()` in `test/support.ts`, one miniflare per worker). Builders in `test/builders.ts` make each test's rows. A file that seeds once in `beforeAll` reads through `readOnly(env)`; a test that writes goes in a file of its own (`test/integration/notes.test.ts` is one, `read-only.test.ts` the other). Expected values are literals, never computed with the code's own logic.
+- `e2e/critical.spec.ts` holds the `@critical` tests, each page checked with axe. CI runs `--grep @critical` (Chromium on a pull request, Chromium and WebKit on `main`).
+- `just test` runs every project, then checks each file's time against its budget (1 s a unit file, 10 s an integration file, 60 s a run; `.github/ci/config`). A file that is slow on purpose says `// budget: breadth — <why>` in its first lines.
+- A commit that changes an existing test, a snapshot or a test config carries a `Test-change: <why>` trailer; the pre-push hook and CI check it. Never skip a test or add `.only`; never raise retries.
 
 ## Health
 
-`GET /api/health` answers `{ ok, version, missing, db }`: `missing` names each required binding or secret that is not there (names, never values), and the status is 503 while anything is missing or the database does not answer. The list is `REQUIRED_BINDINGS` and `REQUIRED_SECRETS` in `src/worker/health.ts`: add a name there when the app starts to need one, with a test.
+`GET /api/health` answers `{ ok, version, missing, db }` (and `"e2e": "skipped"` after a `--skip-e2e` deploy): `missing` names each required binding or secret that is not there (names, never values), and the status is 503 while anything is missing or the database does not answer. The list is `REQUIRED_BINDINGS` and `REQUIRED_SECRETS` in `src/worker/health.ts`: add a name there when the app starts to need one, with a test.
 
 ## Deploy
 
-`just deploy` refuses unless the `ci` workflow is green on this exact commit and the tree is clean (`.github/ci/ci-green.sh`); push, wait for CI, run it again. Then it builds, applies the migrations to the remote D1, runs `wrangler deploy --var GIT_SHA:<commit>` and checks `/api/health` (`just smoke`). A migration runs before the new code, so make each one safe for the code that is live now: add first, drop in a later deploy.
+`just deploy` refuses unless the `ci` workflow is green on this exact commit and the tree is clean (`.github/ci/ci-green.sh`); push, wait for CI, run it again. Then it runs the full E2E suite in deploy mode (`scripts/e2e-deploy.sh`: Chromium and WebKit on a fresh server, one suite at a time on the machine; a commit that passed is stamped and not run again; `just e2e-full` runs it ahead of time), builds, applies the migrations to the remote D1, runs `wrangler deploy --var GIT_SHA:<commit>` and checks `/api/health` (`just smoke`). `just deploy --skip-e2e` is the owner's alone: a Claude session never passes it (the script refuses), and the health route then says `"e2e": "skipped"`. A migration runs before the new code, so make each one safe for the code that is live now: add first, drop in a later deploy.
 
 Before the first deploy, in order (yours to do, not an agent's):
 

@@ -2,10 +2,56 @@
         with:
           node-version: 22
       - run: npm install -g pnpm@10
+      - name: pnpm store path
+        id: pnpm-store
+        run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ steps.pnpm-store.outputs.path }}
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
       - run: pnpm install
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
+      # The unit and integration projects. The junit report feeds the time budgets: printed here, enforced by
+      # `just test` on your machine (a CI runner is slower), so a slow file shows in the log and never fails it.
+      - run: pnpm test --reporter=default --reporter=junit --outputFile.junit="$RUNNER_TEMP/junit.xml"
+      - name: Test time budgets
+        run: node scripts/test-budget.mjs --junit "$RUNNER_TEMP/junit.xml"
       - run: pnpm build
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm exec playwright test
+      # The @critical end-to-end tests: Chromium on a pull request, Chromium and WebKit on main. Browsers are cached by
+      # Playwright version, and only the system libraries of the browsers that run are installed.
+      - name: Playwright browsers to run
+        id: pw
+        run: |
+          if [ "$GITHUB_REF" = refs/heads/main ]; then
+            echo "browsers=chromium webkit" >> "$GITHUB_OUTPUT"
+            echo "project=" >> "$GITHUB_OUTPUT"
+          else
+            echo "browsers=chromium" >> "$GITHUB_OUTPUT"
+            echo "project=--project chromium" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$(pnpm exec playwright --version | awk '{print $NF}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: pw-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ steps.pw.outputs.browsers }}
+      - if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm exec playwright install --with-deps ${{ steps.pw.outputs.browsers }}
+      - if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: pnpm exec playwright install-deps ${{ steps.pw.outputs.browsers }}
+      - name: End-to-end tests (@critical)
+        run: pnpm exec playwright test --grep @critical ${{ steps.pw.outputs.project }}
+        env:
+          E2E_PREBUILT: "1"
+      - name: Keep the report and the traces of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+          if-no-files-found: ignore

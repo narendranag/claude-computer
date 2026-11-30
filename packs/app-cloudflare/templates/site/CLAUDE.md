@@ -19,15 +19,24 @@ Deviations from DEV-GUIDELINES: _none_
 
 ## Run
 
-`just setup` · `just run` (http://localhost:4321) · `just test` · `just e2e` · `just lint` · `just preview` · `just deploy`
+`just setup` · `just run` (http://localhost:4321) · `just test` · `just e2e` · `just e2e-full` · `just lint` · `just preview` · `just deploy`
+
+## Tests
+
+Load the `testing` skill before you write or change a test; the rules are in `docs/TESTING.md` of the claude-computer product. In short:
+
+- `test/*.test.ts` is the **unit** project (pure logic, no bindings). A site has no database, so there is no integration project; if the site needs one, start from `new-app web`, whose `test/support.ts` has the real local D1 and the `readOnly` guard. Expected values are literals, never computed with the code's own logic, and a clock is a parameter (`src/lib/copyright.ts` and its test show both).
+- `e2e/critical.spec.ts` holds the `@critical` tests, each page checked with axe. CI runs `--grep @critical` (Chromium on a pull request, Chromium and WebKit on `main`).
+- `just test` runs the unit project, then checks each file's time against its budget (1 s a unit file, 60 s a run; `.github/ci/config`). A file that is slow on purpose says `// budget: breadth — <why>` in its first lines.
+- A commit that changes an existing test, a snapshot or a test config carries a `Test-change: <why>` trailer; the pre-push hook and CI check it. Never skip a test or add `.only`; never raise retries.
 
 ## Health
 
-`GET /health` answers `{ ok, version, missing }`: `missing` names each required binding or secret that is not there (names, never values), and the status is 503 while anything is missing. The list is `REQUIRED_BINDINGS` and `REQUIRED_SECRETS` in `src/lib/health.ts`: add a name there when the site starts to need one, with a test.
+`GET /health` answers `{ ok, version, missing }` (and `"e2e": "skipped"` after a `--skip-e2e` deploy): `missing` names each required binding or secret that is not there (names, never values), and the status is 503 while anything is missing. The list is `REQUIRED_BINDINGS` and `REQUIRED_SECRETS` in `src/lib/health.ts`: add a name there when the site starts to need one, with a test.
 
 ## Deploy
 
-`just deploy` refuses unless the `ci` workflow is green on this exact commit and the tree is clean (`.github/ci/ci-green.sh`); push, wait for CI, run it again. Then it builds, runs `wrangler deploy --var GIT_SHA:<commit>` and checks `/health` (`just smoke`).
+`just deploy` refuses unless the `ci` workflow is green on this exact commit and the tree is clean (`.github/ci/ci-green.sh`); push, wait for CI, run it again. Then it runs the full E2E suite in deploy mode (`scripts/e2e-deploy.sh`: Chromium and WebKit on a fresh server, one suite at a time on the machine; a commit that passed is stamped and not run again; `just e2e-full` runs it ahead of time), builds, runs `wrangler deploy --var GIT_SHA:<commit>` and checks `/health` (`just smoke`). `just deploy --skip-e2e` is the owner's alone: a Claude session never passes it (the script refuses), and the health route then says `"e2e": "skipped"`.
 
 Before the first deploy (yours to do, not an agent's): `pnpm exec wrangler login`, or a `CLOUDFLARE_API_TOKEN` from your secrets store (`secrets exec --only CLOUDFLARE_API_TOKEN,CLOUDFLARE_ACCOUNT_ID -- just deploy`). Set `site` in `astro.config.mjs` to the real address. For a custom domain, add it to the Worker in the Cloudflare dashboard, then `https-check <domain>`.
 
