@@ -29,6 +29,7 @@ bash -n <each of those>
 ./tests/ci-shard.sh                 # lib/ci/shard.sh: every test in exactly one of CI's shards, a new one picked up
 for t in packs/*/tests/*.sh; do "$t"; done  # each pack's own tests (packs/<name>/tests/), offline
 ./tests/design.sh                   # claude/DESIGN.md and the dashboard's stylesheet: same tokens, text at 4.5:1
+./tests/docs-links.sh              # README, the principle pages, TRUST, INSTALL and FIRST-PROMPT: every link, image and anchor resolves, the story is word for word
 ./tests/paths.sh                    # CC_PRODUCT and CC_HOME: found through symlinks, overridable, no script finding a root itself
 ./tests/claude-computer.sh          # bin/claude-computer: install, update, rollback, doctor on a throwaway data folder and a stub claude
 ./tests/setup.sh                    # claude-computer setup: instance, remote, secrets, dotfiles, brains; throwaway HOME, stub gh and claude, real age and sops

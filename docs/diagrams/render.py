@@ -8,14 +8,15 @@
 Usage:
   docs/diagrams/render.py            writes <name>.svg and <name>-dark.svg next to this file
 
-The SVGs are build output; this file is the source. Edit the data tables below, rerun, commit both.
+Four diagrams: hero (the first hour), product (the product and your instance), loop (the daily loop)
+and packs (the core and the packs). The SVGs are build output; this file is the source. Edit the data
+tables below, rerun, commit both. It exits 1 when a label is too wide for its box.
 Fonts are system stacks (no web fonts), so the SVGs render the same on GitHub and in a blog.
 """
 
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
 from html import escape
 from pathlib import Path
 
@@ -215,385 +216,129 @@ def card(svg: SVG, x, y, w, h, fill=None, stroke=None, r=14):
     t = svg.t
     svg.rect(x, y + 1.5, w, h, r=r, fill=t["line"], opacity=0.55)  # soft shadow
     svg.rect(x, y, w, h, r=r, fill=fill or t["card"], stroke=stroke or t["line"], sw=1)
-
-
 # ---------------------------------------------------------------------------
-# Diagram 1 — The map
+# Diagram 1 — The product and your instance
 # ---------------------------------------------------------------------------
 
-@dataclass
-class Row:
-    name: str
-    note: str
-    brain: bool
-    repo: bool
-    sync: str  # git | r2 | crypt | local
-    depth: int = 0
+def draw_product(t: dict) -> str:
+    W, H = 1280, 760
+    s = SVG(W, H, t, "The product and your instance",
+            "Two things on one Mac. The product is installed under ~/.local/share/claude-computer: one read-only "
+            "folder per release, a current link to the one in use, a previous release kept for rollback, and a bin "
+            "of small wrappers, one per tool. Your instance is a private repo at ~/claude-computer: the machine "
+            "record, the encrypted secrets store, your settings overlay, your brains and packs, your tasks and "
+            "decisions, and your own tools. claude-computer update shows the changelog, asks, runs migrations and "
+            "moves the current link; rollback moves it back; setup makes the instance. No file is ever merged.")
+    s.header("Diagram 1 · Two things", "The product is installed. Your instance is yours.",
+             "Releases sit side by side and never change. An update moves a link, and no file is ever merged.")
 
+    y0, ch = 176, 424
+    # --- the product -------------------------------------------------------
+    px, pw = 48, 560
+    card(s, px, y0, pw, ch)
+    s.rect(px, y0, pw, 5, r=2.5, fill=t["claude"])
+    s.text(px + 24, y0 + 40, "The product", 20, 700)
+    s.pill(px + 24 + 124, y0 + 24, "read-only", t["muted"], size=11, h=22)
+    s.pill(px + pw - 24 - 104, y0 + 24, "CC_PRODUCT", t["claude"], size=11, h=22, mono=True)
+    s.text(px + 24, y0 + 66, "~/.local/share/claude-computer", 13, 500, t["muted"], mono=True)
+    s.line(px + 24, y0 + 80, px + pw - 24, y0 + 80, t["line"])
 
-MAP_ROWS = [
-    Row("claude-computer/", "the fleet brain · one clone per manager", True, True, "git"),
-    Row("clients/*", "one private repo each · brief/ tracked", True, True, "git"),
-    Row("projects/*", "active work · one repo each", True, True, "git"),
-    Row("_scratch/", "disposable · swept monthly", False, False, "local", 1),
-    Row("products/*", "graduated · in production", True, True, "git"),
-    Row("personal/*", "finance, personal projects", True, True, "git"),
-    Row("vault/", "Obsidian second brain", True, True, "git"),
-    Row("archive/", "staging only · R2 keeps the copy", True, False, "r2"),
-    Row("library/camera", "RAW files + darktable sidecars", True, False, "r2"),
-    Row("library/books, comics", "Calibre owns these", False, False, "r2"),
-    Row("resources/<person>", "family key documents", True, False, "crypt"),
-]
-SYNC_LABEL = {"git": "git", "r2": "R2 →", "crypt": "R2 ⇄ crypt", "local": "local"}
+    bx, bw = px + 24, pw - 48
+    # current release
+    cy = y0 + 98
+    s.rect(bx, cy, bw, 96, r=10, fill=t["claude_bg"], stroke=t["claude"], sw=1.6)
+    s.text(bx + 18, cy + 34, "releases/vX.Y.Z/", 14.5, 700, t["ink"], mono=True)
+    s.pill(bx + bw - 18 - 66, cy + 18, "current", t["claude"], filled=True, size=11, h=22)
+    fits("bin/ · lib/ · claude/ · packs/ · templates/ · settings/", 12, bw - 36, "product current")
+    s.text(bx + 18, cy + 66, "bin/ · lib/ · claude/ · packs/ · templates/ · settings/", 12, 400, t["muted"], mono=True)
+    # previous release
+    ry = cy + 114
+    s.rect(bx, ry, bw, 72, r=10, fill=t["card"], stroke=t["strong"], sw=1.2, dash="4 4")
+    s.text(bx + 18, ry + 30, "releases/vA.B.C/", 14, 600, t["muted"], mono=True)
+    s.text(bx + 18, ry + 54, "kept on disk, so a rollback is one command", 12, 400, t["muted"])
+    s.pill(bx + bw - 18 - 74, ry + 24, "previous", t["muted"], size=11, h=22)
+    # bin wrappers
+    wy = ry + 90
+    s.rect(bx, wy, bw, 72, r=10, fill=t["card"], stroke=t["line"], sw=1.2)
+    s.text(bx + 18, wy + 30, "bin/", 14, 600, t["ink"], mono=True)
+    s.text(bx + 18, wy + 54, "one small wrapper per tool of the current release, on your PATH", 12, 400, t["muted"])
 
+    # --- your instance -----------------------------------------------------
+    ix, iw = 672, 560
+    card(s, ix, y0, iw, ch)
+    s.rect(ix, y0, iw, 5, r=2.5, fill=t["accent"])
+    s.text(ix + 24, y0 + 40, "Your instance", 20, 700)
+    s.pill(ix + 24 + 138, y0 + 24, "private repo", t["git"], size=11, h=22)
+    s.pill(ix + iw - 24 - 78, y0 + 24, "CC_HOME", t["accent"], size=11, h=22, mono=True)
+    s.text(ix + 24, y0 + 66, "~/claude-computer", 13, 500, t["muted"], mono=True)
+    s.line(ix + 24, y0 + 80, ix + iw - 24, y0 + 80, t["line"])
 
-def draw_map(t: dict) -> str:
-    W, H = 1280, 992
-    s = SVG(W, H, t, "The map",
-            "Folders in the home directory, what each has (brain, repo), how each syncs (git to GitHub, rclone to "
-            "Cloudflare R2, encrypted two-way for resources), and the fleet: manager machines on a Tailscale tailnet "
-            "reaching headless boxes over SSH, a sops-encrypted secrets file feeding every script, Telegram receiving from every machine.")
-    s.header("Diagram 1 · The map", "Where everything lives, and how it leaves the machine",
-             "One brain per purpose folder. Each folder has exactly one way off the machine — and nothing else syncs.")
-
-    # legend (top right)
-    lx, ly = 842, 50
-    s.icon_brain(lx, ly - 2, t["ink"]); s.text(lx + 26, ly + 12, "has a brain (CLAUDE.md)", 12, 500, t["muted"])
-    s.icon_repo(lx, ly + 26, t["ink"]); s.text(lx + 26, ly + 40, "is a git repo", 12, 500, t["muted"])
-    kx = lx + 200
-    for i, (k, lab) in enumerate([("git", "git → GitHub"), ("r2", "rclone → R2"), ("crypt", "encrypted, two-way"), ("local", "not synced")]):
-        yy = ly + (i // 2) * 28
-        s.rect(kx, ly - 1 + i * 19, 18, 12, r=6, fill=t[k])
-        s.text(kx + 26, ly + 9.5 + i * 19, lab, 12, 500, t["muted"])
-
-    # --- Column A: the home directory --------------------------------------
-    ax, ay, aw = 48, 176, 560
-    row_h, top = 52, ay + 70
-    ah = 70 + row_h * len(MAP_ROWS) + 22
-    card(s, ax, ay, aw, ah)
-    s.text(ax + 24, ay + 38, "~/", 20, 700, mono=True)
-    s.text(ax + 56, ay + 38, "on every manager machine", 14.5, 500, t["muted"])
-    s.line(ax + 24, ay + 54, ax + aw - 24, ay + 54, t["line"])
-
-    chip_right = ax + aw - 22
-    anchors: dict[int, tuple[float, float]] = {}
-    tree_x = ax + 34
-    first_y = top + 16
-    last_top_level = max(i for i, r in enumerate(MAP_ROWS) if r.depth == 0)
-    s.line(tree_x, first_y - 18, tree_x, top + last_top_level * row_h + 16, t["strong"], 1.2)
-    for i, r in enumerate(MAP_ROWS):
-        y = top + i * row_h
-        cy = y + 16
-        indent = r.depth * 26
-        if r.depth:
-            s.path(f"M{tree_x + 26},{cy - row_h + 26} L{tree_x + 26},{cy} L{tree_x + 26 + 14},{cy}", t["strong"], 1.2)
-        else:
-            s.line(tree_x, cy, tree_x + 14, cy, t["strong"], 1.2)
-        nx = tree_x + 22 + indent
-        weight = 650 if r.brain else 500
-        s.text(nx, cy + 4, r.name, 14.5, weight, t["ink"] if r.depth == 0 else t["muted"], mono=True)
-        s.text(nx, cy + 22, r.note, 12, 400, t["muted"])
-        # badges
-        bx = ax + 330
-        if r.brain:
-            s.icon_brain(bx, cy - 9, t["ink"])
-        if r.repo:
-            s.icon_repo(bx + 28, cy - 9, t["ink"])
-        # sync chip
-        c = t[r.sync]
-        label = SYNC_LABEL[r.sync]
-        cw = 96
-        s.rect(chip_right - cw, cy - 11, cw, 22, r=11, fill=c, opacity=0.12 if r.sync != "local" else 0.0,
-               stroke=c, sw=1.2, dash="3 3" if r.sync == "local" else None)
-        if r.sync == "crypt":
-            s.icon_lock(chip_right - cw + 8, cy - 9.5, c, 0.85)
-            s.text(chip_right - cw / 2 + 8, cy + 4, label, 11.5, 650, c, "middle")
-        else:
-            s.text(chip_right - cw / 2, cy + 4, label, 11.5, 650, c, "middle")
-        anchors[i] = (chip_right, cy)
-        if i < len(MAP_ROWS) - 1:
-            s.line(nx, y + row_h - 4, chip_right, y + row_h - 4, t["line"], 1)
-
-    # --- Column B: destinations ---------------------------------------------
-    bx, bw = 700, 250
-    # GitHub
-    gy, gh = 206, 272
-    card(s, bx, gy, bw, gh)
-    s.icon_github(bx + 20, gy + 18, t["git"])
-    s.text(bx + 50, gy + 33, "GitHub", 16, 650)
-    repos = [
-        ("claude-computer", "private · the instance", "inst"),
-        ("clients, projects,", "products, personal, vault · private", "proj"),
-        ("this template", "public · new instances start here", "tmpl"),
+    rows = [
+        ("machines/<host>.md", "what this Mac has, checked by map-check", t["claude"]),
+        ("secrets/secrets.yaml", "sops + age: names in clear, values encrypted", t["crypt"]),
+        ("settings.overlay.json", "your ask and deny rules, over the product's base", t["hand"]),
+        ("brains.toml · packs.toml", "your projects, and the packs you turned on", t["accent"]),
+        ("TASKS.md · DECISIONS.md", "the setup's own work and decisions", t["faint"]),
+        ("bin/", "your own tools (new-tool), first on your PATH", t["faint"]),
     ]
-    gh_anchor = {}
-    for i, (name, sub, key) in enumerate(repos):
-        ry = gy + 62 + i * 68
-        s.rect(bx + 16, ry, bw - 32, 54, r=9, fill=t["sunk"], stroke=t["line"])
-        s.text(bx + 30, ry + 23, name, 12.5, 650, mono=True)
-        s.text(bx + 30, ry + 41, sub, 11.5, 400, t["muted"])
-        gh_anchor[key] = (bx, ry + 27)
-    # template -> instance, drawn in the card's right gutter
-    gx_ = bx + bw - 8
-    s.path(f"M{bx + bw - 16},{gy + 62 + 2 * 68 + 27} L{gx_},{gy + 62 + 2 * 68 + 27} L{gx_},{gy + 62 + 27} L{bx + bw - 14},{gy + 62 + 27}",
-           t["git"], 1.3, dash="3 3", end=True)
+    rh = 54
+    for i, (name, sub, c) in enumerate(rows):
+        yy = y0 + 94 + i * rh
+        s.rect(ix + 24, yy, iw - 48, rh - 8, r=8, fill=t["card"], stroke=t["line"])
+        s.rect(ix + 24, yy, 4, rh - 8, r=2, fill=c)
+        fits(sub, 11.5, iw - 48 - 36, f"instance row {name}")
+        s.text(ix + 42, yy + 19, name, 12.5, 650, mono=True)
+        s.text(ix + 42, yy + 37, sub, 11.5, 400, t["muted"])
 
-    # R2
-    ry0, rh = 530, 262
-    card(s, bx, ry0, bw, rh)
-    s.icon_cloud(bx + 20, ry0 + 18, t["r2"])
-    s.text(bx + 50, ry0 + 33, "Cloudflare R2", 16, 650)
-    buckets = [("archive/", "one-way push · the only copy", "arch", "r2"),
-               ("library/", "cold copy of camera, books", "lib", "r2"),
-               ("resources/", "rclone crypt · names encrypted", "res", "crypt")]
-    r2_anchor = {}
-    for i, (name, sub, key, kind) in enumerate(buckets):
-        yy = ry0 + 60 + i * 64
-        s.rect(bx + 16, yy, bw - 32, 52, r=9, fill=t["sunk"], stroke=t["line"])
-        if kind == "crypt":
-            s.icon_lock(bx + 26, yy + 8, t["crypt"], 0.9)
-            s.text(bx + 48, yy + 22, name, 12.5, 650, mono=True)
-        else:
-            s.text(bx + 30, yy + 22, name, 12.5, 650, mono=True)
-        s.text(bx + 30, yy + 40, sub, 11.5, 400, t["muted"])
-        r2_anchor[key] = (bx, yy + 26)
+    # --- between them ------------------------------------------------------
+    my = y0 + ch / 2
+    s.path(f"M{px + pw + 6},{my} L{ix - 6},{my}", t["accent"], 2.2, end=True)
 
-    # connectors A -> B
-    def conn(i, target, color, dash=None, both=False):
-        x1, y1 = anchors[i]
-        x2, y2 = target
-        mx = (x1 + x2) / 2
-        s.path(f"M{x1 + 2},{y1} C{mx},{y1} {mx},{y2} {x2 - 3},{y2}", color, 1.6, dash=dash, end=True, start=both,
-               opacity=0.9)
-
-    conn(0, gh_anchor["inst"], t["git"], both=True)
-    px_, py_ = gh_anchor["proj"]
-    for k, i in enumerate((1, 2, 4, 5, 6)):
-        conn(i, (px_, py_ - 16 + k * 8), t["git"], both=True)
-    conn(7, r2_anchor["arch"], t["r2"])
-    lx_, ly_ = r2_anchor["lib"]
-    conn(8, (lx_, ly_ - 5), t["r2"])
-    conn(9, (lx_, ly_ + 5), t["r2"])
-    conn(10, r2_anchor["res"], t["crypt"], dash="5 4", both=True)
-    s.text(655, 262, "pull · push", 11, 600, t["git"], "middle")
-    s.text(655, 590, "rclone", 11, 600, t["r2"], "middle")
-
-    # --- Column C: the fleet ----------------------------------------------------
-    cx, cw = 1004, 228
-    fy, fh = 206, 440
-    s.rect(cx - 14, fy, cw + 28, fh, r=18, fill=t["claude"], opacity=0.035, stroke=t["strong"], sw=1.3, dash="6 5")
-    s.text(cx + 2, fy + 28, "tailnet", 12, 700, t["muted"], ls="0.12em", upper=True)
-    s.text(cx + 66, fy + 28, "Tailscale, signed in with GitHub", 11.5, 400, t["muted"])
-
-    devices = [("laptop", "pull on start · push on stop", "laptop"), ("desktop", "pull on start · push on stop", "desktop")]
-    dev_y = []
-    for i, (name, sub, kind) in enumerate(devices):
-        yy = fy + 50 + i * 84
-        card(s, cx, yy, cw, 68, r=12)
-        (s.icon_laptop if kind == "laptop" else s.icon_desktop)(cx + 16, yy + 14, t["ink"])
-        s.text(cx + 46, yy + 29, name, 14, 650)
-        s.text(cx + 16, yy + 52, sub, 11.5, 400, t["muted"])
-        dev_y.append(yy + 34)
-    # GitHub instance -> managers
-    ix, iy = gh_anchor["inst"]
-    for k, dy in enumerate(dev_y):
-        oy = iy - 6 + k * 12
-        s.path(f"M{bx + bw + 2},{oy} C{bx + bw + 30},{oy} {cx - 44},{dy} {cx - 3},{dy}", t["git"], 1.5, end=True, start=True,
-               opacity=0.9)
-
-    hy = fy + 270
-    card(s, cx, hy, cw, 146, r=12)
-    s.icon_server(cx + 16, hy + 14, t["ink"])
-    s.text(cx + 46, hy + 29, "headless boxes", 14, 650)
-    s.text(cx + 16, hy + 54, "no brain · managed by any", 11.5, 400, t["muted"])
-    s.text(cx + 16, hy + 70, "manager over SSH", 11.5, 400, t["muted"])
-    s.rect(cx + 16, hy + 88, cw - 32, 42, r=8, fill=t["sunk"], stroke=t["line"])
-    s.text(cx + 28, hy + 106, "/etc/claude-computer/", 11, 600, t["ink"], mono=True)
-    s.text(cx + 28, hy + 121, "machine.md  ← backstop", 11, 600, t["muted"], mono=True)
-    s.path(f"M{cx + cw / 2},{fy + 50 + 84 + 68 + 2} L{cx + cw / 2},{hy - 3}", t["ink"], 1.5, end=True)
-    s.text(cx + cw / 2 + 10, hy - 26, "SSH over Tailscale", 11.5, 600, t["ink"])
-
-    # --- Bottom: the secrets store and Telegram -----------------------------------
-    by = ay + ah + 36
-    card(s, ax, by, bx + bw - ax, 64)
-    s.icon_key(ax + 22, by + 22, t["accent"])
-    s.text(ax + 56, by + 29, "Secrets", 15, 700)
-    s.text(ax + 128, by + 29, "every key, encrypted, in one file", 14, 500, t["ink"])
-    s.text(ax + 56, by + 48, "secrets/secrets.yaml, sops + age: a key per machine and one on paper · bin/ wrappers decrypt one value at run time", 12, 400, t["muted"])
-    s.path(f"M{ax + 250},{by - 2} L{ax + 250},{ay + ah + 3}", t["accent"], 1.6, end=True)
-    s.text(ax + 260, by - 13, "sops decrypt", 11.5, 600, t["accent"])
-
-    ty0 = by
-    card(s, cx, ty0, cw, 64, r=12)
-    s.icon_plane(cx + 16, ty0 + 18, t["accent"])
-    s.text(cx + 46, ty0 + 29, "Telegram bot", 14, 650)
-    s.text(cx + 16, ty0 + 50, "tg-send from every machine", 11.5, 400, t["muted"])
-    s.path(f"M{cx + cw / 2},{fy + fh + 2} L{cx + cw / 2},{ty0 - 3}", t["accent"], 1.6, end=True)
-    s.text(cx + cw / 2 - 10, fy + fh + 30, "[host] done · waiting · drift", 11.5, 600, t["accent"], "end")
-
+    # --- commands ----------------------------------------------------------
+    cy2 = y0 + ch + 36
+    cw3 = (W - 96 - 2 * 16) / 3
+    cmds = [
+        ("claude-computer update", t["claude"],
+         ["Shows the changelog, asks, runs migrations,", "checks the new release, then moves current."]),
+        ("claude-computer rollback", t["hand"],
+         ["Moves current back to the release kept as", "previous. Run it again to go forward."]),
+        ("claude-computer setup", t["accent"],
+         ["Makes your instance, or adopts the one you", "have. Safe to run again."]),
+    ]
+    for i, (name, c, lines) in enumerate(cmds):
+        x = 48 + i * (cw3 + 16)
+        card(s, x, cy2, cw3, 108)
+        s.rect(x, cy2, 5, 108, r=2.5, fill=c)
+        s.text(x + 22, cy2 + 32, name, 13.5, 700, mono=True)
+        for j, ln in enumerate(lines):
+            fits(ln, 12.5, cw3 - 40, f"command {name}")
+            s.text(x + 22, cy2 + 58 + j * 20, ln, 12.5, 400, t["muted"])
+    s.h = cy2 + 108 + 40
     return s.render()
 
 
 # ---------------------------------------------------------------------------
-# Diagram 2 — The build
-# ---------------------------------------------------------------------------
-
-PHASES = ["Accounts", "One command", "Handover", "Foundation", "Environment", "Folders & brains", "Workflows", "Close the loop"]
-# (step, phase, lane, label, rebuild) — lane: h human · c claude drives, human authenticates · a claude alone
-# rebuild: 1 repeated on every rebuild · 0.5 role-dependent · 0 first machine only
-STEPS = [
-    (1, 0, "h", "Claude plan", 0), (2, 0, "h", "GitHub", 0), (3, 0, "h", "Tailscale", 0), (4, 0, "h", "Passwords app", 0),
-    (5, 0, "h", "Cloudflare", 0), (6, 0, "h", "Research keys", 0), (7, 0, "h", "PostHog", 0),
-    (8, 0, "h", "Telegram bot", 0), (9, 0, "h", "Google OAuth", 0),
-    (10, 1, "h", "xcode-select", 1), (11, 1, "h", "Homebrew", 1), (12, 1, "h", "gh auth login", 1), (13, 1, "h", "Claude Code", 1),
-    (14, 2, "h", "Create or clone", 1),
-    (15, 3, "a", "Identify host", 1), (16, 3, "c", "SSH key", 1), (17, 3, "c", "Tailscale login", 1),
-    (18, 3, "c", "age key · admit", 1), (19, 3, "a", "Add plugin", 1), (20, 3, "a", "Hooks live", 1),
-    (21, 4, "a", "brew bundle", 1), (22, 4, "a", "Dotfiles", 1), (23, 4, "h", "Extensions", 0),
-    (24, 4, "a", "Runtimes", 0), (25, 4, "a", "bin/ wrappers", 0), (26, 4, "a", "tg-send hello", 0),
-    (27, 4, "h", "Google consent", 0.5), (28, 4, "h", "Time Machine", 0),
-    (29, 5, "a", "Folders", 0), (30, 5, "c", "Vault", 1), (31, 5, "c", "Archive", 0),
-    (32, 5, "c", "Camera", 0.5), (33, 5, "c", "Resources", 1), (34, 5, "c", "Headless boxes", 0),
-    (35, 6, "a", "Tier 1 verified", 0), (36, 6, "a", "Tier 2 daily", 0),
-    (37, 7, "a", "Re-capture", 0), (38, 7, "a", "Steady state", 0),
-]
-LANES = [("h", "human", "You", "only you can"), ("c", "hand", "Claude + you", "Claude drives, you log in"), ("a", "claude", "Claude", "Claude alone")]
-# A step pill: the number sits at +8, the label at +PILL_LABEL_X, and the label gets at least
-# PILL_PAD before the pill's right edge — the same breathing room it has on its left.
-PILL_LABEL_X, PILL_PAD = 27, 10
-
-
-def draw_build(t: dict) -> str:
-    # Wider than the other diagrams on purpose: eight columns of labelled pills, and a label
-    # needs the same padding on its right as on its left. See PILL_PAD / fits() below.
-    W, H = 1480, 900
-    n_rebuild = sum(1 for st in STEPS if st[4] == 1)
-    s = SVG(W, H, t, "The build",
-            f"The 38 installation steps in eight phases and three lanes: human only, Claude drives while the human "
-            f"authenticates, and Claude alone. Phase 1 is the one command the installer runs for you — steps 10 to 13, "
-            f"the four you would otherwise type by hand. The handover at step 14 is the pivot. {n_rebuild} steps are "
-            f"repeated when rebuilding a machine.")
-    s.header("Diagram 2 · The build", "38 steps. From step 15, Claude drives.",
-             ["Before the handover you open accounts and paste one command — or type the four by hand. After it, you log in, grant and decide — nothing else.",
-              f"Filled steps are what a second machine repeats: {n_rebuild} of 38."])
-
-    gx, gy = 176, 206
-    bw = (W - 48 - gx) / len(PHASES)
-    pill_h, gap, pad = 24, 6, 14
-
-    lane_rows = {}
-    for code, *_ in LANES:
-        lane_rows[code] = max(sum(1 for st in STEPS if st[1] == p and st[2] == code) for p in range(len(PHASES)))
-    lane_rows["h"] = max(lane_rows["h"], 1)
-    lane_y = {}
-    y = gy + 44
-    for code, *_ in LANES:
-        h = pad * 2 + lane_rows[code] * (pill_h + gap) - gap
-        h = max(h, 96)
-        lane_y[code] = (y, h)
-        y += h + 10
-    grid_bottom = y - 10
-
-    # phase bands
-    for p, name in enumerate(PHASES):
-        x = gx + p * bw
-        if p % 2 == 0:
-            s.rect(x, gy, bw, grid_bottom - gy, r=0, fill=t["sunk"])
-        s.text(x + 12, gy + 18, f"{p}", 12, 700, t["faint"], mono=True)
-        s.text(x + 28, gy + 18, name, 12.5, 650, t["ink"])
-        count = sum(1 for st in STEPS if st[1] == p)
-        label = f"{count} step{'s' if count > 1 else ''}"
-        # Phase 1 is four steps whatever happens — the installer performs them, or you type them.
-        if p == 1:
-            label += " · or by hand"
-        s.text(x + 12, gy + 34, label, 11, 400, t["muted"])
-
-    # lanes
-    for code, key, name, sub in LANES:
-        ly, lh = lane_y[code]
-        s.rect(gx, ly, W - 48 - gx, lh, r=10, fill=t[key], opacity=0.045, stroke=t[key], sw=0.8)
-        s.rect(48, ly, gx - 60, lh, r=10, fill=t[f"{key}_bg"])
-        s.rect(48, ly, 4, lh, r=2, fill=t[key])
-        s.text(64, ly + 28, name, 15, 700, t[key])
-        words = sub.split(" ")
-        lines, cur = [], ""
-        for wd in words:
-            if len(cur) + len(wd) > 13:
-                lines.append(cur.strip()); cur = ""
-            cur += wd + " "
-        lines.append(cur.strip())
-        for i, ln in enumerate(lines):
-            s.text(64, ly + 48 + i * 16, ln, 11.5, 400, t["muted"])
-
-    # hatch the human lane after the handover
-    hy, hh = lane_y["h"]
-    pivot_x = gx + 3 * bw
-    s.rect(pivot_x + 1, hy + 1, W - 48 - pivot_x - 2, hh - 2, r=9, fill="url(#hatch)", opacity=0.9)
-
-    # steps
-    for p in range(len(PHASES)):
-        for code, key, *_ in LANES:
-            items = [st for st in STEPS if st[1] == p and st[2] == code]
-            ly, lh = lane_y[code]
-            block = len(items) * (pill_h + gap) - gap
-            y0 = ly + (lh - block) / 2 if code != "h" or p >= 3 else ly + pad
-            for i, (num, _, _, label, rb) in enumerate(items):
-                x = gx + p * bw + 8
-                w = bw - 16
-                yy = y0 + i * (pill_h + gap)
-                c = t[key]
-                if rb == 1:
-                    s.rect(x, yy, w, pill_h, r=7, fill=c)
-                    ink, num_ink = t["rebuild_ink"], t["rebuild_ink"]
-                elif rb == 0.5:
-                    s.rect(x, yy, w, pill_h, r=7, fill=t["card"], stroke=c, sw=1.4, dash="3 2.5")
-                    ink, num_ink = t["ink"], c
-                else:
-                    s.rect(x, yy, w, pill_h, r=7, fill=t["card"], stroke=c, sw=1, opacity=None)
-                    ink, num_ink = t["ink"], c
-                s.text(x + 8, yy + 16.5, f"{num:>2}", 10.5, 700, num_ink, mono=True)
-                fits(label, 11.5, w - PILL_LABEL_X - PILL_PAD, f"build step {num}")
-                s.text(x + PILL_LABEL_X, yy + 16.5, label, 11.5, 600, ink)
-
-    # handover pivot
-    s.line(pivot_x, gy - 6, pivot_x, grid_bottom + 8, t["ink"], 2.2)
-    s.rect(pivot_x - 52, gy - 30, 104, 24, r=12, fill=t["ink"])
-    s.text(pivot_x, gy - 13.5, "HANDOVER", 11, 700, t["bg"], "middle", ls="0.12em")
-    s.text(pivot_x + 16, hy + hh - 16, "From here on you only log in, grant, and decide.", 12.5, 600, t["human"], italic=True)
-
-    # legend
-    ly = grid_bottom + 42
-    s.rect(48, ly - 13, 44, 18, r=6, fill=t["claude"])
-    s.text(100, ly + 1, "repeated when rebuilding a machine", 12.5, 500, t["muted"])
-    s.rect(340, ly - 13, 44, 18, r=6, fill=t["card"], stroke=t["claude"], sw=1.4, dash="3 2.5")
-    s.text(392, ly + 1, "depends on the machine's role", 12.5, 500, t["muted"])
-    s.rect(600, ly - 13, 44, 18, r=6, fill=t["card"], stroke=t["claude"])
-    s.text(652, ly + 1, "first machine only — already in the repo afterwards", 12.5, 500, t["muted"])
-    s.text(W - 48, ly + 1, "Rebuild = clone the instance, run /setup", 12.5, 650, t["accent"], "end")
-
-    s.h = int(ly + 34)
-    return s.render()
-
-
-# ---------------------------------------------------------------------------
-# Diagram 3 — The session loop
+# Diagram 2 — The daily loop
 # ---------------------------------------------------------------------------
 
 def draw_loop(t: dict) -> str:
-    W, H = 1280, 640
-    s = SVG(W, H, t, "The session loop",
-            "Every Claude Code session: the SessionStart hook pulls the shared repo and checks secrets; Claude identifies "
-            "the machine and reads its file and the fleet index; it works; it records changes in the machine file, "
-            "decisions and tasks; the Stop hook commits and pushes docs, so the next machine's session starts current.")
-    s.header("Diagram 3 · The brain", "One shared repo. Every machine writes only its own file.",
-             "Hooks make the sync automatic; ownership rules make conflicts rare by construction.")
+    W, H = 1280, 760
+    s = SVG(W, H, t, "The daily loop",
+            "Every Claude Code session: the SessionStart hook pulls your instance and tells the session what you "
+            "decided; Claude reads the working rules, the folder's CLAUDE.md and the Resume line in TASKS.md; "
+            "you decide while it works, with long jobs on a dashboard and questions carrying a default; it records "
+            "the machine file, decisions and tasks, and /bye checks nothing is stranded; the Stop hook commits and "
+            "pushes. Six plain files in your private instance carry the state, and the console in your browser "
+            "reads them: Home, Dashboards, Tasks, This Mac and Sessions.")
+    s.header("Diagram 2 · The daily loop", "Hooks keep sessions in step. Six files carry the state.",
+             "The console reads the files, and you read the console. Nothing depends on anyone remembering.")
 
     stages = [
-        ("SessionStart hook", "automatic", ["git pull --rebase", "secrets status", "tasks-sync"], "a"),
-        ("Orient", "CLAUDE.md", ["identify host", "machines/<host>.md", "FLEET.md"], "a"),
-        ("Work", "you decide", ["install, configure,", "manage boxes over SSH", "ask before destructive"], "c"),
-        ("Record", "same session", ["update machines/<host>.md", "append DECISIONS.md", "TASKS.md · map-check"], "a"),
-        ("Stop hook", "automatic", ["commit docs/ as [host]", "git push", "tg-send if long"], "a"),
+        ("SessionStart", "automatic", ["pull your instance", "secrets status", "what you decided"], "a"),
+        ("Orient", "from files", ["the working rules", "the folder's CLAUDE.md", "TASKS.md: Resume here"], "a"),
+        ("Work", "you decide", ["tasks: Now, Next, Later", "dashboard for long jobs", "questions, with a default"], "c"),
+        ("Record", "same session", ["machines/<host>.md", "DECISIONS.md, TASKS.md", "/bye, then bye-check"], "a"),
+        ("Stop hook", "automatic", ["commit machines/ and", "DECISIONS.md, then push", "notify after a long turn"], "a"),
     ]
     key = {"a": "claude", "c": "hand"}
     x0, y0, cw, ch, gap = 48, 176, 222, 164, 17
@@ -606,35 +351,39 @@ def draw_loop(t: dict) -> str:
         s.text(x + 36, y0 + 34, title, 15, 700)
         s.pill(x + 18, y0 + 48, tag, c, size=10.5, h=19)
         for j, ln in enumerate(lines):
-            is_code = any(ch_ in ln for ch_ in ("<", "/", ".md", "git", "tg-", "tasks-", "map-"))
+            is_code = any(ch_ in ln for ch_ in ("<", "/", ".md", "bye-check"))
+            fits(ln, 12.5, cw - 36, f"stage {title}")
             s.text(x + 18, y0 + 96 + j * 21, ln, 12 if is_code else 12.5, 500 if is_code else 400,
                    t["ink"] if is_code else t["muted"], mono=is_code)
         if i < len(stages) - 1:
             s.line(x + cw + 2, y0 + ch / 2, x + cw + gap - 2, y0 + ch / 2, t["faint"], 1.6, end=True)
 
-    # repo strip
+    # the six files, in your instance's repo
     ry = 420
-    card(s, 48, ry, W - 96, 108, fill=t["sunk"])
+    card(s, 48, ry, W - 96, 126, fill=t["sunk"])
     s.icon_github(66, ry + 16, t["git"])
-    s.text(96, ry + 31, "claude-computer", 15, 700, mono=True)
-    s.text(258, ry + 31, "private · cloned on every manager", 12.5, 400, t["muted"])
+    s.text(96, ry + 31, "your instance", 15, 700, mono=True)
+    s.text(228, ry + 31, "private · six plain files, one writer each", 12.5, 400, t["muted"])
     files = [
-        ("machines/laptop.md", "written only by laptop", t["claude"]),
-        ("machines/desktop.md", "written only by desktop", t["hand"]),
-        ("machines/nas.md", "whichever manager touched it", t["faint"]),
-        ("FLEET.md", "index · rarely changes", t["faint"]),
-        ("DECISIONS.md", "append-only · always merges", t["faint"]),
+        ("brains.toml", "brains add, or you", t["accent"]),
+        ("TASKS.md", "the brain's session", t["claude"]),
+        (".dashboard/state.json", "dashboard, questions", t["hand"]),
+        ("summary/<name>.json", "the job that owns it", t["faint"]),
+        ("machines/<host>.md", "this Mac's session", t["claude"]),
+        ("notify.jsonl", "notify, and only it", t["faint"]),
     ]
     fx = 66
-    fw = (W - 96 - 36 - 4 * 12) / 5
+    fw = (W - 96 - 36 - 5 * 12) / 6
     for i, (name, sub, c) in enumerate(files):
         xx = fx + i * (fw + 12)
-        s.rect(xx, ry + 50, fw, 44, r=8, fill=t["card"], stroke=t["line"])
-        s.rect(xx, ry + 50, 4, 44, r=2, fill=c)
-        s.text(xx + 16, ry + 68, name, 12, 650, mono=True)
-        s.text(xx + 16, ry + 85, sub, 11, 400, t["muted"])
+        s.rect(xx, ry + 52, fw, 50, r=8, fill=t["card"], stroke=t["line"])
+        s.rect(xx, ry + 52, 4, 50, r=2, fill=c)
+        fits(name, 12 * 1.03, fw - 24, f"file {name}")
+        s.text(xx + 16, ry + 72, name, 12, 650, mono=True)
+        s.text(xx + 16, ry + 90, sub, 11, 400, t["muted"])
+    s.text(66, ry + 118, "Each file is in docs/CONTRACTS.md, with a reader that never crashes on bad input.", 11, 400, t["faint"])
 
-    # push arrow from stop hook, pull arrow into start hook
+    # pull and push
     sx = x0 + 4 * (cw + gap) + cw / 2
     s.path(f"M{sx},{y0 + ch + 3} L{sx},{ry - 4}", t["git"], 1.8, end=True)
     s.text(sx + 10, y0 + ch + 44, "push", 12, 650, t["git"])
@@ -642,165 +391,113 @@ def draw_loop(t: dict) -> str:
     s.path(f"M{px},{ry - 4} L{px},{y0 + ch + 3}", t["git"], 1.8, end=True)
     s.text(px + 10, y0 + ch + 44, "pull", 12, 650, t["git"])
 
-    # next machine + backstop
-    ny = ry + 108 + 34
-    s.icon_desktop(48, ny - 2, t["muted"])
-    s.text(78, ny + 13, "Next morning, on the desktop: the SessionStart hook pulls — the laptop's changes are already there.",
-           13, 500, t["muted"])
-    s.icon_server(W - 470, ny - 2, t["muted"])
-    s.text(W - 440, ny + 13, "Changed a headless box? Copy its file to the box too.", 13, 500, t["muted"])
-    s.h = ny + 44
+    # the console
+    cy = ry + 126 + 40
+    chh = 128
+    card(s, 48, cy, W - 96, chh)
+    s.rect(48, cy, 5, chh, r=2.5, fill=t["accent"])
+    s.text(74, cy + 34, "The console", 15, 700)
+    s.text(176, cy + 34, "127.0.0.1:8790 · this Mac only · reads the six files and runs one command per button, each with an Undo",
+           12.5, 400, t["muted"])
+    pages = [
+        ("Home", "what is waiting on you"),
+        ("Dashboards", "every brain's page"),
+        ("Tasks", "a board per brain"),
+        ("This Mac", "the map, the last checks"),
+        ("Sessions", "who is working or blocked"),
+    ]
+    pw_ = (W - 96 - 52 - 4 * 12) / 5
+    for i, (name, sub) in enumerate(pages):
+        xx = 74 + i * (pw_ + 12)
+        s.rect(xx, cy + 54, pw_, 56, r=8, fill=t["accent_bg"], stroke=t["accent"], sw=1)
+        s.text(xx + 14, cy + 76, name, 13.5, 700, t["ink"])
+        fits(sub, 11.5, pw_ - 28, f"page {name}")
+        s.text(xx + 14, cy + 96, sub, 11.5, 400, t["muted"])
+    mx = W / 2
+    s.path(f"M{mx},{cy - 4} L{mx},{ry + 126 + 4}", t["accent"], 1.8, end=True)
+    s.text(mx + 10, cy - 12, "reads", 12, 650, t["accent"])
+    s.h = cy + chh + 40
     return s.render()
 
 
 # ---------------------------------------------------------------------------
-# Diagram 4 — Four forms, one rule
+# Diagram 3 — The core and the packs
 # ---------------------------------------------------------------------------
 
-# bin/ chip sizing and the panel's minimum breathing room around the footer line. Extracted so
-# the layout pass (which decides the canvas height) and the draw pass (which paints at those
-# exact coordinates) can never disagree — the bug this replaced was a hand-guessed panel height
-# that content could silently outgrow.
-CHIP_H, CHIP_ROW, CHIP_GAP, GROUP_GAP = 22, 28, 7, 38
-FOOTER_GAP_MIN, FOOTER_MARGIN_MIN = 20, 16   # guard thresholds (tighter than the layout's own)
+PACKS = [
+    ("research", "Web search, pages as markdown, a browser.", "tavily · exa · firecrawl · browse"),
+    ("google", "Google from the command line, and GA4.", "gcal · gmail · gdrive · gtasks · analytics"),
+    ("vault", "A second brain in Obsidian, filed nightly.", "vault-setup · vault-nightly · capture"),
+    ("storage", "Cold storage in R2, camera and resources.", "archive-push · camera-ingest · resources-sync"),
+    ("telegram", "Urgent messages to your phone.", "tg-send"),
+    ("app-cloudflare", "Web apps and sites on Workers and D1.", "new-app web|ssr|site · https-check"),
+    ("homepage", "A start page and a live map of sessions.", "Home · /live · ccusage"),
+    ("fleet", "More than one machine, over ssh.", "fleet add|list|check · fleet-probe"),
+    ("app-native", "Phone apps on Expo, desktop on Tauri.", "new-app mobile|desktop"),
+]
+CORE_ITEMS = [
+    "install, update, rollback, setup, doctor",
+    "brains, tasks, questions, dashboards",
+    "the console, in your browser",
+    "map-check and security-check",
+    "an encrypted secrets store",
+    "settings-build: your rules over the base",
+    "notify, session-open, wt",
+    "new-app (cli), new-tool, docs-build",
+    "/setup, /bye and three subagents",
+]
 
 
-def _wrap_group(names: list[str], start_x: float, limit_x: float) -> list[list[tuple[str, int]]]:
-    """Chips for one group, wrapped into rows of (name, pill-width) the way they're drawn."""
-    rows: list[list[tuple[str, int]]] = [[]]
-    xx = start_x
-    for n in names:
-        w = int(len(n) * 7.3 + 18)
-        if xx + w > limit_x and rows[-1]:
-            rows.append([])
-            xx = start_x
-        rows[-1].append((n, w))
-        xx += w + CHIP_GAP
-    return rows
+def draw_packs(t: dict) -> str:
+    W, H = 1280, 760
+    s = SVG(W, H, t, "The core and the packs",
+            "The core is everything a solo developer on one Mac needs in the first hour: install, update, rollback "
+            "and setup; brains, tasks, questions and dashboards; the console; map-check and security-check; an "
+            "encrypted secrets store; settings-build; notify, session-open and wt; new-app for command-line tools, new-tool and docs-build; "
+            "and the setup and bye commands with three subagents. Everything else is an opt-in pack: research, "
+            "google, vault, storage, telegram, app-cloudflare, homepage, app-native and fleet, plus your own tools. claude-computer pack "
+            "add turns one on and remove turns it off.")
+    s.header("Diagram 3 · Core and packs", "The core is the first hour. Everything else is a pack.",
+             "Nothing is on by default. A pack adds tools, skills, jobs and tests, and remove undoes each of them.")
 
+    y0, ch = 176, 476
+    cx, cw = 48, 400
+    card(s, cx, y0, cw, ch)
+    s.rect(cx, y0, cw, 5, r=2.5, fill=t["accent"])
+    s.text(cx + 24, y0 + 42, "The core", 20, 700)
+    s.text(cx + 24, y0 + 66, "what one Mac needs in its first hour", 12.5, 400, t["muted"])
+    s.line(cx + 24, y0 + 80, cx + cw - 24, y0 + 80, t["line"])
+    for i, it in enumerate(CORE_ITEMS):
+        y = y0 + 122 + i * 37
+        s.add(f'<circle cx="{cx + 34}" cy="{y - 4}" r="8.5" fill="{t["accent"]}" fill-opacity="0.16"/>')
+        s.path(f"M{cx + 30},{y - 4} L{cx + 33},{y - 1} L{cx + 38.5},{y - 8}", t["accent"], 1.8)
+        fits(it, 13.5, cw - 80, f"core {it}")
+        s.text(cx + 54, y, it, 13.5, 500, t["ink"], mono=it.startswith("/"))
 
-def draw_forms(t: dict) -> str:
-    W = 1280
-    forms = [
-        ("Slash command", "needs judgment or a conversation", "claude/commands/",
-         ["/inbox", "/transcripts", "/today", "/new-app", "/review", "/setup"], "hand", "pills"),
-        ("Hook", "must happen every time, without asking", "claude/hooks/hooks.json",
-         ["SessionStart → pull · transcripts · tasks", "Stop → push docs/ · tg-send", "Notification → tg-send"],
-         "human", "lines"),
-        ("Scheduled job", "must happen without a session", "bin/schedule → launchd",
-         ["on change|transcripts-sync", "hourly|tasks-sync, resources-sync", "06:30|daily note", "09:00|map-check"], "r2", "lines"),
-    ]
-    groups = [
-        ("plumbing", ["secrets", "vault-setup", "tg-send", "tasks-sync", "map-check", "security-check", "schedule"]),
-        ("research", ["tavily", "exa", "firecrawl", "browse"]),
-        ("google", ["gcal", "gmail", "gdrive"]),
-        ("storage", ["archive-push", "archive-pull", "camera-ingest", "resources-sync"]),
-        ("daily", ["transcripts-sync", "new-app", "wt"]),
-    ]
+    gx = cx + cw + 32
+    gw = W - 48 - gx
+    pw_ = (gw - 14) / 2
+    ph = (ch - 4 * 14) / 5
+    cells = [(n, sm, tl, False) for n, sm, tl in PACKS] + [
+        ("yours", "Your own tools, in your instance.", "new-tool NAME → bin/NAME", True)]
+    for i, (name, summary, tools, mine) in enumerate(cells):
+        col, row = i % 2, i // 2
+        x = gx + col * (pw_ + 14)
+        y = y0 + row * (ph + 14)
+        c = t["faint"] if mine else t["claude"]
+        s.rect(x, y, pw_, ph, r=12, fill=t["card"], stroke=c, sw=1.4, dash="5 4")
+        s.text(x + 18, y + 30, name, 14.5, 700, mono=True)
+        s.pill(x + pw_ - 18 - 34, y + 14, "off", t["muted"], size=10.5, h=19) if not mine else None
+        fits(summary, 12.5, pw_ - 36, f"pack {name}")
+        s.text(x + 18, y + 54, summary, 12.5, 400, t["muted"])
+        fits(tools, 11.5 * 1.03, pw_ - 36, f"tools {name}")
+        s.text(x + 18, y + 76, tools, 11.5, 500, t["ink"], mono=True)
 
-    lx, ly, lw, base_gap = 48, 176, 600, 16
-    bx = lx + lw + 116
-    bw = W - 48 - bx
-    chip_x0, chip_limit = bx + 116, bx + bw - 20
-
-    # --- left column: each card's height comes from what it actually holds -----------------
-    card_h = []
-    for _, _, _, ex, _, kind in forms:
-        if kind == "pills":
-            rows = -(-len(ex) // 3)
-            right_bottom = 26 + (rows - 1) * 30 + 22
-        else:
-            step = 20 if len(ex) <= 4 else 17
-            right_bottom = 28 + (len(ex) - 1) * step + 8
-        card_h.append(max(104, right_bottom + 34))
-    left_natural = sum(card_h) + base_gap * (len(card_h) - 1)
-
-    # --- right panel: lay out the chip grid first, in relative coordinates -----------------
-    gy = 96
-    group_layout = []  # (label, rows, top-y-relative-to-panel)
-    last_row_bottom = 96
-    for g, names in groups:
-        rows = _wrap_group(names, chip_x0, chip_limit)
-        group_layout.append((g, rows, gy))
-        last_row_bottom = gy + CHIP_ROW * (len(rows) - 1) + CHIP_H
-        gy = gy + CHIP_ROW * (len(rows) - 1) + GROUP_GAP
-    footer_rel = last_row_bottom + 26   # gap above the footer baseline
-    panel_natural = footer_rel + 24     # margin below the footer, to the card's own bottom edge
-
-    # --- both blocks end at the same y: stretch whichever is shorter, not the taller one ----
-    final_h = max(left_natural, panel_natural)
-    n_gaps = len(card_h) - 1
-    gap = base_gap + ((final_h - left_natural) / n_gaps if n_gaps else 0)
-
-    by, bh = ly, final_h
-    canvas_h = by + bh + 44
-
-    s = SVG(W, canvas_h, t, "Four forms, one rule",
-            "Workflows take four forms: scripts in bin/ for anything deterministic; slash commands when judgment or a "
-            "conversation is needed; hooks for what must happen every time; scheduled jobs for what must happen without "
-            "a session. Commands, hooks and schedules all call scripts rather than reimplementing them.")
-    s.header("Diagram 4 · Workflows", "If it can be a script, it's a script.",
-             "Everything else is a way of deciding when a script runs — and who, if anyone, has to be in the room.")
-
-    arrow_target_y = by + bh / 2
-    y = ly
-    for i, (name, when, where, ex, key, kind) in enumerate(forms):
-        h = card_h[i]
-        c = t[key]
-        card(s, lx, y, lw, h)
-        s.rect(lx, y, 5, h, r=2.5, fill=c)
-        s.text(lx + 24, y + 32, name, 17, 700)
-        s.text(lx + 24, y + 52, when, 13, 400, t["muted"])
-        s.text(lx + 24, y + h - 20, where, 11.5, 600, c, mono=True)
-        ex_x = lx + 300
-        if kind == "pills":
-            for j, e in enumerate(ex):
-                col, row = j % 3, j // 3
-                s.pill(ex_x + col * 98, y + 26 + row * 30, e, c, size=11, h=22, mono=True, width=92)
-        else:
-            step = 20 if len(ex) <= 4 else 17
-            for j, e in enumerate(ex):
-                if "|" in e:  # "when|what" in two aligned columns (SVG collapses runs of spaces)
-                    lhs, rhs = e.split("|", 1)
-                    s.text(ex_x, y + 28 + j * step, lhs, 11, 700, c, mono=True)
-                    s.text(ex_x + 84, y + 28 + j * step, rhs, 11.5, 500, t["ink"], mono=True)
-                else:
-                    s.text(ex_x, y + 32 + j * step, e, 11.5, 500, t["ink"], mono=True)
-        # arrow to bin/, converging on the shared vertical center of both blocks
-        s.path(f"M{lx + lw + 4},{y + h / 2} C{lx + lw + 60},{y + h / 2} {lx + lw + 60},{arrow_target_y} {lx + lw + 112},{arrow_target_y}",
-               t["faint"], 1.6, end=True)
-        y += h + gap
-
-    card(s, bx, by, bw, bh, stroke=t["accent"])
-    s.rect(bx, by, bw, 5, r=2.5, fill=t["accent"])
-    s.text(bx + 26, by + 40, "Script", 20, 700)
-    s.text(bx + 26, by + 62, "deterministic · no judgment · answers --help", 13, 400, t["muted"])
-    s.text(bx + bw - 26, by + 40, "bin/", 16, 700, t["accent"], "end", mono=True)
-
-    for g, rows, gy0 in group_layout:
-        s.text(bx + 26, by + gy0 + 14, g, 11, 700, t["faint"], ls="0.1em", upper=True)
-        for ri, row in enumerate(rows):
-            row_y = by + gy0 + ri * CHIP_ROW
-            row_bottom = row_y + CHIP_H
-            # Guard: a row must clear the footer line and the panel's own bottom edge. Since
-            # the layout above derives the panel height from this same content, this only trips
-            # if a future edit re-hardcodes the height or the footer position independently of it.
-            if row_bottom + FOOTER_GAP_MIN > by + footer_rel:
-                WIDE.add(f"forms panel: {g} row {ri} bottom {row_bottom:.0f}px is within "
-                          f"{FOOTER_GAP_MIN}px of the footer line ({by + footer_rel:.0f}px)")
-            if row_bottom + FOOTER_MARGIN_MIN > by + bh:
-                WIDE.add(f"forms panel: {g} row {ri} bottom {row_bottom:.0f}px is within "
-                          f"{FOOTER_MARGIN_MIN}px of the panel's bottom edge ({by + bh:.0f}px)")
-            xx = chip_x0
-            for n, w in row:
-                fits(n, 11.5, w - 18, f"bin/ chip {n!r}")
-                s.rect(xx, row_y, w, CHIP_H, r=6, fill=t["sunk"], stroke=t["line"])
-                s.text(xx + w / 2, row_y + 15, n, 11.5, 550, t["ink"], "middle", mono=True)
-                xx += w + CHIP_GAP
-
-    s.text(bx + 26, by + footer_rel, "Keys via sops · output prefixed [host] · exit codes, not prose", 12, 500,
-           t["muted"])
-    s.h = canvas_h
+    fy = y0 + ch + 36
+    s.text(48, fy, "claude-computer pack list · add NAME · remove NAME · doctor", 13, 600, t["ink"], mono=True)
+    s.text(48, fy + 24, "Your choices are one line in packs.toml. A pack's secrets are named with the command for you to run, never set for you.",
+           13, 400, t["muted"])
+    s.h = fy + 56
     return s.render()
 
 
@@ -810,18 +507,19 @@ def draw_forms(t: dict) -> str:
 
 def draw_hero(t: dict) -> str:
     W, H = 1280, 420
-    s = SVG(W, H, t, "Install the operator first",
-            "A terminal with the one command a human pastes — the installer one-liner, which puts the Xcode command "
-            "line tools, Homebrew, the GitHub CLI and Claude Code on the machine and creates their private copy of "
-            "the template — and then the handover: cd into that copy, start Claude Code, paste the first prompt. "
-            "Beside it, the list of what Claude Code then sets up: machine map, keys, Tailscale, secrets, hooks, "
-            "Brewfiles, brains, workflows. The four commands can still be typed by hand.")
+    s = SVG(W, H, t, "A Claude-first Mac setup",
+            "A terminal with the three commands of the first hour. One line in Terminal installs the operator: "
+            "Xcode's command line tools, Homebrew, the GitHub CLI, Claude Code, the product and then claude-computer "
+            "setup, which makes your private instance. Then cd into the instance and start Claude Code, and type "
+            "/setup for the steps only you can do. Then open the console. Beside it, what you have after the first "
+            "hour: a private instance repo, this Mac's map, encrypted secrets, Claude's rules and plugin, a registry "
+            "of brains, the console in your browser, update and rollback.")
     s.text(48, 78, "claude-computer", 12, 700, t["accent"], ls="0.16em", upper=True)
-    s.text(46, 136, "Install the", 48, 700, ls="-0.02em")
-    s.text(46, 188, "operator first.", 48, 700, ls="-0.02em")
-    for i, ln in enumerate(["Paste one command. Claude Code sets up and", "runs everything else on your machines."]):
+    s.text(46, 136, "Claude-first", 48, 700, ls="-0.02em")
+    s.text(46, 188, "Mac setup.", 48, 700, ls="-0.02em")
+    for i, ln in enumerate(["One command to install. Claude knows your Mac", "and every project; you keep the decisions."]):
+        fits(ln, 17.5, 470, "hero subtitle")
         s.text(48, 228 + i * 25, ln, 17.5, 400, t["muted"])
-    s.text(48, 274, "or type the four by hand", 13.5, 400, t["faint"])
     for i, (lab, key) in enumerate([("you authenticate", "human"), ("you set the mode", "hand"), ("you decide", "claude")]):
         x = 48 + i * 158
         s.rect(x, 300, 148, 34, r=17, fill=t[key], opacity=t["tint"] + 0.04, stroke=t[key], sw=1.2)
@@ -834,16 +532,16 @@ def draw_hero(t: dict) -> str:
     for i, c in enumerate(["#FF5F57", "#FEBC2E", "#28C840"]):
         s.add(f'<circle cx="{tx + 20 + i * 16}" cy="{ty + 19}" r="5" fill="{c}"/>')
     s.text(tx + tw / 2, ty + 23, "Terminal.app", 11, 600, "#8A8790", "middle")
-    # The installer is one command, and a long one: it is broken after `-c` with a shell
-    # continuation, which is how it would wrap in a terminal this wide anyway.
     # (step, gutter number, prompt, text, extra indent, dy from the top of the block)
     lines = [
         ("1", "$", '/bin/bash -c "$(curl -fsSL \\', 0, 0),
         ("", "", 'https://claude-computer.com/install.sh)"', 20, 24),
-        ("", "#", "Xcode CLT · Homebrew · gh · Claude Code", 0, 60),
-        ("", "#", "your private copy · the first prompt copied", 0, 82),
-        ("2", "$", "cd ~/claude-computer && claude", 0, 128),
-        ("", "#", "log in, then check auto mode is on", 0, 150),
+        ("", "#", "Xcode CLT · Homebrew · gh · Claude Code", 0, 52),
+        ("", "#", "the product, then claude-computer setup", 0, 72),
+        ("2", "$", "cd ~/claude-computer && claude", 0, 108),
+        ("", "#", "/setup: the steps only you can do", 0, 128),
+        ("3", "$", "console open", 0, 164),
+        ("", "#", "Home: what is waiting on you", 0, 184),
     ]
     for n, p, c, indent, dy in lines:
         y = ty + 74 + dy
@@ -852,7 +550,7 @@ def draw_hero(t: dict) -> str:
         col = "#8A8790" if p == "#" else "#EDEBE6"
         s.text(tx + 40 + indent, y, f"{p} {c}".strip(), 12, 500, col, mono=True)
     s.rect(tx + 18, ty + th - 46, tw - 36, 28, r=7, fill="#24242B")
-    s.text(tx + 32, ty + th - 27, "› paste docs/FIRST-PROMPT.md", 12.5, 600, "#7EE0C3", mono=True)
+    s.text(tx + 32, ty + th - 27, "› later: claude-computer update", 12.5, 600, "#7EE0C3", mono=True)
 
     ax = tx + tw
     s.path(f"M{ax + 12},{ty + th / 2} L{ax + 52},{ty + th / 2}", t["accent"], 2.2, end=True)
@@ -860,25 +558,25 @@ def draw_hero(t: dict) -> str:
     cx, cy = ax + 64, ty
     cw = W - 48 - cx
     card(s, cx, cy, cw, th)
-    s.text(cx + 22, cy + 34, "Then Claude Code", 14.5, 700)
-    items = ["maps the machine", "adds its SSH key", "joins the tailnet", "makes its age key",
-             "links hooks + commands", "installs by role", "builds the brains", "files your meetings"]
+    s.text(cx + 22, cy + 34, "After the first hour", 14.5, 700)
+    items = ["a private instance repo", "this Mac's map, checked", "encrypted secrets",
+             "Claude's rules + plugin", "a registry of brains", "the browser console", "update and rollback"]
     for i, it in enumerate(items):
-        y = cy + 72 + i * 31
+        y = cy + 72 + i * 34
+        fits(it, 13.5, cw - 56, "hero list")
         s.add(f'<circle cx="{cx + 30}" cy="{y - 4}" r="8.5" fill="{t["accent"]}" fill-opacity="0.16"/>')
         s.path(f"M{cx + 26},{y - 4} L{cx + 29},{y - 1} L{cx + 34.5},{y - 8}", t["accent"], 1.8)
         s.text(cx + 48, y, it, 13.5, 500, t["ink"])
     return s.render()
 
+
 def main() -> int:
     if any(a in ("-h", "--help") for a in sys.argv[1:]):
         print(__doc__)
         return 0
-    for name, fn in [("hero", draw_hero), ("map", draw_map), ("build", draw_build), ("loop", draw_loop), ("forms", draw_forms)]:
+    for name, fn in [("hero", draw_hero), ("product", draw_product), ("loop", draw_loop), ("packs", draw_packs)]:
         for suffix, theme in [("", LIGHT), ("-dark", DARK)]:
-            svg = fn(theme)
-            # SVG.render uses the final height; re-apply it to the viewBox/height attributes.
-            (OUT / f"{name}{suffix}.svg").write_text(svg, encoding="utf-8")
+            (OUT / f"{name}{suffix}.svg").write_text(fn(theme), encoding="utf-8")
     print("render.py: wrote", ", ".join(sorted(p.name for p in OUT.glob("*.svg"))))
     if WIDE:
         print("\nrender.py: LABELS TOO WIDE FOR THEIR BOXES — widen the box or shorten the label:",

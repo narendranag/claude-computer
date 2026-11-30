@@ -567,8 +567,8 @@ head2 "The machine"
 
 if [ "$(uname_s)" != "Darwin" ]; then
   err "this installer is macOS only (found $(uname_s))."
-  say "Headless Linux boxes are managed from a Mac over SSH — they are never set up this way."
-  say "See the README: https://github.com/$TEMPLATE#the-map"
+  say "Other machines, Linux ones included, are reached from a Mac over SSH with the fleet pack; they are never set up this way."
+  say "See the README: https://github.com/$TEMPLATE#what-this-assumes"
   exit 3
 fi
 have "macOS $(os_version)"
