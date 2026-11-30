@@ -9,6 +9,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 ### Added
 
 - `docs/TESTING.md`: how projects made with claude-computer write and run their tests.
+- The implementer and mechanic agents carry the testing rules, and `tests/agents-testing.sh` keeps them in step with `docs/TESTING.md`.
 
 ### Fixed
 
