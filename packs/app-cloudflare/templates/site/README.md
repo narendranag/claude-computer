@@ -7,12 +7,12 @@ A site on Cloudflare Workers, started with `new-app site` (the app-cloudflare pa
 ## Run
 
 ```sh
-just setup     # install the packages
+just setup     # install the packages and browsers
 just run       # the site in workerd, on http://localhost:4321
-just test      # vitest
-just e2e       # Playwright, in its own Chromium
+just test      # the unit tests, and each file's time against its budget
+just e2e       # Playwright, in Chromium and WebKit
 just lint      # Biome and the docs
-just deploy    # refuses unless CI is green on this commit
+just deploy    # refuses unless CI is green on this commit; runs the full E2E suite first
 ```
 
 ## More

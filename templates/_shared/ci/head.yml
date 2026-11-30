@@ -34,7 +34,7 @@ jobs:
   check:
     name: check
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: __CI_TIMEOUT__
     steps:
       # fetch-depth 0: the test-change check reads each pushed commit and its parent.
       - uses: actions/checkout@v7

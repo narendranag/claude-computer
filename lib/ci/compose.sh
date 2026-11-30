@@ -8,6 +8,7 @@
 #   lib/ci/compose.sh workflow <stack> --skip GLOBS --keep GLOBS [--app-dir DIR]
 #   lib/ci/compose.sh config <stack> --version N [--skip GLOBS --keep GLOBS] [--app-dir DIR] [--md-skip FILES]
 #   lib/ci/compose.sh dependabot <stack> [--app-dir DIR]
+#   lib/ci/compose.sh scripts <stack>
 #
 # <stack> is cli, web, ssr, site, mobile or desktop. Each command prints the file on stdout.
 #   defaults    CI_SKIP, CI_KEEP and CI_INTEGRATION_GLOB for the stack, as three KEY=value lines
@@ -15,6 +16,8 @@
 #               lists as .github/ci/config), then the stack's steps
 #   config      .github/ci/config for a new project; --skip and --keep default to the stack's
 #   dependabot  .github/dependabot.yml: Actions, then the stack's packages
+#   scripts     the app scripts the stack keeps in its scripts/ folder (the test budget and the deploy-time E2E suite
+#               for web, ssr and site), one product-relative path per line; none for the others
 # --app-dir DIR: the app is in DIR, not at the repo root. The workflow runs its steps there (the test-change and Markdown
 # checks stay at the root), the config remembers it as CI_APP_DIR (and, new, has CI_SKIP='*' and CI_KEEP='DIR/* scripts/*
 # .github/*' unless --skip and --keep say otherwise), and Dependabot watches DIR.
@@ -27,6 +30,20 @@
 
 # ci_stack_ok <stack>: success for a stack that has CI parts.
 ci_stack_ok() { case "$1" in cli | web | ssr | site | mobile | desktop) return 0 ;; *) return 1 ;; esac; }
+
+# ci_timeout <stack>: the check job's timeout in minutes: 10, and 15 where the job also runs the @critical E2E tests
+# (docs/CI.md, CI rules 7).
+ci_timeout() { case "$1" in web | ssr | site) echo 15 ;; *) echo 10 ;; esac; }
+
+# ci_app_scripts <stack>: the product-relative paths of the scripts the stack keeps in <app>/scripts/, one per line.
+# new-app copies them and ci-sync keeps them current; both make them executable.
+ci_app_scripts() {
+  case "$1" in
+    web | ssr | site)
+      echo "packs/app-cloudflare/templates/scripts/test-budget.mjs"
+      echo "packs/app-cloudflare/templates/scripts/e2e-deploy.sh" ;;
+  esac
+}
 
 # ci_jobs_dir <stack>: the folder (under the product) with that stack's jobs-<stack>.yml.
 ci_jobs_dir() {
@@ -86,6 +103,7 @@ ci_compose_workflow() {
   set +f
   text="$(cat "$head")"
   text="${text//__CI_PATHS__/$paths}"
+  text="${text//__CI_TIMEOUT__/$(ci_timeout "$stack")}"
   { printf '%s\n' "$text"; cat "$jobs"; } | ci_in_app_dir "$app"
 }
 
@@ -182,6 +200,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
       if [ "$have_keep" -eq 1 ]; then ci_keep="$keep"; fi
       ci_compose_config "$stack" "$version" "$ci_skip" "$ci_keep" "$ci_integration" "$app" "$md" ;;
     dependabot) ci_compose_dependabot "$stack" "$app" ;;
+    scripts) ci_app_scripts "$stack" ;;
     *) cc_usage >&2; exit "$EX_USAGE" ;;
   esac
 fi

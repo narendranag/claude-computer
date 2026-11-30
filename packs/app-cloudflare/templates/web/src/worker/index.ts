@@ -1,10 +1,9 @@
 import * as Sentry from "@sentry/cloudflare";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { getDb } from "./db";
-import { notes } from "./db/schema";
 import type { Env } from "./env";
 import { health } from "./health";
+import { listNotes } from "./notes";
 import { sentryOptions } from "./sentry";
 
 const app = new Hono<{ Bindings: Env }>();
@@ -14,7 +13,7 @@ app.get("/api/health", async (c) => {
   return c.json(body, status);
 });
 
-app.get("/api/notes", async (c) => c.json(await getDb(c.env).select().from(notes).limit(50)));
+app.get("/api/notes", async (c) => c.json(await listNotes(c.env)));
 
 app.onError((err, c) => {
   if (err instanceof HTTPException) return err.getResponse();

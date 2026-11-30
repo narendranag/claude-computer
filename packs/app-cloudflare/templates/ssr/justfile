@@ -1,12 +1,12 @@
 # justfile — setup / test / lint / run / deploy are the contract every repo keeps.
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-# Turn on the git hooks in .githooks/ (the secret scan and the pre-push gate), install the packages, write the first
-# migration from src/worker/db/schema.ts, apply it to the local D1.
+# Turn on the git hooks in .githooks/ (the secret scan and the pre-push gate), install the packages and the two
+# browsers the E2E suite uses, apply the migrations to the local D1. After a schema change, `just migrate` writes the SQL.
 setup:
     git config core.hooksPath .githooks
     pnpm install
-    pnpm db:generate
+    pnpm exec playwright install chromium webkit
     pnpm db:migrate:local
 
 # The app in workerd with a local D1: http://localhost:3000
@@ -15,23 +15,62 @@ dev:
 
 run: dev
 
+# Every suite (the unit and integration projects), then each file's time against its budget (scripts/test-budget.mjs).
+# The budgets are enforced here on your machine and only printed in CI.
 test:
-    pnpm test
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir="$(mktemp -d)"
+    trap 'rm -rf "$dir"' EXIT
+    report="$dir/vitest.xml"
+    rc=0
+    pnpm test --reporter=default --reporter=junit --outputFile.junit="$report" || rc=$?
+    [ -f "$report" ] || exit "$rc"
+    enforce=--enforce
+    [ -z "${CI:-}" ] || enforce=
+    node scripts/test-budget.mjs --junit "$report" $enforce || rc=$?
+    exit "$rc"
 
-# Biome (installed by `just setup`) and the docs. The type check runs in `pnpm build`: it needs the
-# route tree that `vite dev` and `vite build` write.
+# Biome (installed by `just setup`) and the docs. The type check runs in `pnpm build`: it needs the route tree that
+# `vite dev` and `vite build` write.
 lint:
     pnpm lint
     docs-build --check docs
 
-# What the pre-push hook runs, on the commit being pushed: lint and the unit tests. The type check runs in
-# `pnpm build`, so CI has it.
+# What the pre-push hook runs, on the commit being pushed: lint, the unit project, and the integration tests
+# related to the change (`just related`). The rest is left to CI.
 pre-push:
     pnpm lint
-    pnpm test
+    pnpm vitest run --project unit
+    just related
 
+# The integration tests that import a file changed since the merge-base with origin/main. A changed migration or
+# wrangler.jsonc runs the whole integration project, since every test uses them. Above RELATED_MAX changed files
+# (default 12) they are left to CI, and this says so. With nothing to compare against, it runs none.
+related:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    base="$(git merge-base HEAD origin/main 2>/dev/null || true)"
+    if [ -z "$base" ]; then echo "related: no origin/main to compare with; the integration tests are left to CI"; exit 0; fi
+    changed="$(git diff --name-only --diff-filter=ACMR "$base" HEAD | grep -E '^(src|test|drizzle)/|^wrangler\.jsonc$' || true)"
+    count="$(printf '%s' "$changed" | grep -c . || true)"
+    if [ "$count" -eq 0 ]; then echo "related: no source or test file changed"; exit 0; fi
+    if [ "$count" -gt "${RELATED_MAX:-12}" ]; then echo "related: $count files changed, over ${RELATED_MAX:-12}: the integration tests are left to CI"; exit 0; fi
+    if printf '%s\n' "$changed" | grep -qE '^drizzle/|^wrangler\.jsonc$'; then
+      echo "related: a migration or wrangler.jsonc changed: the whole integration project runs"
+      exec pnpm vitest run --project integration
+    fi
+    # shellcheck disable=SC2086 # one argument per file
+    pnpm vitest related --run --passWithNoTests --project integration $changed
+
+# End to end in Chromium and WebKit, against the production build in workerd.
 e2e:
-    pnpm exec playwright test
+    pnpm e2e
+
+# The full suite in deploy mode (a fresh server on its own port, 4 workers, one suite at a time), stamping this
+# commit on success so `just deploy` doesn't run it again. Run it ahead of a deploy so a WebKit failure shows early.
+e2e-full:
+    scripts/e2e-deploy.sh --force
 
 # After a change to the schema: write the SQL in drizzle/ and apply it locally.
 migrate:
@@ -43,15 +82,18 @@ preview:
     pnpm build
     pnpm preview
 
-# Ship what CI checked: refuses unless CI is green on this exact commit and the tree is clean, then
-# build, apply migrations, deploy, and check /api/health. Never edit the gate out or deploy around it.
-deploy:
+# Ship what CI checked: refuses unless CI is green on this exact commit and the tree is clean; then the full E2E suite in
+# deploy mode (scripts/e2e-deploy.sh; skipped when this commit is already stamped), the build, the migrations, the
+# deploy, and a check of /api/health. Never edit a gate out or deploy around it. `just deploy --skip-e2e` is the owner's
+# alone: the script refuses it in a Claude Code session, and /api/health then says "e2e": "skipped".
+deploy skip_e2e="":
     .github/ci/ci-green.sh --clean
     @if grep -q '00000000-0000-0000-0000-000000000000' wrangler.jsonc; then echo "deploy: wrangler.jsonc still has the placeholder database_id; run: pnpm exec wrangler d1 create __NAME__" >&2; exit 1; fi
+    scripts/e2e-deploy.sh {{ skip_e2e }}
     pnpm build
     pnpm exec wrangler d1 migrations apply DB --remote
     mkdir -p .wrangler
-    pnpm exec wrangler deploy --var "GIT_SHA:$(git rev-parse HEAD)" 2>&1 | tee .wrangler/last-deploy.txt
+    pnpm exec wrangler deploy --var "GIT_SHA:$(git rev-parse HEAD)" --var "E2E_STATUS:$(cat "$(git rev-parse --git-path e2e-status)")" 2>&1 | tee .wrangler/last-deploy.txt
     just smoke
 
 # GET /api/health on the deployed app: it must answer ok. SMOKE_URL names the app; without it, the

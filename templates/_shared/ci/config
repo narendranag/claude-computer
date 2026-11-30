@@ -26,9 +26,10 @@ CORE_PATHS=''
 #
 # The time budgets (docs/TESTING.md, "Speed and reliability"): seconds per unit file, per integration file and for the
 # whole run, and which files are integration tests (space separated globs; `*` crosses `/`). Where a stack has a budget
-# script (the cli scaffold's scripts/test_budget.py), `just test` enforces them on your machine and CI only prints
-# them. These are the defaults; uncomment one to change it. A file that is slow on
-# purpose says so in its first lines: `# budget: breadth — <why>`.
+# script (the cli scaffold's scripts/test_budget.py, the web, ssr and site scaffolds' scripts/test-budget.mjs),
+# `just test` enforces them on your machine and CI only prints them. These are the defaults; uncomment one to change
+# it. A file that is slow on purpose says so in its first lines: `# budget: breadth — <why>`
+# (`// budget: breadth — <why>` in TypeScript).
 # TEST_BUDGET_UNIT_S=1
 # TEST_BUDGET_INTEGRATION_S=10
 # TEST_BUDGET_RUN_S=60

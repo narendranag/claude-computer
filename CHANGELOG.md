@@ -17,6 +17,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 - New projects get one-job CI that content never starts, a pre-push gate, the test-change check and Dependabot (`CC_CI=1`). Every `new-app` target gets a `paths` filter made from the same lists as its [... omitted end of long line]
 - `brains-audit` reads a `paths` or `paths-ignore` filter as change detection, reports each code project's `CC_CI` version (or "no CI version"), and flags a `.githooks/pre-push` that `core.hooksPath`  [... omitted end of long line]
 - `ci-sync` brings an existing project's CI to the current version without touching its `.github/ci/config`, including an app in a subfolder; `brains-audit` says who is behind.
+- `app-cloudflare` apps: unit and integration projects, read-only shared seeds, `@critical` E2E with accessibility checks, time budgets, and the full suite before every deploy.
 
 ### Fixed
 

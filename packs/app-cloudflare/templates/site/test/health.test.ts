@@ -45,3 +45,22 @@ describe("error reporting", () => {
     );
   });
 });
+
+describe("health, when a deploy skipped the E2E suite", () => {
+  it("says so, so anyone reading /health can see it", () => {
+    expect(health({ E2E_STATUS: "skipped" })).toStrictEqual({
+      status: 200,
+      body: { ok: true, version: "dev", missing: [], e2e: "skipped" },
+    });
+  });
+
+  it.each([["passed"], [""], ["Skipped"]])(
+    "says nothing about it when E2E_STATUS is %j",
+    (value) => {
+      expect(health({ E2E_STATUS: value })).toStrictEqual({
+        status: 200,
+        body: { ok: true, version: "dev", missing: [] },
+      });
+    },
+  );
+});

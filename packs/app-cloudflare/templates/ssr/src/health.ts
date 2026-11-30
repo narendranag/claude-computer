@@ -16,6 +16,8 @@ export interface Health {
   version: string;
   missing: string[];
   db: "ok" | "missing" | "error";
+  /** Present only when the deploy skipped the full E2E suite (`just deploy --skip-e2e`); `ci-check` reports it. */
+  e2e?: "skipped";
 }
 
 export async function health(
@@ -38,5 +40,7 @@ export async function health(
   }
   const ok = missing.length === 0 && db === "ok";
   const version = typeof env.GIT_SHA === "string" && env.GIT_SHA ? env.GIT_SHA : "dev";
-  return { status: ok ? 200 : 503, body: { ok, version, missing, db } };
+  const body: Health = { ok, version, missing, db };
+  if (env.E2E_STATUS === "skipped") body.e2e = "skipped";
+  return { status: ok ? 200 : 503, body };
 }

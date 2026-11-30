@@ -559,7 +559,7 @@ is "$(grep -c 'working-directory: \.$' "$wf")" "2" "two steps run at the root"
 if awk '/name: Test-change check/{f=1} f&&/working-directory: \./{ok=1} f&&/run:/{exit} END{exit !ok}' "$wf"; then ok "the test-change step runs at the root"; else bad "the test-change step has no working-directory: ."; fi
 if awk '/name: Markdown is Prettier-formatted/{f=1} f&&/working-directory: \./{ok=1} f&&/run:/{exit} END{exit !ok}' "$wf"; then ok "the Markdown step runs at the root"; else bad "the Markdown step has no working-directory: ."; fi
 if [ "$HAVE_RUBY" = 1 ]; then
-  is "$(ruby -e "$SCI_WORKFLOW_RB" "$wf" 2>&1)" "ok" "the adapted workflow is still one job in the shape docs/CI.md asks for"
+  is "$(ruby -e "$SCI_WORKFLOW_RB" "$wf" 15 2>&1)" "ok" "the adapted workflow is still one job in the shape docs/CI.md asks for (web: 15 minutes)"
   is "$(ruby -e "$SCI_PATHS_RB" "$wf" README.md=content notes/x.md=content studio/src/a.ts=code studio/README.md=code scripts/a.sh=code .github/x.yml=code 2>&1)" "ok" "its paths filter agrees with the config"
   is "$(ruby -e 'require "yaml"; d = YAML.load_file(ARGV[0]); puts d["jobs"]["check"]["defaults"]["run"]["working-directory"]' "$wf" 2>&1)" "studio" "defaults.run.working-directory is on the job"
 fi
@@ -698,6 +698,72 @@ lacks "$OUT" "__CI_"
 "$COMPOSE" dependabot desktop --app-dir ui > "$OUT" 2>&1
 is "$(grep -c 'directory:' "$OUT")" "3" "dependabot for desktop: Actions, npm, cargo"
 contains "$OUT" "directory: /ui/src-tauri"
+
+# ---------------------------------------------------------------- (16)
+echo "(16) web, ssr and site: the 15-minute check job and the app's two scripts"
+enable_packs
+is "$("$COMPOSE" scripts web | tr '\n' ' ')" "packs/app-cloudflare/templates/scripts/test-budget.mjs packs/app-cloudflare/templates/scripts/e2e-deploy.sh " "compose scripts: the pack's two for web"
+is "$("$COMPOSE" scripts site | wc -l | tr -d ' ')" "2" "compose scripts: and for site"
+is "$("$COMPOSE" scripts cli)" "" "compose scripts: none for cli"
+is "$("$COMPOSE" scripts mobile)" "" "compose scripts: none for mobile"
+for st in web ssr site; do
+  "$COMPOSE" workflow "$st" --skip '*.md' --keep 'src/*' > "$OUT" 2>&1
+  is "$(grep -c 'timeout-minutes: 15$' "$OUT")" "1" "compose workflow $st: the check job has 15 minutes"
+done
+for st in cli mobile desktop; do
+  "$COMPOSE" workflow "$st" --skip '*.md' --keep 'src/*' > "$OUT" 2>&1
+  is "$(grep -c 'timeout-minutes: 10$' "$OUT")" "1" "compose workflow $st: the check job has 10 minutes"
+done
+lacks "$OUT" "__CI_TIMEOUT__"
+web_repo webtime
+R="$WORK/webtime"
+sync "$R"; rc=$?
+is "$rc" "0" "ci-sync on a web repo: exit 0 ($(head -c 300 "$WORK/err.txt" | tr '\n' ' '))"
+contains "$R/.github/workflows/ci.yml" "timeout-minutes: 15"
+for f in test-budget.mjs e2e-deploy.sh; do
+  exists "$R/scripts/$f"
+  same "$R/scripts/$f" "packs/app-cloudflare/templates/scripts/$f"
+  if [ -x "$R/scripts/$f" ]; then ok "scripts/$f is executable"; else bad "scripts/$f is not executable"; fi
+  line "$OUT" "scripts/$f"
+done
+commit "$R" "ci"
+sync "$R"
+clean "$R" "a second ci-sync on the web repo"
+# a changed copy is brought back, and the report says it updated it
+printf '// edited\n' >> "$R/scripts/test-budget.mjs"
+commit "$R" "edited"
+sync "$R"
+same "$R/scripts/test-budget.mjs" "packs/app-cloudflare/templates/scripts/test-budget.mjs"
+line "$OUT" "updated +scripts/test-budget.mjs"
+# a cli repo gets neither script and the 10-minute job
+cli_repo clitime
+sync "$WORK/clitime"
+absent "$WORK/clitime/scripts/e2e-deploy.sh"
+absent "$WORK/clitime/scripts/test-budget.mjs"
+contains "$WORK/clitime/.github/workflows/ci.yml" "timeout-minutes: 10"
+# an app in a subfolder keeps its scripts in its folder, and the repo's scripts/ gets none
+web_repo websub apps
+sync "$WORK/websub" --app-dir apps; rc=$?
+is "$rc" "0" "ci-sync --app-dir on a web repo: exit 0"
+exists "$WORK/websub/apps/scripts/test-budget.mjs"
+exists "$WORK/websub/apps/scripts/e2e-deploy.sh"
+absent "$WORK/websub/scripts/e2e-deploy.sh"
+contains "$WORK/websub/.github/workflows/ci.yml" "timeout-minutes: 15"
+# the script finds the repo's ci-lib.sh and config from the app's folder (git init'd, committed, a Playwright config)
+printf 'export default {};\n' > "$WORK/websub/apps/playwright.config.ts"
+printf '#!/bin/sh\n[ "$1" = exec ] && [ "$2" = playwright ] || exit 0\nshift 2\ncase "$1" in --version) echo "Version 1.0.0" ;; esac\nexit 0\n' > "$WORK/stubs/pnpm"
+chmod +x "$WORK/stubs/pnpm"
+commit "$WORK/websub" "app"
+( cd "$WORK/websub/apps" && env -u CLAUDECODE TMPDIR="$WORK" scripts/e2e-deploy.sh > "$OUT" 2>&1 ); rc=$?
+is "$rc" "0" "e2e-deploy.sh run from <app>/ finds the repo's ci-lib.sh and config ($(head -c 300 "$OUT" | tr '\n' ' '))"
+rm -f "$WORK/stubs/pnpm"
+# a scaffold new-app made is already current
+rm -rf "$WORK/newweb"; mkdir -p "$WORK/newweb"
+"$ROOT/bin/new-app" web demo --dir "$WORK/newweb" --no-remote > "$WORK/newapp.out" 2> "$WORK/newapp.err"; rc=$?
+is "$rc" "0" "new-app web exits 0 ($(head -c 300 "$WORK/newapp.err" | tr '\n' ' '))"
+sync "$WORK/newweb/demo"; rc=$?
+is "$rc" "0" "ci-sync on a new-app web scaffold exits 0"
+clean "$WORK/newweb/demo" "ci-sync on a new-app web scaffold"
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

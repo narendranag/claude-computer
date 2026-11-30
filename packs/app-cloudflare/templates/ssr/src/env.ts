@@ -12,4 +12,6 @@ export interface Env {
   MAIL_FROM?: string;
   /** Set by `just deploy` (--var GIT_SHA:<commit>): the commit that is running. */
   GIT_SHA?: string;
+  /** Set by `just deploy` (--var E2E_STATUS:<result>): `skipped` when the full E2E suite was skipped. */
+  E2E_STATUS?: string;
 }
