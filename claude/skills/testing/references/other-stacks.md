@@ -2,7 +2,7 @@
 
 The rules are the same; the names differ.
 
-| Rule             | Python (pytest)                                                                                                         | Expo (jest)                                  | Swift                                                                |
+| Rule             | Python (pytest)                                                                                                         | Expo on jest                                 | Swift                                                                |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------------- |
 | Many inputs      | `@pytest.mark.parametrize`                                                                                              | `test.each`                                  | parameterised `@Test(arguments:)`                                    |
 | Budget           | `--junitxml` per file, counting setup and teardown (`--durations` misses teardown, where a slow fixture shutdown hides) | `--verbose` timings                          | Xcode test report                                                    |
@@ -23,9 +23,9 @@ A skip counts as a changed test: it needs the `Test-change:` trailer like any ot
 - The read-only guard for a shared seed is `PRAGMA query_only=ON`. Build test data with factory functions, not raw-SQL fixtures.
 - A budget plugin must count setup and teardown as well as the call.
 
-## Expo (jest-expo)
+## Expo
 
-`xit`, `fit`, `xdescribe` and `test.todo` count under the weakening rules. Everything else is as for vitest: literal expected values, `test.each`, mocks only at the network edge. The mobile client uses the same response schemas as the web app.
+The app-native scaffold runs its tests on vitest, so the vitest rules apply as they are. The column above is for a project on jest (`jest-expo`): `xit`, `fit`, `xdescribe` and `test.todo` count under the weakening rules. Everything else is as for vitest: literal expected values, `test.each`, mocks only at the network edge. The mobile client uses the same response schemas as the web app.
 
 ## Swift
 

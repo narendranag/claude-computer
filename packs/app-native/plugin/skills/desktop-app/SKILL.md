@@ -28,7 +28,7 @@ It needs `node`, `pnpm`, Rust and Xcode's Command Line Tools. `brew install rust
 | `just build-debug` | a debug `.app`, unsigned: the quick proof that the Rust side and the front end build |
 | `just build`       | a release build: the `.app` and the `.dmg` in `src-tauri/target/release/bundle/`     |
 
-CI runs lint, test and the front end's `pnpm build` on a Linux runner; it does not compile Rust. Run `just build-debug` before a release. Before you write or change a test, load the `testing` skill.
+CI runs lint, typecheck, test and the front end's `pnpm build` on a Linux runner; it does not compile Rust. Run `just build-debug` before a release. Tests go in `tests/` and run under `vitest.config.ts` (no retries, no `.only`); before you write or change one, load the `testing` skill.
 
 ## Where things are
 
