@@ -24,5 +24,8 @@
   // Errors go to any Sentry-compatible tracker once you set the secret:
   //   wrangler secret put SENTRY_DSN
   // With no SENTRY_DSN nothing is reported.
+  // Email through Cloudflare Email Service is off until you uncomment this (see CLAUDE.md, "Email"):
+  //   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@send.example.com"] }],
+  //   "vars": { "MAIL_FROM": "no-reply@send.example.com" },
   "observability": { "enabled": true }
 }
