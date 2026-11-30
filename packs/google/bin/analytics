@@ -6,7 +6,7 @@
 """analytics — GA4 and Google Tag Manager for a project, kept in the project's analytics.yaml.
 
 GA4 measures acquisition and marketing: traffic, campaigns, conversions. In-app product behaviour goes
-to PostHog (docs/DEV-GUIDELINES.md, "Analytics"). So analytics.yaml lists marketing events only.
+to the project's product analytics, if any (docs/DEV-GUIDELINES.md, "Analytics"). So analytics.yaml lists marketing events only.
 
 analytics.yaml (project root) is the source of truth; `setup` and `sync` apply it and write the IDs back:
 
@@ -215,7 +215,7 @@ def cmd_init(a) -> int:
     if not a.project or not a.domain:
         die(cc.EX_USAGE, "--project and --domain are required")
     p.write_text(f"""# analytics.yaml — GA4 + Google Tag Manager for {a.project}. Source of truth; `analytics setup` and
-# `analytics sync` apply it and write the IDs below. Marketing events only: in-app behaviour goes to PostHog.
+# `analytics sync` apply it and write the IDs below. Marketing events only: in-app behaviour goes to product analytics.
 # Guide: ~/claude-computer/docs/DEV-GUIDELINES.md, "Analytics".
 project: {a.project}
 domain: {a.domain}
