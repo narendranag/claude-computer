@@ -33,7 +33,7 @@ abort "cancel-in-progress is #{c["cancel-in-progress"]}" unless c["cancel-in-pro
 jobs = d["jobs"] or abort "no jobs"
 abort "jobs are #{jobs.keys}" unless jobs.keys == ["check"]
 j = jobs["check"]
-abort "timeout is #{j["timeout-minutes"]}, want #{ARGV[1]}" unless j["timeout-minutes"] == ARGV[1].to_i
+abort "timeout is #{j["timeout-minutes"]}, want #{ARGV[1] || 10}" unless j["timeout-minutes"] == (ARGV[1] || 10).to_i
 abort "the job waits for something" if j.key?("needs") || j.key?("if")
 steps = j["steps"]
 abort "the first step is not checkout" unless steps[0]["uses"].to_s.start_with?("actions/checkout@")
@@ -99,6 +99,10 @@ scaffold_ci() {
   done
   if [ -x "$d/.githooks/pre-push" ]; then ok "the pre-push hook is executable"; else bad "the pre-push hook is not executable"; fi
   if bash -n "$d/.githooks/pre-push" 2> /dev/null; then ok "the pre-push hook parses"; else bad "the pre-push hook does not parse"; fi
+  sci_is "$(head -n 1 "$ci")" "# managed-by: claude-computer ci-sync (take this line out and ci-sync leaves the file alone)" "the workflow starts with ci-sync's marker"
+  # shellcheck disable=SC2016 # the workflow's text, not an expansion
+  if grep -q 'ci_matches "$f" "$CI_MD_SKIP"' "$ci"; then ok "the Markdown step leaves out what CI_MD_SKIP names"; else bad "the Markdown step does not read CI_MD_SKIP"; fi
+  sci_is "$(. "$d/.github/ci/config" && printf '%s' "${CI_MD_SKIP-unset}")" "" "config: CI_MD_SKIP is there and empty"
   if [ -e "$d/.github/ci/ci-changes.sh" ]; then bad "ci-changes.sh is copied, and nothing in the scaffold uses it"; else ok "no ci-changes.sh"; fi
   case "$stack" in
     web | ssr | site)

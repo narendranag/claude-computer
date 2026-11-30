@@ -7,10 +7,10 @@
 #   test-change   .github/ci/test-change.sh on each pushed range: a commit that changes existing tests needs a
 #                 `Test-change:` trailer. A new branch is compared with its merge-base on origin/main.
 #   Markdown      prettier --check on the project's notes (README.md, CLAUDE.md, TASKS.md, DECISIONS.md), when a *.md
-#                 changed and prettier is installed
+#                 changed and prettier is installed; the notes CI_MD_SKIP (.github/ci/config) names are left out
 #   the recipe    `just pre-push`, the stack's lint, types and unit tests, after `pnpm install --frozen-lockfile`
 #                 (offline first) when there is a package.json. Skipped when only content changed (CI_SKIP and
-#                 CI_KEEP in .github/ci/config).
+#                 CI_KEEP in .github/ci/config). Run in CI_APP_DIR when the app is in a subfolder (the config says so).
 # It has a budget, PRE_PUSH_BUDGET seconds (default 30): a step that would start after it, or that is still running
 # when it ends, is reported as left to CI and never fails the push. A failing step does. A refused push is a failure
 # to fix: fix it, commit, push again.
@@ -105,7 +105,11 @@ fi
 case "$changed" in
   *.md*)
     notes=""
-    for f in README.md CLAUDE.md TASKS.md DECISIONS.md; do [ -f "$f" ] && notes="$notes $f"; done
+    for f in README.md CLAUDE.md TASKS.md DECISIONS.md; do
+      [ -f "$f" ] || continue
+      if [ -n "${CI_MD_SKIP:-}" ] && ci_matches "$f" "$CI_MD_SKIP"; then continue; fi
+      notes="$notes $f"
+    done
     if [ -z "$notes" ]; then
       :
     elif command -v prettier >/dev/null 2>&1; then
@@ -115,6 +119,17 @@ case "$changed" in
       later="$later  Markdown (prettier is not installed here: npm install -g prettier)"$'\n'
     fi ;;
 esac
+
+# An app in a subfolder: its install, lint and tests run there; the checks above ran at the root.
+app="${CI_APP_DIR:-}"
+if [ -n "$app" ]; then
+  if [ -d "$tree/$app" ]; then
+    cd "$tree/$app"
+  else
+    later="$later  just pre-push (CI_APP_DIR is $app, and that folder is not in this commit)"$'\n'
+    code=0
+  fi
+fi
 
 if [ "$code" -eq 1 ]; then
   if ! command -v just >/dev/null 2>&1; then

@@ -14,9 +14,8 @@
 # site have none: their files are the template, written with no network) → overlay templates/<type>
 # (packs/<pack>/templates/<type> for the five pack targets: README.md, CLAUDE.md, TASKS.md, justfile, …) →
 # substitute __NAME__ → (mobile, desktop) app id placeholder, Biome formats what the scaffolder wrote once →
-# docs/ → CI version 1 (docs/CI.md: .github/workflows/ci.yml, .github/ci/config, dependabot.yml and its own copy of
-# lib/ci/ci-lib.sh and test-change.sh; ci-green.sh and the pack's test-budget.mjs, e2e-deploy.sh, mutate-review.sh and flaky-report.sh too where
-# `just deploy` exists) → the secret-scan pre-commit hook
+# docs/ → CI version 1 (docs/CI.md, made by lib/ci/compose.sh: .github/workflows/ci.yml, .github/ci/config, dependabot.yml and
+# its own copy of lib/ci/ci-lib.sh and test-change.sh; ci-green.sh too where `just deploy` exists, and the pack's test-budget.mjs, e2e-deploy.sh, mutate-review.sh and flaky-report.sh in scripts/) → the secret-scan pre-commit hook
 # and the pre-push gate (.githooks/, core.hooksPath) → first commit → gh repo create --private --push. The result
 # meets the brain standard (docs/DEV-GUIDELINES.md, "Every brain has"): `brains-audit` finds nothing.
 # /new-app wraps this and writes the real CLAUDE.md.
@@ -42,14 +41,14 @@ case "$type" in web|ssr|site|mobile|cli|desktop) ;; *) cc_usage >&2; exit "$EX_U
 
 # web, ssr and site belong to the app-cloudflare pack, mobile and desktop to the app-native pack: each has its
 # templates and its CI jobs. Only cli is the core's.
-tpl_root="templates"; ci_jobs="templates/_shared/ci"; is_app=0
+tpl_root="templates"; is_app=0
 case "$type" in
   web | ssr | site)
     cc_pack_on app-cloudflare || cc_die "$EX_CONFIG" "turn on the app-cloudflare pack: claude-computer pack add app-cloudflare"
-    tpl_root="packs/app-cloudflare/templates"; ci_jobs="packs/app-cloudflare/templates/ci"; is_app=1 ;;
+    tpl_root="packs/app-cloudflare/templates"; is_app=1 ;;
   mobile | desktop)
     cc_pack_on app-native || cc_die "$EX_CONFIG" "turn on the app-native pack: claude-computer pack add app-native"
-    tpl_root="packs/app-native/templates"; ci_jobs="packs/app-native/templates/ci" ;;
+    tpl_root="packs/app-native/templates" ;;
 esac
 
 dir="$parent/$name"
@@ -180,79 +179,41 @@ if [ "$dry" -eq 0 ]; then
   fi
 fi
 
-# One CI_SKIP or CI_KEEP glob (a shell `case` glob, `*` crosses `/`) as a GitHub `paths` pattern: a glob with no `/`
-# matches at any depth, and a trailing `/*` means everything below. Those are the only shapes the lists use.
-ci_path_glob() {
-  local g="$1"
-  case "$g" in */\*) g="${g%\*}**" ;; esac
-  case "$g" in */*) ;; *) g="**/$g" ;; esac
-  printf '%s' "$g"
-}
-
-# CI version 1 (docs/CI.md): one workflow, one job. The workflow is the shared head (triggers, the `paths` filter,
-# concurrency, the test-change and Markdown steps) followed by the stack's steps from templates/_shared/ci (the pack's
-# templates/ci for the pack targets), joined as they are: the head ends inside the job's `steps:` list. The `paths`
-# filter is made here from this stack's CI_SKIP (notes) and CI_KEEP (code even when it matches CI_SKIP), the same two
-# lists as .github/ci/config. The scripts are copied from lib/ci/, so the project stands alone; the deploy gate
-# (ci-green.sh) goes only where there is a `just deploy`, and ci-changes.sh nowhere: one job has no use for it.
+# CI version 1 (docs/CI.md): one workflow, one job. lib/ci/compose.sh puts the files together (ci-sync uses it too): the
+# shared head (triggers, the `paths` filter, concurrency, the test-change and Markdown steps) followed by the stack's
+# steps from templates/_shared/ci (the pack's templates/ci for the pack targets). The `paths` filter is made from this
+# stack's CI_SKIP (notes) and CI_KEEP (code even when it matches CI_SKIP), the same two lists as .github/ci/config. The
+# scripts are copied from lib/ci/, so the project stands alone; the deploy gate (ci-green.sh) goes only where there is a
+# `just deploy`, and ci-changes.sh nowhere: one job has no use for it.
 step "CI version 1 (.github/workflows/ci.yml, .github/ci/config, dependabot.yml)"
+# shellcheck disable=SC2154 # ci_skip, ci_keep and ci_integration are set by ci_defaults, in compose.sh
 if [ "$dry" -eq 0 ]; then
-  case "$type" in
-    cli)     ci_skip='*.md docs/*'; ci_keep='.github/* src/* tests/* scripts/*'; ci_integration='tests/integration/*' ;;
-    web | ssr | site) ci_skip='*.md docs/*'; ci_keep='.github/* src/* public/* content/* e2e/* test/* tests/* drizzle/*'; ci_integration='test/integration/*' ;;
-    mobile)  ci_skip='*.md docs/*'; ci_keep='.github/* app/* src/* components/* assets/* hooks/* constants/* tests/*'; ci_integration='test/integration/*' ;;
-    desktop) ci_skip='*.md docs/*'; ci_keep='.github/* src/* src-tauri/* public/* tests/*'; ci_integration='test/integration/*' ;;
-  esac
-  ci_src="$(cc_product_path templates/_shared/ci)"; ci_dir="$(cc_product_path "$ci_jobs")"
-  for f in "$ci_src/head.yml" "$ci_src/config" "$ci_src/dependabot-head.yml" "$ci_src/dependabot-packages.yml" "$ci_dir/jobs-$type.yml"; do
-    [ -f "$f" ] || cc_die "$EX_CONFIG" "no CI part $f for $type"
-  done
+  # shellcheck source=../lib/ci/compose.sh
+  . "$(cc_product_path lib/ci/compose.sh)"
+  ci_defaults "$type"
   ci_version="$(tr -d '[:space:]' < "$(cc_product_path lib/ci/VERSION)")"
-  paths='      - "**"'
-  set -f
-  for g in $ci_skip; do paths="$paths"$'\n'"      - \"!$(ci_path_glob "$g")\""; done
-  for g in $ci_keep; do paths="$paths"$'\n'"      - \"$(ci_path_glob "$g")\""; done
-  set +f
-  head="$(cat "$ci_src/head.yml")"
-  head="${head//__CI_PATHS__/$paths}"
-  # 10 minutes for the check; a job that also runs end-to-end tests gets 15 (docs/CI.md, CI rules 7).
-  ci_timeout=10; [ "$is_app" -eq 0 ] || ci_timeout=15
-  head="${head//__CI_TIMEOUT__/$ci_timeout}"
   mkdir -p "$dir/.github/workflows" "$dir/.github/ci"
-  { printf '%s\n' "$head"; cat "$ci_dir/jobs-$type.yml"; } > "$dir/.github/workflows/ci.yml" \
-    || cc_die "$EX_FAIL" "could not write $dir/.github/workflows/ci.yml"
-  cfg="$(cat "$ci_src/config")"
-  cfg="${cfg//__CC_CI__/$ci_version}"
-  cfg="${cfg//__CI_SKIP__/$ci_skip}"
-  cfg="${cfg//__CI_KEEP__/$ci_keep}"
-  cfg="${cfg//__CI_INTEGRATION_GLOB__/$ci_integration}"
-  printf '%s\n' "$cfg" > "$dir/.github/ci/config" || cc_die "$EX_FAIL" "could not write $dir/.github/ci/config"
+  ci_compose_workflow "$type" "$ci_skip" "$ci_keep" > "$dir/.github/workflows/ci.yml" \
+    || cc_die "$EX_CONFIG" "could not compose $dir/.github/workflows/ci.yml for $type"
+  ci_compose_config "$type" "$ci_version" "$ci_skip" "$ci_keep" "$ci_integration" > "$dir/.github/ci/config" \
+    || cc_die "$EX_CONFIG" "could not compose $dir/.github/ci/config for $type"
   for f in ci-lib.sh test-change.sh; do
     cp "$(cc_product_path "lib/ci/$f")" "$dir/.github/ci/$f" || cc_die "$EX_FAIL" "could not copy $f"
   done
   if [ "$is_app" -eq 1 ]; then
     cp "$(cc_product_path lib/ci/ci-green.sh)" "$dir/.github/ci/ci-green.sh" || cc_die "$EX_FAIL" "could not copy ci-green.sh"
-    # The test budget, the deploy-time E2E script, the mutation review and the flaky report are the pack's, the same for web, ssr and site.
+  fi
+  # The app's own scripts (web, ssr, site: the test budget, the deploy-time E2E suite, the mutation review and the
+  # flaky report), from the pack.
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
     mkdir -p "$dir/scripts"
-    for f in test-budget.mjs e2e-deploy.sh mutate-review.sh flaky-report.sh; do
-      cp "$(cc_product_path "packs/app-cloudflare/templates/scripts/$f")" "$dir/scripts/$f" || cc_die "$EX_FAIL" "could not copy $f"
-    done
-    chmod +x "$dir"/scripts/*
-  fi
+    if ! { cp "$(cc_product_path "$f")" "$dir/scripts/$(basename "$f")" && chmod +x "$dir/scripts/$(basename "$f")"; }; then
+      cc_die "$EX_FAIL" "could not copy $f"
+    fi
+  done < <(ci_app_scripts "$type")
   chmod +x "$dir"/.github/ci/*.sh
-  # Dependabot: Actions, then the stack's packages (Playwright is pinned, so the bot leaves it where there is one).
-  deps="$(cat "$ci_src/dependabot-head.yml")"
-  eco=npm; [ "$type" != cli ] || eco=uv
-  block="$(cat "$ci_src/dependabot-packages.yml")"
-  block="${block//__ECOSYSTEM__/$eco}"
-  deps="$deps"$'\n'"${block//__DIRECTORY__//}"
-  [ "$is_app" -eq 0 ] || deps="$deps"$'\n'"$(cat "$ci_src/dependabot-playwright.yml")"
-  if [ "$type" = desktop ]; then
-    block="$(cat "$ci_src/dependabot-packages.yml")"
-    block="${block//__ECOSYSTEM__/cargo}"
-    deps="$deps"$'\n'"${block//__DIRECTORY__//src-tauri}"
-  fi
-  printf '%s\n' "$deps" > "$dir/.github/dependabot.yml" || cc_die "$EX_FAIL" "could not write $dir/.github/dependabot.yml"
+  ci_compose_dependabot "$type" > "$dir/.github/dependabot.yml" || cc_die "$EX_CONFIG" "could not compose $dir/.github/dependabot.yml for $type"
 fi
 
 # A client folder is its own repo; a code repo inside it is a separate repo, so the client's

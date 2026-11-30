@@ -134,5 +134,19 @@ mkdir -p "$W/stray"
 is "$(lib_in "$W/stray" CI_SKIP='*.md' CI_KEEP='' -- "ci_is_code 'a.md b.md' && echo code || echo content")" content "* in a list is not expanded against the folder it runs in"
 is "$(lib_in "$W/stray" CI_SKIP='*.md' CI_KEEP='*.md' -- "ci_is_code 'z.md' && echo code || echo content")" code "KEEP of *.md holds even with *.md files lying there"
 
+case_ "(8) CI_APP_DIR and CI_MD_SKIP: empty unless the config or the environment sets them"
+unset CI_APP_DIR CI_MD_SKIP
+app='printf "%s|%s" "$CI_APP_DIR" "$CI_MD_SKIP"'
+is "$(lib_in "$W/plain" -- "$app")" "|" "no config: both empty"
+repo appcfg "CC_CI=1
+CI_APP_DIR='studio'
+CI_MD_SKIP='README.md NOTES.md'"
+is "$(lib_in "$W/appcfg" -- "$app")" "studio|README.md NOTES.md" "both read from the config"
+is "$(lib_in "$W/appcfg" CI_APP_DIR=api -- "$app")" "api|README.md NOTES.md" "CI_APP_DIR from the environment beats the config"
+is "$(lib_in "$W/appcfg" CI_MD_SKIP= -- "$app")" "studio|" "an empty CI_MD_SKIP in the environment is a value"
+is "$(lib_in "$W/appcfg" -- 'ci_matches README.md "$CI_MD_SKIP" && echo skipped || echo checked')" "skipped" "ci_matches finds a left-out note"
+is "$(lib_in "$W/appcfg" -- 'ci_matches TASKS.md "$CI_MD_SKIP" && echo skipped || echo checked')" "checked" "and not one that is not listed"
+is "$(lib_in "$W/appcfg" -- 'env | grep -c "^CI_APP_DIR=studio$"')" "1" "CI_APP_DIR is exported to the scripts it starts"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -38,7 +38,7 @@ ROOT="$PWD"
 command -v uv > /dev/null || { echo "uv is required (brains-audit is a uv script)" >&2; exit 1; }
 command -v jq > /dev/null || { echo "jq is required" >&2; exit 1; }
 command -v python3 > /dev/null || { echo "python3 is required" >&2; exit 1; }
-HAVE_RUBY=0; command -v ruby > /dev/null && HAVE_RUBY=1
+export HAVE_RUBY=0; command -v ruby > /dev/null && HAVE_RUBY=1
 HAVE_JUST=0; command -v just > /dev/null && HAVE_JUST=1
 HAVE_BIOME=0; command -v biome > /dev/null && HAVE_BIOME=1
 HAVE_NODE=0
