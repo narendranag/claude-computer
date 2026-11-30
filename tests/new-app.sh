@@ -171,6 +171,7 @@ target() {
   fi
   cmp -s "$d/.github/ci/ci-changes.sh" "$ROOT/lib/ci/ci-changes.sh" && ok "ci-changes.sh is identical to lib/ci/" || bad "ci-changes.sh differs from lib/ci/"
   [ -x "$d/.github/ci/ci-changes.sh" ] && ok "ci-changes.sh is executable" || bad "ci-changes.sh is not executable"
+  cmp -s "$d/.github/ci/ci-lib.sh" "$ROOT/lib/ci/ci-lib.sh" && ok "ci-lib.sh is beside ci-changes.sh, identical to lib/ci/" || bad "ci-lib.sh missing or differs from lib/ci/"
   hasnt "$d" ".github/ci/ci-green.sh"
   lacks "$d/justfile" "ci-green"
   if [ "$HAVE_JUST" -eq 1 ]; then

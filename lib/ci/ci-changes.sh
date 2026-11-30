@@ -22,16 +22,23 @@
 # Output, written to $GITHUB_OUTPUT (stdout when unset):
 #   code=true|false   true: the workflow's code jobs run. The Markdown check runs either way.
 #
-# Which files are notes. Both are space-separated shell `case` globs, matched against the path
-# from the repo root, where `*` also crosses `/`:
+# Which files are notes is the project's `.github/ci/config` (CI_SKIP and CI_KEEP, shell `case` globs
+# matched against the path from the repo root, where `*` also crosses `/`; lib/ci/ci-lib.sh reads it):
 #   CI_SKIP   notes or data; a commit touching only these runs no code jobs. Default: '*.md docs/*'
 #   CI_KEEP   code, even when it matches CI_SKIP. KEEP wins: Markdown that a build, a test, a
-#             command or a content collection reads is code. Default below.
-# A repo sets both in the workflow step's `env:`. A file matching neither list is code. To gate a
-# second set of jobs (a `web` lane, say), copy the loop at the bottom: one more glob pair, one more
-# output, one more `needs`/`if` on the jobs it gates.
+#             command or a content collection reads is code. Default: src/* public/* content/*
+#             test/* tests/* e2e/* lib/* bin/* scripts/*
+# A variable set in the environment (a workflow step's `env:`) beats the config. A file matching
+# neither list is code. To gate a second set of jobs (a `web` lane, say), copy the loop at the bottom:
+# one more glob pair, one more output, one more `needs`/`if` on the jobs it gates.
+#
+# Where it is used: a workflow whose jobs have lanes, or one that cannot use a `paths` filter, such as
+# this repository's own (a required check cannot be path-filtered). A project with one job uses a
+# `paths` filter instead, which never starts a run for content (docs/CI.md, rule 3), and needs no
+# `changes` job.
 #
 # Other environment:
+#   CI_CONFIG            the config file, when it is not .github/ci/config at the repo root
 #   EVENT                (github.event_name) schedule and workflow_dispatch run everything
 #   BRANCH               (github.head_ref || github.ref_name) the branch whose green runs count
 #   BASE_BRANCH          (github.base_ref || github.event.repository.default_branch) a second branch
@@ -42,7 +49,8 @@
 #   GH_TOKEN             a token gh can use (${{ github.token }}; needs `permissions: actions: read`)
 #
 # Exit codes: 0 always when it could write the answer (a failure to compare means "run it all");
-# 2 on a bad argument.
+# 2 on a bad argument; 5 when CI_CONFIG names a file that is not there, or ci-lib.sh is not beside
+# this script.
 #
 # bash 3.2: no arrays, no mapfile.
 set -euo pipefail
@@ -53,8 +61,12 @@ case "${1:-}" in
   *) echo "ci-changes: unknown argument: $1" >&2; exit 2 ;;
 esac
 
-CI_SKIP="${CI_SKIP-*.md docs/*}"
-CI_KEEP="${CI_KEEP-src/* public/* content/* test/* tests/* e2e/* lib/* bin/* scripts/*}"
+src="${BASH_SOURCE[0]}"
+case "$src" in */*) here="$(cd "${src%/*}" && pwd)" ;; *) here="$(pwd)" ;; esac
+[ -f "$here/ci-lib.sh" ] || { echo "ci-changes: ci-lib.sh is not beside this script ($here)" >&2; exit 5; }
+# shellcheck source=ci-lib.sh
+. "$here/ci-lib.sh"
+ci_load_config
 CI_WORKFLOW="${CI_WORKFLOW:-ci.yml}"
 CI_LIMIT="${CI_LIMIT:-30}"
 out="${GITHUB_OUTPUT:-/dev/stdout}"
@@ -93,25 +105,12 @@ done
 [ -n "$base" ] || run_all "no green run to compare with"
 [ "$base" != "$head" ] || run_all "HEAD already has a green run"
 
-# True when "$1" matches one of the globs in "$2". Globbing is switched off for the word split,
-# so a pattern is never expanded against the working directory.
-matches() {
-  local f="$1" pat rc=1
-  set -f
-  for pat in $2; do
-    # shellcheck disable=SC2254 # a glob on purpose
-    case "$f" in $pat) rc=0; break ;; esac
-  done
-  set +f
-  return "$rc"
-}
-
 code=false
 # --no-renames: a file moved out of code into notes shows as a delete plus an add, so the code
 # path counts.
 while IFS= read -r f; do
   [ -n "$f" ] || continue
-  if matches "$f" "$CI_KEEP" || ! matches "$f" "$CI_SKIP"; then
+  if ci_is_code "$f"; then
     code=true
     break
   fi

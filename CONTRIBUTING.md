@@ -25,7 +25,10 @@ bash -n <each of those>
 ./tests/release.sh                  # the release markers: one version in install.sh, .template-version and plugin.json; the CHANGELOG headings and links; each fault caught
 ./tests/bye-check.sh                # bin/bye-check on throwaway repos: clean, dirty, unpushed, stash, no upstream, nested, the Resume line
 ./tests/pre-push.sh                 # the pre-push hook, on a throwaway repo with stubbed shellcheck and uvx
-./tests/ci-changes.sh               # lib/ci: which commits need the code jobs, and the deploy gate, on stubbed gh
+./tests/ci-lib.sh                   # lib/ci/ci-lib.sh: the config, the environment over it, and what counts as content
+./tests/ci-changes.sh               # lib/ci/ci-changes.sh: which commits need the code jobs, on stubbed gh
+./tests/ci-green.sh                 # lib/ci/ci-green.sh: the deploy gate, on a bare origin and stubbed gh
+./tests/test-change.sh              # lib/ci/test-change.sh: the Test-change: trailer, per commit
 ./tests/ci-shard.sh                 # lib/ci/shard.sh: every test in exactly one of CI's shards, a new one picked up
 ./tests/skills.sh                   # every plugin and pack skill: valid front matter, and in step with the document it is built from
 for t in packs/*/tests/*.sh; do "$t"; done  # each pack's own tests (packs/<name>/tests/), offline
