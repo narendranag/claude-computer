@@ -28,6 +28,7 @@ bash -n <each of those>
 ./tests/ci-lib.sh                   # lib/ci/ci-lib.sh: the config, the environment over it, and what counts as content
 ./tests/ci-changes.sh               # lib/ci/ci-changes.sh: which commits need the code jobs, on stubbed gh
 ./tests/ci-green.sh                 # lib/ci/ci-green.sh: the deploy gate, on a bare origin and stubbed gh
+./tests/ci-sync.sh                  # bin/ci-sync and lib/ci/compose.sh: a project brought to the current CI version, its config kept, an app in a subfolder
 ./tests/test-change.sh              # lib/ci/test-change.sh: the Test-change: trailer, per commit
 ./tests/ci-shard.sh                 # lib/ci/shard.sh: every test in exactly one of CI's shards, a new one picked up
 ./tests/skills.sh                   # every plugin and pack skill: valid front matter, and in step with the document it is built from

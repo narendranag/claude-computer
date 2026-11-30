@@ -1,0 +1,475 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""ci-sync — bring a project's CI files to the product's current CI version (docs/CI.md, "Bringing a project up to date").
+
+Writes into the repo the files the product owns, made from the same parts new-app uses (lib/ci/compose.sh), and stamps
+CC_CI with the current version (lib/ci/VERSION):
+
+  .github/ci/ci-lib.sh  test-change.sh   copies of lib/ci/ (ci-green.sh too for web, ssr and site: they have a deploy)
+  .githooks/pre-push                     the pre-push gate
+  .github/dependabot.yml                 written when absent; a different one stays, the new one goes beside it
+  .github/workflows/ci.yml               replaced when it is one ci-sync or new-app wrote (its first line says so);
+                                         any other workflow stays, the new one goes beside it
+  scripts/test_budget.py                 cli only, when the project has none (the workflow's budget step runs it)
+
+A file that stays gets the new one beside it as <file>.cc-ci-new, and the report says why: merge it by hand. A workflow
+without the marker line is the owner's, even if an earlier new-app wrote it; the report names what it has that the
+shared one does not (extra jobs, a schedule).
+
+.github/ci/config is the project's own and ci-sync never overwrites .github/ci/config. Missing: it is made, with the
+stack's CI_SKIP and CI_KEEP (the old workflow's, when it had its own). Present: only its CC_CI= line changes, and a
+line it lacks is added when there is something to say (CI_APP_DIR with --app-dir, CI_MD_SKIP for notes that fail
+Prettier); review CI_SKIP and CI_KEEP yourself. The workflow's `paths` filter is made from the config's lists.
+
+Markdown: the notes README.md, CLAUDE.md, TASKS.md and DECISIONS.md are checked with Prettier. Those that already fail
+are listed in CI_MD_SKIP, which the workflow and the pre-push hook honour, so an old note does not refuse the first
+push. Without prettier (or npx) here, nothing is checked and nothing is left out.
+
+An app in a subfolder (--app-dir, for a repo whose app is not at the root): the repo-level files stay at the root
+(.github/, .githooks/); the app's own scripts go in <dir>/scripts/ (test_budget.py); the workflow gets
+`defaults.run.working-directory: <dir>`, with the test-change and Markdown checks at the root; the pre-push hook runs
+the install and `just pre-push` in <dir>; Dependabot watches <dir>. The folder is remembered as CI_APP_DIR in
+.github/ci/config, so later runs need no flag. A new config gets CI_SKIP='*' and CI_KEEP='<dir>/* scripts/* .github/*'.
+A copy of an app script left at the root's scripts/ is named, never deleted.
+
+Nothing is committed and nothing is deleted. A stale file is named.
+
+Usage:
+  ci-sync <repo> [--type cli|web|ssr|site|mobile|desktop] [--app-dir <dir>] [--dry-run] [--json]
+
+  <repo>       the top folder of a git repo, with no uncommitted changes (unless --dry-run)
+  --type T     the stack; without it, read from the project (src-tauri/tauri.conf.json: desktop; expo: mobile;
+               astro: site; @tanstack/react-start: ssr; hono with vite: web; pyproject.toml: cli). Not detected: exit 2
+  --app-dir D  the app is in the repo's subfolder D (see above); needed only the first time. A D that disagrees with
+               CI_APP_DIR in the config is refused, and so is a D that is not a folder in the repo or is the root
+  --dry-run    say what would be written, write nothing (a dirty tree is allowed)
+  --json       the result as one JSON document
+
+After a run it prints how to undo it (git checkout for the files it changed, git clean for the ones it made).
+
+Exit codes: 0 ok (a workflow or dependabot.yml that needs a hand merge is reported, not an error) · 1 the repo has
+uncommitted changes · 2 usage, not a git repo, the stack not detected, or a bad or disagreeing --app-dir · 3 git or
+bash is missing · 5 the stack's pack is off, or a CI part is missing
+"""
+
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import json
+import os
+import posixpath
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import cc  # noqa: E402
+
+STACKS = ("cli", "web", "ssr", "site", "mobile", "desktop")
+# web, ssr and site have a `just deploy`, so they take the deploy gate.
+DEPLOY_STACKS = ("web", "ssr", "site")
+PACK_OF = {"web": "app-cloudflare", "ssr": "app-cloudflare", "site": "app-cloudflare", "mobile": "app-native", "desktop": "app-native"}
+NOTES = ("README.md", "CLAUDE.md", "TASKS.md", "DECISIONS.md")
+PRETTIER_VERSION = "3.6.2"  # the version the workflow pins (templates/_shared/ci/head.yml)
+MARKER = re.compile(r"^# managed-by: claude-computer ci-sync", re.M)
+CC_CI_LINE = re.compile(r"^CC_CI=.*$", re.M)
+APP_DIR_LINE = re.compile(r"^CI_APP_DIR=(?:'([^']*)'|\"([^\"]*)\"|([^\s#]*))", re.M)
+MD_SKIP_LINE = re.compile(r"^CI_MD_SKIP=(?:'([^']*)'|\"([^\"]*)\"|([^\s#]*))", re.M)
+OLD_ENV = {v: re.compile(rf'^\s*{v}:\s*"([^"]*)"\s*$', re.M) for v in ("CI_SKIP", "CI_KEEP")}
+
+
+def read(p: Path) -> str:
+    return p.read_bytes().decode("utf-8", "surrogateescape")
+
+
+def write(p: Path, text: str, mode: int | None) -> None:
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(text.encode("utf-8", "surrogateescape"))
+    if mode is not None:
+        p.chmod(mode)
+
+
+def first(m: re.Match | None) -> str | None:
+    """The value of a config assignment matched by APP_DIR_LINE or MD_SKIP_LINE; None when there is no such line."""
+    return None if m is None else next(g for g in m.groups() if g is not None)
+
+
+def git(repo: Path, *args: str) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=60, check=False)
+    except FileNotFoundError:
+        raise cc.CCError(cc.EX_DEPS, "missing dependency: git") from None
+
+
+def compose(*args: str) -> str:
+    """One of lib/ci/compose.sh's commands, the one place the workflow, the config and dependabot.yml are put together."""
+    try:
+        r = subprocess.run(["bash", str(cc.product_path("lib/ci/compose.sh")), *args], capture_output=True, text=True, check=False)
+    except FileNotFoundError:
+        raise cc.CCError(cc.EX_DEPS, "missing dependency: bash") from None
+    if r.returncode != 0:
+        raise cc.CCError(cc.EX_CONFIG if r.returncode == 5 else cc.EX_FAIL, r.stderr.strip() or f"compose.sh {' '.join(args)} failed")
+    return r.stdout
+
+
+def pack_on(name: str) -> bool:
+    """Whether the instance's packs.toml lists the pack in `enabled` (as lib/common.sh's cc_pack_on reads it)."""
+    f = cc.home_path("packs.toml")
+    if not f.is_file():
+        return False
+    text = " ".join(re.sub(r"#.*", "", ln) for ln in read(f).splitlines())
+    return re.search(rf'enabled\s*=\s*\[[^\]]*"{re.escape(name)}"', text) is not None
+
+
+def clean_app_dir(raw: str, source: str) -> str:
+    """The folder as a repo-relative path without a trailing slash; a usage error when it cannot be the app's folder."""
+    d = posixpath.normpath(raw.strip()) if raw.strip() else "."
+    if d == ".":
+        raise cc.CCError(cc.EX_USAGE, f"{source} {raw!r} is the repo root: leave it out, the root needs no app dir")
+    if d.startswith("/") or d == ".." or d.startswith("../"):
+        raise cc.CCError(cc.EX_USAGE, f"{source} {raw!r} must be a folder inside the repo, given relative to its top")
+    return d
+
+
+def resolve_app_dir(repo: Path, flag: str | None) -> tuple[str, str | None]:
+    """(the app dir, "" for the root; CI_APP_DIR as the config has it, None when it has none)."""
+    cfg_file = repo / ".github/ci/config"
+    cfg = first(APP_DIR_LINE.search(read(cfg_file))) if cfg_file.is_file() else None
+    source = "--app-dir" if flag is not None else "CI_APP_DIR in .github/ci/config"
+    raw = flag if flag is not None else cfg
+    app = clean_app_dir(raw, source) if flag is not None or raw else ""
+    if flag is not None and cfg is not None and cfg != app:
+        raise cc.CCError(cc.EX_USAGE, f"--app-dir {app} disagrees with CI_APP_DIR={cfg} in .github/ci/config: "
+                                      "the config says where the app is; change it there if the app moved")
+    if app and not (repo / app).is_dir():
+        raise cc.CCError(cc.EX_USAGE, f"{source} {raw!r}: {repo / app} is not a folder")
+    return app, cfg
+
+
+def detect_stack(folder: Path) -> str | None:
+    if (folder / "src-tauri/tauri.conf.json").is_file() or (folder / "tauri.conf.json").is_file():
+        return "desktop"
+    pkg: dict = {}
+    if (folder / "package.json").is_file():
+        try:
+            pkg = json.loads(read(folder / "package.json"))
+        except json.JSONDecodeError:
+            pkg = {}
+    deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}
+    if "expo" in deps:
+        return "mobile"
+    if "astro" in deps:
+        return "site"
+    if "@tanstack/react-start" in deps or "@tanstack/start" in deps:
+        return "ssr"
+    if "hono" in deps and ("vite" in deps or "@cloudflare/vite-plugin" in deps):
+        return "web"
+    if (folder / "pyproject.toml").is_file():
+        return "cli"
+    return None
+
+
+class Report:
+    def __init__(self, repo: Path, dry: bool):
+        self.repo, self.dry = repo, dry
+        self.files: list[dict] = []
+        self.notes: list[str] = []
+
+    def add(self, path: str, action: str, note: str = "") -> None:
+        self.files.append({"path": path, "action": action, **({"note": note} if note else {})})
+
+    def put(self, rel: str, text: str, mode: int | None, note: str = "") -> str:
+        """Write rel when it differs from text; record created / updated / unchanged ("would be …" under --dry-run)."""
+        dst = self.repo / rel
+        if dst.is_file() and read(dst) == text:
+            if mode is not None and not self.dry and (dst.stat().st_mode & 0o777) != mode:
+                dst.chmod(mode)
+            self.add(rel, "unchanged")
+            return "unchanged"
+        action = "created" if not dst.exists() else "updated"
+        if not self.dry:
+            write(dst, text, mode)
+        self.add(rel, ("would be " if self.dry else "") + action, note)
+        return action
+
+
+def custom_parts(text: str) -> list[str]:
+    """What an unmarked workflow has that the shared one does not: other jobs, a schedule."""
+    parts = []
+    jobs, in_jobs = [], False
+    for line in text.replace("\r", "").splitlines():
+        if re.match(r"^jobs:\s*$", line):
+            in_jobs = True
+        elif in_jobs and re.match(r"^\S", line) and not line.startswith("#"):
+            in_jobs = False
+        elif in_jobs and (m := re.match(r"^  ([A-Za-z0-9_-]+):\s*$", line)):
+            jobs.append(m.group(1))
+    extra = [j for j in jobs if j != "check"]
+    if extra:
+        parts.append("jobs " + ", ".join(extra))
+    if re.search(r"^\s+schedule:", text, re.M):
+        parts.append("a schedule trigger")
+    return parts or ["lines changed in place (no extra job found)"]
+
+
+def prettier_command() -> list[str] | None:
+    if shutil.which("prettier"):
+        return ["prettier"]
+    if shutil.which("npx"):
+        return ["npx", "--yes", f"prettier@{PRETTIER_VERSION}"]
+    return None
+
+
+def check_markdown(repo: Path, skipped: list[str]) -> dict:
+    """Which of the notes fail Prettier now (those in `skipped` are not checked). checked is False when it could not run."""
+    notes = [n for n in NOTES if (repo / n).is_file() and not any(fnmatch.fnmatchcase(n, g) for g in skipped)]
+    cmd = prettier_command()
+    if cmd is None:
+        return {"checked": False, "failing": [], "reason": "prettier is not installed here (npm install -g prettier)"}
+    failing = []
+    for n in notes:
+        try:
+            r = subprocess.run([*cmd, "--check", n], cwd=repo, capture_output=True, text=True, timeout=180, check=False)
+        except subprocess.TimeoutExpired:
+            return {"checked": False, "failing": [], "reason": f"prettier timed out on {n}"}
+        out = r.stdout + r.stderr
+        if r.returncode == 0:
+            continue
+        if r.returncode == 1 and "Code style issues" in out:
+            failing.append(n)
+            continue
+        why = next((ln.strip() for ln in out.splitlines() if ln.strip()), f"exit {r.returncode}")
+        return {"checked": False, "failing": [], "reason": f"prettier could not check {n}: {why}"}
+    return {"checked": True, "failing": failing}
+
+
+def effective_lists(config_text: str) -> tuple[str, str]:
+    """CI_SKIP and CI_KEEP as the project's scripts will read them: ci-lib.sh over this config, defaults included."""
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "config"
+        f.write_text(config_text, encoding="utf-8")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("CI_", "CC_CI"))}
+        env["CI_CONFIG"] = str(f)
+        snippet = '. "$1"; ci_load_config; printf "%s\\n%s" "$CI_SKIP" "$CI_KEEP"'
+        r = subprocess.run(["bash", "-c", snippet, "ci-sync", str(cc.product_path("lib/ci/ci-lib.sh"))],
+                           capture_output=True, text=True, env=env, check=False)
+    if r.returncode != 0:
+        raise cc.CCError(cc.EX_FAIL, f"could not read CI_SKIP and CI_KEEP from the config: {r.stderr.strip()}")
+    skip, _, keep = r.stdout.partition("\n")
+    return skip, keep
+
+
+def sync_config(rep: Report, stack: str, version: str, app: str, cfg_app: str | None, old_workflow: str, md: dict) -> tuple[str, dict]:
+    """The config text after this run, and what happened to it. An existing config keeps every byte but its CC_CI line,
+    plus a CI_APP_DIR or CI_MD_SKIP line it lacks."""
+    rel = ".github/ci/config"
+    dst = rep.repo / rel
+    info: dict = {"action": "", "carried": {}}
+    if dst.is_file():
+        cur = read(dst)
+        new, did = cur, []
+        if CC_CI_LINE.search(new):
+            new = CC_CI_LINE.sub(f"CC_CI={version}", new, count=1)
+            if new != cur:
+                did.append(f"CC_CI updated to {version}")
+        else:
+            new = new.rstrip("\n") + f"\n\n# The version of the shared CI files this project carries (ci-sync writes it).\nCC_CI={version}\n"
+            did.append(f"CC_CI added ({version})")
+        if app and cfg_app is None:
+            line = f"CI_APP_DIR='{app}'\n"
+            if re.search(r"(?m)^# CI_APP_DIR=.*\n", new):
+                new = re.sub(r"(?m)^# CI_APP_DIR=.*\n", lambda _m: line, new, count=1)
+            else:
+                new = new.rstrip("\n") + f"\n\n# The folder that holds the app (ci-sync --app-dir wrote it).\n{line}"
+            did.append(f"added CI_APP_DIR='{app}'")
+        if md["left_out"] and MD_SKIP_LINE.search(new) is None:
+            new = new.rstrip("\n") + ("\n\n# Notes the Markdown check leaves out: they failed Prettier when ci-sync first ran. "
+                                      f"Format one and take it off.\nCI_MD_SKIP='{' '.join(md['left_out'])}'\n")
+            did.append(f"added CI_MD_SKIP='{' '.join(md['left_out'])}'")
+        info["action"] = "updated" if new != cur else "unchanged"
+        if new != cur:
+            if not rep.dry:
+                write(dst, new, None)
+            rep.add(rel, ("would be " if rep.dry else "") + "updated", "; ".join(did))
+        else:
+            rep.add(rel, "unchanged")
+        info["review"] = new != cur
+        return new, info
+    args = ["config", stack, "--version", version]
+    # An old workflow carried its own limits in its environment; an app in a subfolder has lists of its own (the old ones
+    # name paths at the root).
+    carried = {} if app else {var: m.group(1) for var, rx in OLD_ENV.items() if (m := rx.search(old_workflow))}
+    if carried:
+        stock = dict(ln.split("=", 1) for ln in compose("defaults", stack).splitlines())
+        args += ["--skip", carried.get("CI_SKIP", stock["CI_SKIP"]), "--keep", carried.get("CI_KEEP", stock["CI_KEEP"])]
+        info["carried"] = carried
+    if app:
+        args += ["--app-dir", app]
+    if md["left_out"]:
+        args += ["--md-skip", " ".join(md["left_out"])]
+    text = compose(*args)
+    info["action"] = "created"
+    rep.put(rel, text, 0o644, "CI_SKIP and CI_KEEP carried from the old workflow" if info["carried"] else "")
+    return text, info
+
+
+def run(args: argparse.Namespace) -> int:
+    if shutil.which("git") is None:
+        raise cc.CCError(cc.EX_DEPS, "missing dependency: git")
+    repo = Path(args.repo)
+    if not repo.is_dir():
+        raise cc.CCError(cc.EX_USAGE, f"{repo} is not a folder")
+    repo = repo.resolve()
+    top = git(repo, "rev-parse", "--show-toplevel")
+    if top.returncode != 0 or Path(top.stdout.strip()).resolve() != repo:
+        raise cc.CCError(cc.EX_USAGE, f"{repo} is not the top of a git repo: give the folder that holds .git")
+    dirty = git(repo, "status", "--porcelain").stdout.strip()
+    if dirty and not args.dry_run:
+        raise cc.CCError(cc.EX_FAIL, f"{repo} has uncommitted changes: commit or stash them first, so one git command can undo this run "
+                                     "(or add --dry-run to see what it would do)")
+
+    app, cfg_app = resolve_app_dir(repo, args.app_dir)
+    stack, source = args.type, "flag"
+    if stack is None:
+        stack, source = detect_stack(repo / app if app else repo), "detected"
+        if stack is None:
+            raise cc.CCError(cc.EX_USAGE, f"cannot tell the stack of {repo / app if app else repo}: pass --type {'|'.join(STACKS)}")
+    pack = PACK_OF.get(stack)
+    if pack and not pack_on(pack):
+        raise cc.CCError(cc.EX_CONFIG, f"turn on the {pack} pack for {stack}: claude-computer pack add {pack}")
+    version = read(cc.product_path("lib/ci/VERSION")).strip()
+    rep = Report(repo, args.dry_run)
+
+    # the scripts, copied byte for byte from lib/ci/, and the pre-push gate
+    scripts = ["ci-lib.sh", "test-change.sh"] + (["ci-green.sh"] if stack in DEPLOY_STACKS else [])
+    for f in scripts:
+        rep.put(f".github/ci/{f}", read(cc.product_path("lib/ci", f)), 0o755)
+    rep.put(".githooks/pre-push", read(cc.product_path("templates/_shared/githooks/pre-push")), 0o755)
+    if stack == "cli":
+        budget = f"{app + '/' if app else ''}scripts/test_budget.py"
+        mine = repo / budget
+        want = read(cc.product_path("templates/cli/scripts/test_budget.py"))
+        if mine.is_file() and read(mine) != want:
+            rep.add(budget, "kept", "yours differs from the scaffold's; not overwritten")
+        else:
+            rep.put(budget, want, 0o644)
+
+    # Markdown that already fails Prettier is left out of the check, when the config can say so
+    cfg_file = repo / ".github/ci/config"
+    cfg_cur = read(cfg_file) if cfg_file.is_file() else None
+    md_line = first(MD_SKIP_LINE.search(cfg_cur)) if cfg_cur is not None else None
+    md = check_markdown(repo, md_line.split() if md_line else [])
+    md["left_out"] = md["failing"] if cfg_cur is None or md_line is None else []
+
+    wf_rel = ".github/workflows/ci.yml"
+    wf_file = repo / wf_rel
+    old_workflow = read(wf_file) if wf_file.is_file() and not MARKER.search(read(wf_file)) else ""
+    cfg_text, cfg_info = sync_config(rep, stack, version, app, cfg_app, old_workflow, md)
+    skip, keep = effective_lists(cfg_text)
+
+    # the workflow: replaced when ci-sync or new-app wrote it, otherwise the new one goes beside it
+    wanted = compose("workflow", stack, "--skip", skip, "--keep", keep, *(["--app-dir", app] if app else []))
+    wf = {"status": "", "custom": []}
+    if not wf_file.is_file():
+        rep.put(wf_rel, wanted, 0o644)
+        wf["status"] = "written"
+    elif MARKER.search(read(wf_file)):
+        wf["status"] = "unchanged" if rep.put(wf_rel, wanted, 0o644) == "unchanged" else "written"
+    else:
+        wf["status"], wf["custom"] = "hand-merge", custom_parts(read(wf_file))
+        rep.put(wf_rel + ".cc-ci-new", wanted, 0o644, "workflow needs a hand merge")
+        rep.notes.append(f"workflow needs a hand merge: merge {wf_rel}.cc-ci-new into {wf_rel} by hand "
+                         f"(yours has: {'; '.join(wf['custom'])}); the marker line at the top of the new one lets ci-sync keep it current")
+
+    # dependabot.yml
+    dep_rel = ".github/dependabot.yml"
+    dep = compose("dependabot", stack, *(["--app-dir", app] if app else []))
+    if (repo / dep_rel).is_file() and read(repo / dep_rel) != dep:
+        rep.put(dep_rel + ".cc-ci-new", dep, 0o644, "differs from yours: merge by hand")
+    else:
+        rep.put(dep_rel, dep, 0o644)
+
+    # what the report says besides the files
+    for n in md["failing"]:
+        if n in md["left_out"]:
+            rep.notes.append(f"{n} fails Prettier: left out of the Markdown check (CI_MD_SKIP in .github/ci/config); format it and take it off the list")
+        else:
+            rep.notes.append(f"{n} fails Prettier and is not in CI_MD_SKIP: the first push will be refused; format it or add it to CI_MD_SKIP in .github/ci/config")
+    if not md["checked"]:
+        rep.notes.append(f"Markdown was not checked: {md['reason']}; a note that fails Prettier will refuse the first push")
+    if cfg_info.get("carried"):
+        rep.notes.append(".github/ci/config: CI_SKIP and CI_KEEP carried from the old workflow")
+    if cfg_info.get("review"):
+        rep.notes.append("review CI_SKIP and CI_KEEP in .github/ci/config: ci-sync never changes them")
+    stale = []
+    if (repo / ".github/ci/ci-changes.sh").is_file():
+        stale.append(".github/ci/ci-changes.sh")
+        rep.notes.append(f".github/ci/ci-changes.sh is not used by CI version {version}: delete it once your workflow no longer calls it")
+    if stack == "cli" and app and (repo / "scripts/test_budget.py").is_file():
+        stale.append("scripts/test_budget.py")
+        rep.notes.append(f"scripts/test_budget.py is now {app}/scripts/test_budget.py: delete the old copy when nothing uses it")
+    hooks = git(repo, "config", "--get", "core.hooksPath").stdout.strip()
+    if hooks != ".githooks":
+        rep.notes.append("the pre-push hook is off until you run: git config core.hooksPath .githooks (just setup does it)")
+    jf = next((d / n for d in ([repo / app] if app else []) + [repo] for n in ("justfile", "Justfile") if (d / n).is_file()), None)
+    if jf is None or not re.search(r"^pre-push\b[^\n]*:", read(jf), re.M):
+        rep.notes.append(f"{'the app' if app else 'the project'}'s justfile has no pre-push recipe: the hook runs `just pre-push` (lint, types, unit tests) when it finds one")
+    if app and stack in DEPLOY_STACKS:
+        rep.notes.append("the app's justfile calls ../.github/ci/ci-green.sh --clean first in its deploy recipe (the gate is at the repo root)")
+
+    created = [f["path"] for f in rep.files if f["action"] == "created"]
+    updated = [f["path"] for f in rep.files if f["action"] == "updated"]
+    q = shlex.quote
+    undo = "; ".join(x for x in (
+        f"git -C {q(str(repo))} checkout -- {' '.join(map(q, updated))}" if updated else "",
+        f"git -C {q(str(repo))} clean -f -- {' '.join(map(q, created))}" if created else "") if x)
+    if args.dry_run:
+        undo = ""
+
+    if args.json:
+        print(json.dumps({"ok": True, "repo": str(repo), "type": stack, "type_source": source, "ci_version": int(version),
+                          "app_dir": app, "dry_run": args.dry_run, "files": rep.files, "workflow": wf,
+                          "config": {k: v for k, v in cfg_info.items() if k != "review"}, "markdown": md_json(md),
+                          "stale": stale, "notes": rep.notes, "undo": undo}, indent=2))
+        return cc.EX_OK
+    print(f"ci-sync: {repo} ({stack}, {'detected' if source == 'detected' else '--type'}) to CI version {version}"
+          + (f", the app in {app}/" if app else ""))
+    for f in rep.files:
+        print(f"  {f['action']:<17} {f['path']}" + (f"  {f['note']}" if f.get("note") else ""))
+    for n in rep.notes:
+        print(f"  - {n}")
+    if args.dry_run:
+        print("dry run: nothing written")
+    else:
+        print(f"Undo: {undo}" if undo else "Undo: nothing was changed")
+        print("Nothing is committed: read the diff (git diff, git status), then commit.")
+    return cc.EX_OK
+
+
+def md_json(md: dict) -> dict:
+    out = {"checked": md["checked"], "failing": md["failing"], "left_out": md["left_out"]}
+    if not md["checked"]:
+        out["reason"] = md["reason"]
+    return out
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(prog="ci-sync", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("repo", help="the top folder of a git repo")
+    ap.add_argument("--type", choices=STACKS, help="the stack (default: detected)")
+    ap.add_argument("--app-dir", metavar="DIR", help="the app is in this subfolder of the repo")
+    ap.add_argument("--dry-run", action="store_true", help="say what would be written, write nothing")
+    ap.add_argument("--json", action="store_true", help="print the result as JSON")
+    return run(ap.parse_args())
+
+
+if __name__ == "__main__":
+    cc.run_main(main)
