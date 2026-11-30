@@ -431,6 +431,7 @@ PACKS = [
     ("storage", "Cold storage in R2, camera and resources.", "archive-push · camera-ingest · resources-sync"),
     ("telegram", "Urgent messages to your phone.", "tg-send"),
     ("app-cloudflare", "Web apps and sites on Workers and D1.", "new-app web|ssr|site · https-check"),
+    ("homepage", "A start page and a live map of sessions.", "Home · /live · ccusage"),
     ("fleet", "More than one machine, over ssh.", "fleet add|list|check · fleet-probe"),
     ("app-native", "Phone apps on Expo, desktop on Tauri.", "new-app mobile|desktop"),
 ]
@@ -454,7 +455,7 @@ def draw_packs(t: dict) -> str:
             "and setup; brains, tasks, questions and dashboards; the console; map-check and security-check; an "
             "encrypted secrets store; settings-build; notify, session-open and wt; new-app for command-line tools, new-tool and docs-build; "
             "and the setup and bye commands with three subagents. Everything else is an opt-in pack: research, "
-            "google, vault, storage, telegram, app-cloudflare, app-native and fleet, plus your own tools. claude-computer pack "
+            "google, vault, storage, telegram, app-cloudflare, homepage, app-native and fleet, plus your own tools. claude-computer pack "
             "add turns one on and remove turns it off.")
     s.header("Diagram 3 · Core and packs", "The core is the first hour. Everything else is a pack.",
              "Nothing is on by default. A pack adds tools, skills, jobs and tests, and remove undoes each of them.")

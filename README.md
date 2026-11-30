@@ -17,7 +17,7 @@ This template set out to be "a Claude-first Mac setup for a solo developer". Ove
 - **Pages to read in the browser.** A long job gets a live dashboard, and the console puts what is waiting on you, every task board, this Mac and the running sessions on local pages.
 - **You keep the decisions.** Claude asks with a proposed default and carries on; only you answer, accept, park or drop. Anything destructive, touching credentials, costing money or publishing asks first.
 - **Nothing lost between sessions.** Six plain files carry the state, each task list has a Resume line, and `/bye` checks nothing is stranded.
-- **A small core, opt-in packs.** The core is one Mac's first hour; search, Google, Obsidian, cold storage, Telegram, web and native apps and more machines are packs you add.
+- **A small core, opt-in packs.** The core is one Mac's first hour; search, Google, Obsidian, cold storage, Telegram, a start page with a live map of sessions, web and native apps and more machines are packs you add.
 
 ## What this assumes
 
@@ -71,7 +71,7 @@ Check the status line reads **⏵⏵ auto mode on** and type `/setup`. It goes t
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/packs-dark.svg">
-  <img alt="The core holds what one Mac needs in its first hour: install, update, rollback and setup; brains, tasks, questions and dashboards; the console; map-check and security-check; an encrypted secrets store; settings-build; notify, session-open and wt; new-app for command-line tools, new-tool and docs-build; and the setup and bye commands. Eight opt-in packs sit beside it, all off until added: research, google, vault, storage, telegram, app-cloudflare, app-native and fleet, plus your own tools." src="docs/diagrams/packs.svg" width="100%">
+  <img alt="The core holds what one Mac needs in its first hour: install, update, rollback and setup; brains, tasks, questions and dashboards; the console; map-check and security-check; an encrypted secrets store; settings-build; notify, session-open and wt; new-app for command-line tools, new-tool and docs-build; and the setup and bye commands. Nine opt-in packs sit beside it, all off until added: research, google, vault, storage, telegram, app-cloudflare, homepage, app-native and fleet, plus your own tools." src="docs/diagrams/packs.svg" width="100%">
 </picture>
 
 The core's tools are listed in [`docs/TOOLS.md`](docs/TOOLS.md). A pack is a folder in the release with its own tools, Claude skills, jobs and tests, off until you run `claude-computer pack add NAME`, and `pack remove NAME` undoes it. Nothing is on by default. The core's `new-app` makes a `cli` project; the web, phone and desktop targets are packs. [`docs/PACKS.md`](docs/PACKS.md) has the format.
@@ -84,12 +84,13 @@ The core's tools are listed in [`docs/TOOLS.md`](docs/TOOLS.md). A pack is a fol
 | `storage`        | Cold storage in R2: archive-push and archive-pull, camera-ingest, and an encrypted two-way resources-sync.                    |
 | `telegram`       | Urgent messages to your phone: tg-send, and the channel `notify --urgent` uses.                                               |
 | `app-cloudflare` | Web apps and sites on Cloudflare Workers and D1: new-app web, ssr and site, deploys only on green CI, https-check.            |
+| `homepage`       | A start page and a live map: clocks, every brain at a glance, search, and every Claude session with its subagents and cost.   |
 | `fleet`          | More than one machine: fleet add, list and check, a read-only probe over ssh, and the Machines list in the console.           |
 | `app-native`     | Phone apps on Expo (React Native) and desktop apps on Tauri v2: new-app mobile and desktop, built and tested with no account. |
 
 ## With every pack
 
-Add them one at a time, `claude-computer pack add research`, and so on. Each says what it needs before it changes anything: the Homebrew packages, the secrets (you set each one with `secrets set`) and the accounts only you can open. With all eight on, the same Mac does this:
+Add them one at a time, `claude-computer pack add research`, and so on. Each says what it needs before it changes anything: the Homebrew packages, the secrets (you set each one with `secrets set`) and the accounts only you can open. With all nine on, the same Mac does this:
 
 - **Claude reads the web.** It searches with `tavily` and `exa`, turns a page into markdown with `firecrawl`, and opens pages that need JavaScript or a login with `browse`, a headless Chromium.
 - **Your calendar, mail and files are commands.** `gcal`, `gmail`, `gdrive` and `gtasks` read and write Google on your own OAuth credentials. Claude writes mail with `gmail draft` and asks before it sends any. `analytics` keeps a site's GA4 and Tag Manager in a file.
@@ -98,7 +99,8 @@ Add them one at a time, `claude-computer pack add research`, and so on. Each say
 - **The urgent ones reach your phone.** `notify --urgent` goes to Telegram through a bot of your own; the rest stay in the console.
 - **What you build goes live on Cloudflare.** `new-app web`, `ssr` or `site` makes a project on Workers and D1, with CI and a `deploy` that refuses unless CI is green on that commit.
 - **Phone and desktop apps too.** `new-app mobile` (Expo) and `new-app desktop` (Tauri v2), built and tested with no store account.
-- **More than one machine.** `fleet add` puts another Mac or a headless box in `docs/FLEET.md`, `fleet check` compares it with a read-only probe over ssh, and the console's This Mac page lists every machine.
+- **The console becomes your start page.** Home gains clocks for the zones you work across, a grid of every brain with its Now count, dashboard and buttons to open it, one search box, and your calendar with the google pack. A live page maps every Claude session around a hub, with its subagents, the messages between sessions and today's cost from `ccusage`. Reading your browser's bookmarks and history is off until you turn it on.
+- **More than one machine.** `fleet add` puts another Mac or a headless box in `docs/FLEET.md`, `fleet check` compares it with a read-only probe over ssh, and the console's This Mac page lists every machine. With the homepage pack, the live page also shows each device on your tailnet.
 
 Every pack is a folder in the release you can read first, and `pack remove NAME` takes it off again: its tools, skills and jobs go, and your packages, secrets and machine record stay.
 
