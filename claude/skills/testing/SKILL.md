@@ -2,7 +2,7 @@
 name: testing
 description: How projects made with claude-computer write and change tests — unit, integration on real local bindings, DOM, Playwright E2E with @critical, production smoke; literal expected values, edges, no weak assertions, mocks only at the network edge, an injected clock, test first, never weakening a test (the Test-change trailer), mutation review instead of coverage, budgets and flaky tests. Use before writing, fixing, renaming, skipping or deleting any test, when a test fails or is flaky, when asked to add tests or coverage, or to review whether tests are good enough, in any repo, even if the word test isn't used (e.g. "make sure this works", "cover this bug").
 built_from: docs/TESTING.md
-built_from_sha256: 79bf06b8af8460777c648c8feca5cc446772ee73f49d458f94adfe675020cf02
+built_from_sha256: 3b6719b893ec3351bd4a0699607913a7f51356ca33ce8860a18769a0cfd9adb2
 ---
 
 # Testing

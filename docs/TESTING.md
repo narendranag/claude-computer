@@ -121,7 +121,7 @@ How projects made with claude-computer write and run their tests. This document 
 
    <!-- agent-summary:start -->
 
-   Tests: load the `testing` skill before writing or changing one. Write the test first and record its failing run. Never edit, skip, loosen or delete an existing test to get green: hand back DECISION NEEDED. No weak assertions: would it pass if the code were wrong? Mock only at the network edge. End your report with `Existing tests changed: file:line, why` or `none`. Long commands (a full suite, E2E, a build, mutation testing) run in the background and you wait for them to exit: never under `timeout`, never killed and started again; if one looks stuck, hand back DECISION NEEDED with what is running. Never run `mutate-review`: the main session runs it, once.
+   Tests: load the `testing` skill before writing or changing one. Write the test first and record its failing run. Never edit, skip, loosen or delete an existing test to get green: hand back DECISION NEEDED. No weak assertions: would it pass if the code were wrong? Mock only at the network edge. End your report with `Existing tests changed: file:line, why` or `none`. Long commands (a full suite, E2E, a build, mutation testing) run in the background (a suite, E2E run or build through `heavy --` when `heavy` is on the PATH, so parallel agents take turns) and you wait for them to exit: never under `timeout`, never killed and started again; if one looks stuck, hand back DECISION NEEDED with what is running. Never run `mutate-review`: the main session runs it, once.
    <!-- agent-summary:end -->
 
 3. **The `mechanic` agent gets a stricter line:** never touch a test file the brief doesn't name, and report any failing check.
