@@ -109,7 +109,9 @@ trap 'rm -rf "$lock"' EXIT
 skip_if_stamped
 
 say "running the full suite on ${head:0:9}: Playwright $pw, ${E2E_WORKERS:-4} workers, port ${E2E_PORT:-4319}"
-if E2E_DEPLOY=1 pnpm exec playwright test --workers "${E2E_WORKERS:-4}"; then
+h=() # one heavy run per machine through heavy when it is on the PATH, never in CI
+if command -v heavy >/dev/null 2>&1 && [ -z "${CI:-}" ]; then h=(heavy --); fi
+if E2E_DEPLOY=1 ${h[@]+"${h[@]}"} pnpm exec playwright test --workers "${E2E_WORKERS:-4}"; then
   if [ "$clean" -eq 1 ]; then
     printf 'sha=%s\nplaywright=%s\nresult=passed\n' "$head" "$pw" >"$stamp"
   else

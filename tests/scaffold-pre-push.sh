@@ -15,7 +15,7 @@
 # recipe to CI, says so, and still lets the push through · (6) a new branch is checked against its merge-base, a
 # deleted branch and a tag run nothing · (7) a package.json project installs from the lockfile first, offline, then
 # prefer-offline · (8) without `just`, or with no pre-push recipe, or without prettier, it says what was not checked
-# and lets the push through · (9) no worktree is left behind
+# and lets the push through · (8a) the recipe runs through heavy when it is on the PATH and CI is unset · (9) no worktree is left behind
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -62,7 +62,15 @@ echo "prettier $* [in $(pwd)]" >> "$STUB_LOG"
 [ -z "${PRETTIER_FAIL:-}" ] || { echo "README.md is not formatted"; exit 1; }
 exit 0
 EOF2
-chmod +x "$W/bin/just" "$W/bin/pnpm" "$W/bin/prettier"
+# heavy: logs what it was asked to run (spaces as underscores, so no `just pre-push` count changes), then runs it.
+cat > "$W/bin/heavy" << 'EOF2'
+#!/bin/sh
+a="$*"
+echo "heavy[$(printf '%s' "$a" | tr ' ' _)]" >> "$STUB_LOG"
+[ "$1" != -- ] || shift
+exec "$@"
+EOF2
+chmod +x "$W/bin/just" "$W/bin/pnpm" "$W/bin/prettier" "$W/bin/heavy"
 export STUB_LOG="$W/stub.log"
 
 # A PATH with the stubs and nothing else that is a stub's name: the system's tools, no just, no prettier.
@@ -74,6 +82,7 @@ ln -sf "$W/bin/pnpm" "$W/plain/pnpm"
 
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+unset CI # the hook runs on a Mac here; GitHub sets CI, which keeps heavy out, and case (8a) sets it on purpose
 
 R=""
 n=0
@@ -128,6 +137,7 @@ if grep -q 'pre-push: test-change ' "$W/out"; then ok "the test-change check ran
 if [ "$(logged 'just pre-push')" = 1 ]; then ok "just pre-push ran once"; else bad "just pre-push ran once ($(why))"; fi
 if grep 'just pre-push' "$STUB_LOG" | grep -vq "in $R\]"; then ok "in a temporary worktree, not in the repo"; else bad "in a temporary worktree ($(why))"; fi
 if grep -q 'just pre-push .*GIT_DIR=unset' "$STUB_LOG"; then ok "with GIT_DIR unset"; else bad "with GIT_DIR unset ($(why))"; fi
+if ordered 'heavy\[--_just_pre-push\]' 'just pre-push'; then ok "the recipe runs through heavy when it is on the PATH"; else bad "the recipe runs through heavy ($(tr '\n' '|' < "$STUB_LOG"))"; fi
 if grep -q 'pre-push: ok' "$W/out"; then ok "and says it is ok"; else bad "and says it is ok ($(why))"; fi
 if [ "$(logged prettier)" = 0 ]; then ok "no Markdown changed, so no Markdown check"; else bad "no Markdown check ($(why))"; fi
 if [ "$(logged pnpm)" = 0 ]; then ok "no package.json, so no install"; else bad "no install ($(why))"; fi
@@ -185,6 +195,13 @@ fresh; commit "code" src/app.py; JUST_NO_RECIPE=1 push; rc=$?
 if [ "$rc" = 0 ] && grep -q 'no pre-push recipe' "$W/out" && [ "$(logged 'just pre-push')" = 0 ]; then ok "a justfile with no pre-push recipe: said, not run, not failed"; else bad "no recipe ($(why))"; fi
 fresh; commit "notes" README.md; PUSH_PATH="$W/plain" push; rc=$?
 if [ "$rc" = 0 ] && grep -q 'prettier is not installed' "$W/out"; then ok "no prettier: Markdown is reported as left to CI"; else bad "no prettier ($(why))"; fi
+
+echo "(8a) heavy is used only on a machine that has it, and never in CI"
+mkdir -p "$W/justonly"; ln -sf "$W/bin/just" "$W/justonly/just"
+fresh; commit "code" src/app.py; PUSH_PATH="$W/plain:$W/justonly" push; rc=$?
+if [ "$rc" = 0 ] && [ "$(logged 'just pre-push')" = 1 ] && [ "$(logged 'heavy')" = 0 ]; then ok "without heavy the recipe runs by itself"; else bad "no heavy ($(why))"; fi
+fresh; commit "code" src/app.py; CI=1 push; rc=$?
+if [ "$rc" = 0 ] && [ "$(logged 'just pre-push')" = 1 ] && [ "$(logged 'heavy')" = 0 ]; then ok "with CI set the recipe does not go through heavy"; else bad "CI set ($(why))"; fi
 
 echo "(8b) an app in a subfolder (CI_APP_DIR) and notes left out of the Markdown check (CI_MD_SKIP)"
 fresh pkg
