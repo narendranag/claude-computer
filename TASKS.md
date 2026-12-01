@@ -6,7 +6,7 @@
 
 ## Now
 
-- [ ] **Resume here:** 1.1.0 is out (2026-11-30): the testing and CI standard, tagged, released (Latest), the site live with `ci-check` and `ci-sync` on The Stack. Next: the four follow-ups under Later, then the monthly fleet study. #1.0
+- [ ] **Resume here:** 1.2.0 is out (2026-12-01): safe mutation runs and repo stages (`stage`), tagged, released (Latest), the site live with `stage` on The Stack. Next: the four follow-ups under Later, then the monthly fleet study. #1.0
 
 ## Next
 

@@ -2,7 +2,7 @@
 schema = 1
 name = "app-cloudflare"
 summary = "Web apps and sites on Cloudflare Workers and D1: new-app web, ssr and site, deploys only on green CI, https-check, stage."
-version = "1.1.0"
+version = "1.2.0"
 
 [needs]
 packs = []
