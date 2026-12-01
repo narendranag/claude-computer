@@ -78,11 +78,12 @@ def write(root: Path, **fields) -> dict:
         raise cc.CCError(cc.EX_FAIL, f"cannot write {contracts.activity_path(root)}: {e}") from e
 
 
-def moment(ts) -> float:
+def moment(ts) -> float | None:
+    """Seconds since the epoch, or None for a value that is no ISO 8601 timestamp."""
     try:
         return datetime.fromisoformat(str(ts)).timestamp()
     except ValueError:
-        return 0.0
+        return None
 
 
 # ---------------------------------------------------------------- the plan
@@ -163,9 +164,9 @@ def cmd_events(a, root: Path) -> int:
     evs = contracts.read_activity(root).data or []
     if a.since:
         cut = moment(a.since)
-        if not cut:
+        if cut is None:
             raise cc.CCError(cc.EX_USAGE, f"--since {a.since!r}: not a timestamp (ISO 8601)")
-        evs = [e for e in evs if moment(e.get("ts")) > cut]
+        evs = [e for e in evs if (moment(e.get("ts")) or 0.0) > cut]
     if a.json:
         print(json.dumps(evs, ensure_ascii=False))
     else:

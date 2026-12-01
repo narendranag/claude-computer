@@ -752,7 +752,7 @@ def read_activity(root: Path) -> Read:
         return Read(early.status, [], early.reason)
     out: list[dict] = []
     bad = 0
-    for line in text.splitlines():
+    for line in text.split("\n"):  # "\n" only: splitlines() also breaks on U+2028, which json.dumps leaves raw
         if not line.strip():
             continue
         try:

@@ -305,9 +305,12 @@ def change(board: Board, fn, event=None) -> int:
         board.save(state)
         render(board, state)
         print(f"updated {board.page}")
-        ev = event(state) if event else None
-        if ev:
-            log_activity(board.root, **ev)
+        try:  # the change is saved: nothing about its event may fail the command
+            ev = event(state) if event else None
+            if ev:
+                log_activity(board.root, **ev)
+        except Exception as e:  # noqa: BLE001
+            print(f"dashboard: warning: the activity log was not written ({e})", file=sys.stderr)
     else:
         print("no change")
     return 0

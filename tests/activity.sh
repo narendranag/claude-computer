@@ -127,6 +127,12 @@ is "$("$TOOL" events --json --root "$E" | texts)" "first,second,third" "events -
 is "$("$TOOL" events --since 2026-12-01T09:30:00+00:00 --json --root "$E" | texts)" "second,third" "events --since keeps the later ones"
 is "$("$TOOL" events --since 2026-12-01T11:00:00+00:00 --json --root "$E" | texts)" "" "events --since is exclusive"
 is "$("$TOOL" events --root "$E" | head -1)" "2026-12-01T09:00:00+00:00 step (main): first" "events prints one line per event"
+is "$("$TOOL" events --since 1970-01-01T00:00:00+00:00 --json --root "$E" | texts)" "first,second,third" "events --since the epoch is a timestamp, not a usage error"
+U="$TMP/ubrain"
+mkdir -p "$U"
+"$TOOL" log note "$(printf 'a\342\200\250b')" --root "$U" > /dev/null
+"$TOOL" log note "after" --root "$U" > /dev/null
+is "$("$TOOL" events --json --root "$U" | jq -r 'length, .[0].text == "a\u2028b"' | tr '\n' ' ')" "2 true " "a U+2028 in the text survives the round trip (lines split on newline only)"
 mkdir -p "$TMP/nolog"
 is "$("$TOOL" events --json --root "$TMP/nolog")" "[]" "a brain with no log has no events"
 
