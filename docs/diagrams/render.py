@@ -330,7 +330,7 @@ def draw_loop(t: dict) -> str:
             "the machine file, decisions and tasks, and /bye checks nothing is stranded; the Stop hook commits and "
             "pushes. Six plain files in your private instance carry the state, and the console in your browser "
             "reads them: Home, Dashboards, Tasks, This Mac and Sessions.")
-    s.header("Diagram 2 · The daily loop", "Hooks keep sessions in step. Six files carry the state.",
+    s.header("Diagram 2 · The daily loop", "Hooks keep sessions in step. Plain files carry the state.",
              "The console reads the files, and you read the console. Nothing depends on anyone remembering.")
 
     stages = [
@@ -397,7 +397,7 @@ def draw_loop(t: dict) -> str:
     card(s, 48, cy, W - 96, chh)
     s.rect(48, cy, 5, chh, r=2.5, fill=t["accent"])
     s.text(74, cy + 34, "The console", 15, 700)
-    s.text(176, cy + 34, "127.0.0.1:8790 · this Mac only · reads the six files and runs one command per button, each with an Undo",
+    s.text(176, cy + 34, "127.0.0.1:8790 · this Mac only · reads the contract files and runs one command per button, each with an Undo",
            12.5, 400, t["muted"])
     pages = [
         ("Home", "what is waiting on you"),

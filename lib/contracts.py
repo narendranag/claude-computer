@@ -1,4 +1,4 @@
-"""Readers and writers for the six files the console and the method read. See docs/CONTRACTS.md.
+"""Readers and writers for the seven files the console and the method read. See docs/CONTRACTS.md.
 
 A uv script in bin/ imports it after cc, the same way (see bin/brains).
 
@@ -12,13 +12,14 @@ back as a status, and "not checked" is never shown as a pass.
   broken   unparseable or invalid; data holds whatever rows were usable, reason says why
   newer    a version this release does not know; data is empty
 
-The six: brains.toml, TASKS.md, .dashboard/state.json (version 1), summary/<name>.json, the machine
-record machines/<host>.md, and notify.jsonl. Writers exist for the two that $CC_STATE holds
-(write_summary, append_notify) and for state.json (write_dashboard_state, used by `questions`); the
-others have one writer each, named in docs/CONTRACTS.md.
+The seven: brains.toml, TASKS.md, .dashboard/state.json (version 1), summary/<name>.json, the machine
+record machines/<host>.md, notify.jsonl, and a brain's .activity/events.jsonl. Writers exist for the two
+that $CC_STATE holds (write_summary, append_notify), for state.json (write_dashboard_state, used by
+`questions`) and for the activity log (append_activity, used by `activity` and `dashboard`); the others
+have one writer each, named in docs/CONTRACTS.md.
 
 Beside them, `read_pack_manifest` reads a pack's PACK.toml (docs/PACKS.md). That file, like packs.toml,
-is configuration, not one of the six: it has a reader because several tools need the same answer.
+is configuration, not one of the seven: it has a reader because several tools need the same answer.
 """
 
 from __future__ import annotations
@@ -716,3 +717,53 @@ def append_notify(text: str, urgent: bool = False, href: str | None = None, brai
     if len(lines) > NOTIFY_KEEP:
         atomic_write(p, "".join(lines[-NOTIFY_KEEP:]))
     return entry
+
+
+# ------------------------------------------------------------------ .activity/events.jsonl
+
+def activity_path(root: Path) -> Path:
+    """A brain's activity log. $ACTIVITY_FILE points it elsewhere (tests)."""
+    return Path(os.environ.get("ACTIVITY_FILE") or Path(root) / ".activity" / "events.jsonl")
+
+
+def append_activity(root: Path, **fields) -> dict:
+    """Append one event and return it. `ts` is the local time; a field that is None or empty is left out.
+
+    One os.write per line, so two writers (a session and a dashboard command) never interleave. Raises OSError
+    when the file cannot be written: `activity` lets that fail the command, `dashboard` only warns.
+    """
+    ev = {"ts": dt.datetime.now().astimezone().isoformat(timespec="seconds")}
+    ev.update({k: v for k, v in fields.items() if v not in (None, "")})
+    path = activity_path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+    try:
+        os.write(fd, (json.dumps(ev, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8"))
+    finally:
+        os.close(fd)
+    return ev
+
+
+def read_activity(root: Path) -> Read:
+    """The log, oldest first. A blank line is ignored; a line that is not a JSON object with a text `ts` and `kind`
+    (a half-written last line, say) is skipped and counted in reason, and the status is then broken."""
+    text, early = _load_text(activity_path(root))
+    if early:
+        return Read(early.status, [], early.reason)
+    out: list[dict] = []
+    bad = 0
+    for line in text.split("\n"):  # "\n" only: splitlines() also breaks on U+2028, which json.dumps leaves raw
+        if not line.strip():
+            continue
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            bad += 1
+            continue
+        if isinstance(ev, dict) and isinstance(ev.get("kind"), str) and isinstance(ev.get("ts"), str):
+            out.append(ev)
+        else:
+            bad += 1
+    if bad:
+        return Read(BROKEN, out, f"{bad} line(s) skipped: not an event")
+    return Read(OK, out)

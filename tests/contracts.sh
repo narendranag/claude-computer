@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# tests/contracts.sh — the six files (docs/CONTRACTS.md): lib/contracts.py against fixtures, then the
+# tests/contracts.sh — the seven files (docs/CONTRACTS.md): lib/contracts.py against fixtures, then the
 # CLIs that read and write them: brains, tasks, notify, `dashboard check` and map-check's reader.
 #
 # Usage: ./tests/contracts.sh

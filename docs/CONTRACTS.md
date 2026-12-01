@@ -1,15 +1,16 @@
 # Contracts
 
-Everything you look at in claude-computer is a view over files that tools write. There is no database. Six of those files are contracts: each has one writer, a version, a reader in `lib/contracts.py` that never crashes on bad input, and a test with fixtures (`tests/contracts.sh`). The console and the method read these files and the commands that write them, and nothing else. A pack that adds a channel or a check reads and writes them the same way.
+Everything you look at in claude-computer is a view over files that tools write. There is no database. Seven of those files are contracts: each has one writer, a version, a reader in `lib/contracts.py` that never crashes on bad input, and a test with fixtures (`tests/contracts.sh`). The console and the method read these files and the commands that write them, and nothing else. A pack that adds a channel or a check reads and writes them the same way.
 
-| File                    | Where                     | Written by                                           | Read by                                     |
-| ----------------------- | ------------------------- | ---------------------------------------------------- | ------------------------------------------- |
-| `brains.toml`           | your instance (`CC_HOME`) | `brains add` and `brains remove`, or you by hand     | `brains list`, `tasks list`, the console    |
-| `TASKS.md`              | each brain's folder       | that brain's session                                 | `tasks list`, `tasks check`, the console    |
-| `.dashboard/state.json` | each brain's folder       | `dashboard`, and `questions` for the question fields | `dashboard check`, `questions`, the console |
-| `summary/<name>.json`   | `$CC_STATE`               | the job that owns it, through `write_summary`        | the console                                 |
-| `machines/<host>.md`    | your instance (`CC_HOME`) | this Mac's session                                   | `map-check`, `doctor`                       |
-| `notify.jsonl`          | `$CC_STATE`               | `notify`, and only it                                | `notify tail`, the console's Feed           |
+| File                     | Where                     | Written by                                           | Read by                                         |
+| ------------------------ | ------------------------- | ---------------------------------------------------- | ----------------------------------------------- |
+| `brains.toml`            | your instance (`CC_HOME`) | `brains add` and `brains remove`, or you by hand     | `brains list`, `tasks list`, the console        |
+| `TASKS.md`               | each brain's folder       | that brain's session                                 | `tasks list`, `tasks check`, the console        |
+| `.dashboard/state.json`  | each brain's folder       | `dashboard`, and `questions` for the question fields | `dashboard check`, `questions`, the console     |
+| `summary/<name>.json`    | `$CC_STATE`               | the job that owns it, through `write_summary`        | the console                                     |
+| `machines/<host>.md`     | your instance (`CC_HOME`) | this Mac's session                                   | `map-check`, `doctor`                           |
+| `notify.jsonl`           | `$CC_STATE`               | `notify`, and only it                                | `notify tail`, the console's Feed               |
+| `.activity/events.jsonl` | each brain's folder       | `activity`, and `dashboard` for its own changes      | `activity events`, `activity plan`, the console |
 
 `$CC_STATE` is per-Mac state that never goes in git: `$CC_STATE` if set, else `$XDG_STATE_HOME/claude-computer`, else `~/.local/state/claude-computer`.
 
@@ -35,18 +36,19 @@ Three rules follow from this:
 
 Each contract carries its version, and a version never changes shape. Any change to what a field means, or to which fields are required, is a new version. A reader that meets a version higher than it knows reports `newer` instead of guessing. Adding an optional field to the current version is allowed only when a reader that ignores it still reads the file correctly.
 
-| File                    | Where the version is                  | Current     |
-| ----------------------- | ------------------------------------- | ----------- |
-| `brains.toml`           | optional top-level `schema = N`       | 1 (default) |
-| `TASKS.md`              | none: the format is the markers below | -           |
-| `.dashboard/state.json` | `"version": N`                        | 1           |
-| `summary/<name>.json`   | `"schema": "summary/N"`               | `summary/1` |
-| `machines/<host>.md`    | optional front matter `schema: N`     | 1 (default) |
-| `notify.jsonl`          | `"v": N` on every line                | 1           |
+| File                     | Where the version is                  | Current     |
+| ------------------------ | ------------------------------------- | ----------- |
+| `brains.toml`            | optional top-level `schema = N`       | 1 (default) |
+| `TASKS.md`               | none: the format is the markers below | -           |
+| `.dashboard/state.json`  | `"version": N`                        | 1           |
+| `summary/<name>.json`    | `"schema": "summary/N"`               | `summary/1` |
+| `machines/<host>.md`     | optional front matter `schema: N`     | 1 (default) |
+| `notify.jsonl`           | `"v": N` on every line                | 1           |
+| `.activity/events.jsonl` | none: the format is the fields below  | -           |
 
 ## `packs.toml` and `PACK.toml` are configuration, not contracts
 
-Two more files are read the same careful way but are not among the six: `packs.toml` (your instance's list of packs that are on) and each pack's `PACK.toml` (what the pack is and needs). Neither is shown in the console or written by a job. `lib/contracts.py` has `read_pack_manifest(path)` for `PACK.toml` because several tools need the same answer; it returns the same statuses (`ok`, `missing`, `broken`, `newer`), keeps the parts of a broken manifest it could read, and ignores unknown keys. The format is in `docs/PACKS.md`.
+Two more files are read the same careful way but are not among the seven: `packs.toml` (your instance's list of packs that are on) and each pack's `PACK.toml` (what the pack is and needs). Neither is shown in the console or written by a job. `lib/contracts.py` has `read_pack_manifest(path)` for `PACK.toml` because several tools need the same answer; it returns the same statuses (`ok`, `missing`, `broken`, `newer`), keeps the parts of a broken manifest it could read, and ignores unknown keys. The format is in `docs/PACKS.md`.
 
 ## `brains.toml`
 
@@ -157,4 +159,54 @@ One JSON object per line, written by `notify` before any channel is tried, so th
 }
 ```
 
-`append_notify` appends one line, then trims the file to its last 2,000 lines (write a temp file, then rename). The reader skips a line that is not JSON or not valid and counts it in `reason`; the status is then `broken` and the good lines are still returned. A line with a `v` higher than 1 is skipped and the status is `newer`.
+`append_notify` appends one line, then trims the file to its last 2,000 lines (write a temp file, then rename). The reader skips a line that is not JSON or not valid and counts it in `reason`; the status is then `broken` and the good lines are still returned.
+
+## `.activity/events.jsonl`
+
+A brain's log of what its session and subagents did: one JSON object per line, oldest first, append-only. A brain commits it. It is written by `activity` (`now`, `log`, `agent start`, `agent end`) and, for each real change, by `dashboard task`, `question`, `deliverable` and `blocker`, which append the same line. Both go through `append_activity`, one `os.write` per line, so two writers never interleave. A write that fails fails `activity` (exit 1) and only warns in `dashboard`.
+
+```json
+{
+  "ts": "2026-12-01T09:00:00+05:30",
+  "kind": "step",
+  "actor": "main",
+  "text": "Schema: 12 tests",
+  "phase": "A",
+  "milestone": "M1",
+  "link": "docs/schema.md",
+  "status": "ok",
+  "model": "sonnet",
+  "role": "implementer"
+}
+```
+
+- `ts` and `kind` are required text. `ts` is the writer's local time, ISO 8601 with its offset, to the second. Every other field is optional and left out when empty.
+- `kind` is `now` (what the main session is doing), `step`, `decision`, `review`, `commit`, `question`, `milestone`, `note`, `agent-start` or `agent-end`. A reader shows a kind it does not know rather than dropping it.
+- `actor` is who did it: `main` for the session, or a subagent's id. `agent-start` carries `model` (any short name) and `role`, and `agent-end` with the same `actor` closes it, with `status` `ok` or `fail`.
+- `status` is `ok` or `fail`. `link` is a URL, or a path relative to the brain's folder. `phase` and `milestone` are free text.
+
+There is no version marker: the format is the fields above, and the only change allowed is an optional field that a reader which ignores it still reads correctly. `read_activity` skips a blank line and a line that is not an object with a `ts` and a `kind` (a half-written last line), counts them in `reason`, and returns the rest; `activity events --json` prints that list. No log is an empty list.
+
+`activity plan --json` is the brain's `TASKS.md` as columns, for the console's plan view. It never fails: a problem is listed in `errors`.
+
+```json
+{
+  "kind": "tasks",
+  "columns": [
+    {
+      "name": "Now",
+      "items": [
+        { "text": "Build the thing", "status": "open", "due": "2026-12-05" }
+      ]
+    },
+    { "name": "Next", "items": [] },
+    { "name": "Later", "items": [] }
+  ],
+  "counts": { "now": 1, "next": 0, "later": 0, "done": 4 },
+  "errors": [
+    "TASKS.md:7: bad checkbox: use `- [ ]` or `- [x]` followed by a space"
+  ]
+}
+```
+
+`kind` is `tasks`, or `none` when the brain has no `TASKS.md` (then `columns` is empty and every count 0). An item's `status` is `open` or `done` (ticked, and still in its section); `due` is `YYYY-MM-DD` or `null`. `counts.now`, `next` and `later` count open tasks, and `done` counts the Done section plus the ticked tasks left in the other three. The Resume line is not an item. A line with a `v` higher than 1 is skipped and the status is `newer`.

@@ -104,7 +104,7 @@ Your instance's list of packs that are on:
 enabled = ["research"]
 ```
 
-`pack add` and `pack remove` edit this one line as text; you can edit it by hand and run `claude-computer install` to make the wrappers and plugins match. Nothing is on by default. Like `PACK.toml`, it is configuration, not one of the six files in `docs/CONTRACTS.md`.
+`pack add` and `pack remove` edit this one line as text; you can edit it by hand and run `claude-computer install` to make the wrappers and plugins match. Nothing is on by default. Like `PACK.toml`, it is configuration, not one of the seven files in `docs/CONTRACTS.md`.
 
 ## Tests and CI
 
