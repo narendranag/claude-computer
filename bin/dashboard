@@ -40,11 +40,13 @@ Usage:
                the reasons if it is invalid or a newer version; writes nothing
 
   --dir DIR    the project root (default: the git work tree containing the current folder, else
-               the current folder). Writes go only to <root>/.dashboard/.
+               the current folder). Writes go only to <root>/.dashboard/ and <root>/.activity/events.jsonl.
 
 Files:
   <root>/.dashboard/index.html     the live page: self-contained, offline, reloads every 10 s
   <root>/.dashboard/state.json     the facts
+  <root>/.activity/events.jsonl    the brain's activity log (`activity`): task, question, deliverable and blocker each
+                                   append one event on a real change; a write that fails only warns
 
 An older version designed a layout per task and saved it as .dashboard/layout.json, with a style in
 ~/.config/claude-dashboard/style.json. Both are ignored now: the first render renames layout.json to
@@ -284,8 +286,18 @@ def render(board: Board, state: dict) -> None:
 # ---------------------------------------------------------------- commands
 
 
-def change(board: Board, fn) -> int:
-    """Apply fn(state, stamp) -> changed?; bump `updated` and re-render only on a real change."""
+def log_activity(root: Path, **fields) -> None:
+    """One event on the brain's activity log, the line `activity log` writes (docs/CONTRACTS.md).
+    A failure to write it only warns: it never fails the dashboard."""
+    try:
+        contracts.append_activity(root, actor="main", **fields)
+    except OSError as e:
+        print(f"dashboard: warning: the activity log was not written ({e})", file=sys.stderr)
+
+
+def change(board: Board, fn, event=None) -> int:
+    """Apply fn(state, stamp) -> changed?; bump `updated` and re-render only on a real change. `event`, given the
+    new state, returns the fields of the one activity event a real change logs (or None)."""
     state = board.load()
     stamp = now().isoformat()
     if fn(state, stamp):
@@ -293,6 +305,9 @@ def change(board: Board, fn) -> int:
         board.save(state)
         render(board, state)
         print(f"updated {board.page}")
+        ev = event(state) if event else None
+        if ev:
+            log_activity(board.root, **ev)
     else:
         print("no change")
     return 0
@@ -340,7 +355,13 @@ def cmd_task(a, board: Board) -> int:
             die(cc.EX_USAGE, f"task {a.id!r} is new: give its title")
         return upsert(state, "tasks", a.id, {"title": a.title, "status": a.status, "note": a.note}, stamp)
 
-    return change(board, fn)
+    def event(state):  # a step: done is ok, blocked is fail, anything else says its status in the text
+        t = next(t for t in state["tasks"] if t["id"] == a.id)
+        text = t["title"] + ("" if a.status in ("done", "blocked") else f" ({a.status.replace('_', ' ')})")
+        return {"kind": "step", "text": text + (f": {t['note']}" if t.get("note") else ""),
+                "status": "ok" if a.status == "done" else "fail" if a.status == "blocked" else None}
+
+    return change(board, fn, event)
 
 
 def cmd_question(a, board: Board) -> int:
@@ -351,25 +372,46 @@ def cmd_question(a, board: Board) -> int:
         return upsert(state, "questions", a.id,
                       {"text": a.text, "default": a.default, "default_state": a.state, "answer": a.answer}, stamp)
 
-    return change(board, fn)
+    def event(state):
+        q = next(q for q in state["questions"] if q["id"] == a.id)
+        return {"kind": "question", "text": f"Answered: {q['text']} → {q['answer']}" if q.get("answer") else q["text"]}
+
+    return change(board, fn, event)
 
 
 def cmd_deliverable(a, board: Board) -> int:
     href = link_href(board, a.link)
-    return change(board, lambda s, t: upsert(s, "deliverables", a.id, {"label": a.label, "href": href, "note": a.note}, t))
+
+    def event(state):  # a milestone; its link is the URL, or the path relative to the root
+        link = a.link
+        if not re.match(r"^https?://", link, re.I):
+            p = Path(link).expanduser()
+            p = (p if p.is_absolute() else board.root / p).resolve()
+            link = str(p.relative_to(board.root.resolve())) if p.is_relative_to(board.root.resolve()) else None
+        return {"kind": "milestone", "text": a.label, "link": link}
+
+    return change(board, lambda s, t: upsert(s, "deliverables", a.id, {"label": a.label, "href": href, "note": a.note}, t), event)
 
 
 def cmd_blocker(a, board: Board) -> int:
+    cleared: list[str] = []
+
     def fn(state, stamp):
         if a.clear:
             before = len(state["blockers"])
+            cleared.extend(b.get("text", "") for b in state["blockers"] if b["id"] == a.id)
             state["blockers"] = [b for b in state["blockers"] if b["id"] != a.id]
             return len(state["blockers"]) != before
         if not a.text and not any(b["id"] == a.id for b in state["blockers"]):
             die(cc.EX_USAGE, f"blocker {a.id!r} is new: give its text")
         return upsert(state, "blockers", a.id, {"text": a.text}, stamp)
 
-    return change(board, fn)
+    def event(state):  # a note: a blocker is fail, clearing it is ok
+        if a.clear:
+            return {"kind": "note", "text": f"Blocker cleared: {cleared[0]}", "status": "ok"}
+        return {"kind": "note", "text": next(b for b in state["blockers"] if b["id"] == a.id)["text"], "status": "fail"}
+
+    return change(board, fn, event)
 
 
 def cmd_remove(a, board: Board) -> int:

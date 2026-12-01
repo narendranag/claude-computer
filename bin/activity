@@ -1,0 +1,253 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""activity — a brain's activity log and plan: what the session and its subagents did, and where the work stands.
+
+The log is <root>/.activity/events.jsonl: append-only, one JSON object per line, one write per line, so concurrent
+writers never interleave. A brain commits it. `dashboard task|question|deliverable|blocker` append to it too. The
+format is a contract (docs/CONTRACTS.md); the console reads `events --json` and `plan --json`.
+
+Usage:
+  activity now TEXT [--phase P] [--milestone M]
+  activity log KIND TEXT [--actor WHO] [--phase P] [--milestone M] [--link L] [--status ok|fail]
+  activity agent start ID TEXT --model MODEL --role ROLE [--phase P]
+  activity agent end ID [TEXT] [--status ok|fail]
+  activity events [--since TS] [--json]
+  activity plan [--json]
+
+  now          what the main session is doing now (kind "now", actor main)
+  log          one event. KIND: step, decision, review, commit, question, milestone, note. --link is a URL or a
+               path relative to the brain root. --actor defaults to main
+  agent        a subagent started or ended; its id is the key an end closes. --model is any short name
+               (opus, sonnet, haiku, …); --role says what the agent was for. Phases are free text ("A", "M1", "-")
+  events       the log, oldest first; --since TS (ISO 8601) keeps the events after that moment. Plain output is
+               one line each, --json one JSON list of the events as written
+  plan         where the work stands: the brain's TASKS.md as three columns, Now, Next and Later, with counts. It
+               never fails: problems (a bad checkbox, an unreadable file) are listed in "errors". --json prints
+               {"kind": "tasks" | "none", "columns": [{"name", "items": [{"text", "status": "open" | "done",
+               "due": "YYYY-MM-DD" | null}]}], "counts": {"now", "next", "later", "done"}, "errors": [text]};
+               kind "none" means the brain has no TASKS.md (no columns, counts all 0). counts.now, .next and
+               .later are open tasks; .done is the Done section plus the ticked tasks left in the other three
+
+  --root DIR   the brain's folder (default: the git work tree containing the current folder, else the current one)
+  --json       the result as JSON (what an agent or the console reads back); the plain output is short
+
+Environment: ACTIVITY_FILE points the log at another file (tests).
+
+Exit codes: 0 ok · 1 the log could not be written · 2 usage (a bad flag or value, no command, a --root that is no folder)
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import cc  # noqa: E402
+import contracts  # noqa: E402
+
+KINDS = ["step", "decision", "review", "commit", "question", "milestone", "note"]
+COLUMNS = ("Now", "Next", "Later")
+RESUME = "**Resume here:**"
+GIT_TIMEOUT = 8
+
+
+def find_root(arg: str | None) -> Path:
+    """--root, else the git work tree of the current folder, else the current folder."""
+    if arg:
+        return Path(arg).expanduser().resolve()
+    try:
+        r = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=GIT_TIMEOUT, check=False)
+        if r.returncode == 0 and r.stdout.strip():
+            return Path(r.stdout.strip()).resolve()
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return Path.cwd().resolve()
+
+
+def write(root: Path, **fields) -> dict:
+    try:
+        return contracts.append_activity(root, **fields)
+    except OSError as e:
+        raise cc.CCError(cc.EX_FAIL, f"cannot write {contracts.activity_path(root)}: {e}") from e
+
+
+def moment(ts) -> float:
+    try:
+        return datetime.fromisoformat(str(ts)).timestamp()
+    except ValueError:
+        return 0.0
+
+
+# ---------------------------------------------------------------- the plan
+
+def build_plan(root: Path) -> dict:
+    """TASKS.md as Now, Next and Later. Never raises: a problem goes in `errors`."""
+    plan: dict = {"kind": "none", "columns": [], "counts": {"now": 0, "next": 0, "later": 0, "done": 0}, "errors": []}
+    try:
+        r = contracts.read_tasks(root / "TASKS.md")
+        if r.status == contracts.MISSING:
+            return plan
+        if r.data is None:
+            plan["errors"].append(r.reason or "TASKS.md: cannot be read")
+            return plan
+        cols: dict[str, list] = {c: [] for c in COLUMNS}
+        done = 0
+        for t in r.data["items"]:
+            if not t["known"]:
+                continue
+            if t["section"] == "Done":
+                done += 1
+            elif t["text"] and not t["text"].startswith(RESUME):
+                cols[t["section"]].append({"text": t["text"][:240], "status": "done" if t["done"] else "open", "due": t["due"]})
+        plan["kind"] = "tasks"
+        plan["columns"] = [{"name": c, "items": cols[c]} for c in COLUMNS]
+        plan["counts"] = {c.lower(): sum(1 for i in cols[c] if i["status"] == "open") for c in COLUMNS}
+        plan["counts"]["done"] = done + sum(1 for c in COLUMNS for i in cols[c] if i["status"] == "done")
+        seen: set[str] = set()
+        for p in r.data["problems"]:
+            msg = f"TASKS.md:{p['line']}: {p['msg']}"
+            if msg not in seen:
+                seen.add(msg)
+                plan["errors"].append(msg)
+    except Exception as e:  # noqa: BLE001 — the plan shows the error; it is never a crash
+        plan["errors"].append(f"plan: {type(e).__name__}: {e}")
+    return plan
+
+
+# ---------------------------------------------------------------- the commands
+
+def show(a, ev: dict) -> None:
+    if a.json:
+        print(json.dumps(ev, ensure_ascii=False))
+    else:
+        print(f"logged {ev['kind']} ({ev['actor']}): {ev.get('text', '')}")
+
+
+def need_text(label: str, value: str) -> str:
+    if not value.strip():
+        raise cc.CCError(cc.EX_USAGE, f"{label} must not be empty")
+    return value
+
+
+def cmd_now(a, root: Path) -> int:
+    show(a, write(root, kind="now", actor="main", text=need_text("TEXT", a.text), phase=a.phase, milestone=a.milestone))
+    return cc.EX_OK
+
+
+def cmd_log(a, root: Path) -> int:
+    show(a, write(root, kind=a.kind, actor=a.actor, text=need_text("TEXT", a.text), phase=a.phase, milestone=a.milestone,
+                  link=a.link, status=a.status))
+    return cc.EX_OK
+
+
+def cmd_agent(a, root: Path) -> int:
+    need_text("ID", a.id)
+    if a.agent_cmd == "start":
+        if len(a.model) > 40 or not a.model.strip() or any(c.isspace() for c in a.model):
+            raise cc.CCError(cc.EX_USAGE, f"--model {a.model!r}: a short name without spaces (at most 40 characters)")
+        show(a, write(root, kind="agent-start", actor=a.id, model=a.model, role=need_text("--role", a.role),
+                      text=need_text("TEXT", a.text), phase=a.phase))
+    else:
+        show(a, write(root, kind="agent-end", actor=a.id, status=a.status, text=a.text or ""))
+    return cc.EX_OK
+
+
+def cmd_events(a, root: Path) -> int:
+    evs = contracts.read_activity(root).data or []
+    if a.since:
+        cut = moment(a.since)
+        if not cut:
+            raise cc.CCError(cc.EX_USAGE, f"--since {a.since!r}: not a timestamp (ISO 8601)")
+        evs = [e for e in evs if moment(e.get("ts")) > cut]
+    if a.json:
+        print(json.dumps(evs, ensure_ascii=False))
+    else:
+        for e in evs:
+            print(f"{e.get('ts', '')} {e.get('kind', '')} ({e.get('actor', '')}): {e.get('text', '')}")
+    return cc.EX_OK
+
+
+def cmd_plan(a, root: Path) -> int:
+    plan = build_plan(root)
+    if a.json:
+        print(json.dumps(plan, ensure_ascii=False))
+    elif plan["kind"] == "tasks":
+        c = plan["counts"]
+        print(f"TASKS.md: {c['now']} now, {c['next']} next, {c['later']} later, {c['done']} done"
+              + (f"; {len(plan['errors'])} problems" if plan["errors"] else ""))
+    else:
+        print("no plan: no TASKS.md" + (f" ({plan['errors'][0]})" if plan["errors"] else ""))
+    return cc.EX_OK
+
+
+def build_parser() -> argparse.ArgumentParser:
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--root", help="the brain's folder")
+    common.add_argument("--json", action="store_true")
+    p = argparse.ArgumentParser(prog="activity", add_help=False)
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="COMMAND")
+
+    s = sub.add_parser("now", parents=[common], add_help=False)
+    s.add_argument("text")
+    s.add_argument("--phase")
+    s.add_argument("--milestone")
+    s.set_defaults(fn=cmd_now)
+
+    s = sub.add_parser("log", parents=[common], add_help=False)
+    s.add_argument("kind", choices=KINDS)
+    s.add_argument("text")
+    s.add_argument("--link")
+    s.add_argument("--phase")
+    s.add_argument("--milestone")
+    s.add_argument("--actor", default="main")
+    s.add_argument("--status", choices=["ok", "fail"])
+    s.set_defaults(fn=cmd_log)
+
+    a = sub.add_parser("agent", add_help=False)
+    asub = a.add_subparsers(dest="agent_cmd", required=True, metavar="start|end")
+    s = asub.add_parser("start", parents=[common], add_help=False)
+    s.add_argument("id")
+    s.add_argument("text")
+    s.add_argument("--model", required=True)
+    s.add_argument("--role", required=True)
+    s.add_argument("--phase")
+    s.set_defaults(fn=cmd_agent)
+    s = asub.add_parser("end", parents=[common], add_help=False)
+    s.add_argument("id")
+    s.add_argument("text", nargs="?", default="")
+    s.add_argument("--status", choices=["ok", "fail"], default="ok")
+    s.set_defaults(fn=cmd_agent)
+
+    s = sub.add_parser("events", parents=[common], add_help=False)
+    s.add_argument("--since")
+    s.set_defaults(fn=cmd_events)
+
+    s = sub.add_parser("plan", parents=[common], add_help=False)
+    s.set_defaults(fn=cmd_plan)
+    return p
+
+
+def main() -> int:
+    argv = sys.argv[1:]
+    if any(x in ("-h", "--help") for x in argv):
+        print(__doc__)
+        return cc.EX_OK
+    try:
+        a = build_parser().parse_args(argv)
+    except SystemExit as e:
+        return cc.EX_USAGE if e.code else cc.EX_OK
+    root = find_root(a.root)
+    if not root.is_dir():
+        raise cc.CCError(cc.EX_USAGE, f"--root {root}: not a folder")
+    return a.fn(a, root)
+
+
+if __name__ == "__main__":
+    cc.run_main(main)

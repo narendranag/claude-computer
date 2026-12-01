@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Added
+
+- `activity`: a brain's activity log (`.activity/events.jsonl`, a new contract in `docs/CONTRACTS.md`) with `now`, `log`, `agent start|end`, `events` and `plan` (the brain's TASKS.md as Now, Next and Later), and `dashboard task`, `question`, `deliverable` and `blocker` append an event to it on every real change.
+
 ### Fixed
 
 - app-cloudflare: web and ssr apps turn remote bindings off in CI (`remoteBindings: !process.env.CI`), so an app with Workers AI no longer fails E2E asking for a Cloudflare API token. Existing apps: make the same one-line change in `vite.config.ts`.

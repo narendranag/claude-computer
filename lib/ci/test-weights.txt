@@ -28,6 +28,7 @@ default 2
 13 tests/test-change.sh
 3 tests/brains-audit.sh
 3 tests/dashboard.sh
+3 tests/activity.sh
 3 tests/pre-push.sh
 15 packs/homepage/tests/homepage.sh
 15 packs/app-cloudflare/tests/stage.sh

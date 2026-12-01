@@ -11,9 +11,13 @@
 # facts escaped, the stylesheet inlined, CSP with the clock's hash, 10 s reload, no model called ·
 # (3) a row keeps its timestamp when its contents don't change · (4) `style` and `redesign` are gone ·
 # (5) a layout.json from an older version is set aside once, never read, and the style file is left
-# alone · (6) writes stay in .dashboard/ · (7) a snapshot is labelled and does not reload ·
+# alone · (6) writes stay in .dashboard/ and .activity/events.jsonl · (7) a snapshot is labelled and does not reload ·
 # (8) init refuses to overwrite; --replace archives, carrying unanswered questions over ·
-# (9) links are http(s) or files only · (10) a fact that looks like a placeholder is not expanded
+# (9) links are http(s) or files only · (10) a fact that looks like a placeholder is not expanded ·
+# (11) task, question, deliverable and blocker each append one event to .activity/events.jsonl, only on a real
+# change: a step (done ok, blocked fail, other statuses in the text), a question (an answer says so), a milestone
+# with its link (a URL, or a path inside the project; none for a path outside), a note (a blocker fail, clearing it
+# ok); the page and state.json are as before · (12) a log that cannot be written only warns
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -168,7 +172,7 @@ lacks "$OUT" "older version"
 if grep -q 'background: red' "$PROJ/.dashboard/layout.json.old"; then ok "the old layout is kept, not deleted"; else bad "the old layout was changed"; fi
 no_model
 
-case_new "writes stay in .dashboard/"
+case_new "writes stay in .dashboard/ and the activity log"
 echo "keep" > "$PROJ/README.md"
 dash init "Confined" --task a="A"
 dash task a "done"
@@ -176,8 +180,8 @@ dash deliverable d "Readme" README.md
 dash snapshot
 found="$(cd "$CASE" && find project xdg -type f | sort | tr '\n' ' ')"
 case "$found" in
-  "project/.dashboard/index.html project/.dashboard/snapshot-"*".html project/.dashboard/state.json project/README.md ")
-    ok "only .dashboard/" ;;
+  "project/.activity/events.jsonl project/.dashboard/index.html project/.dashboard/snapshot-"*".html project/.dashboard/state.json project/README.md ")
+    ok "only .dashboard/ and .activity/events.jsonl" ;;
   *) bad "files: $found" ;;
 esac
 contains "$PROJ/.dashboard/index.html" "href=\"file://$PROJ/README.md\""
@@ -230,6 +234,61 @@ dash init 'Weird {{CSS}} {{TASKS}}' --task a='{{SCRIPT_HASH}}'
 check_exit 0 $?
 contains "$PROJ/.dashboard/index.html" 'Weird {{CSS}} {{TASKS}}'
 contains "$PROJ/.dashboard/index.html" '{{SCRIPT_HASH}}'
+
+case_new "activity: task, question, deliverable and blocker log one event each"
+dash init "Act" --task a="First" --task b="Second"
+check_exit 0 $?
+absent "$PROJ/.activity"
+EV="$PROJ/.activity/events.jsonl"
+last() { tail -n 1 "$EV" | jq -c "del(.ts)"; }
+lines() { wc -l < "$EV" | tr -d ' '; }
+is() { if [ "$1" = "$2" ]; then ok "$3"; else bad "$3: want '$2', got '$1'"; fi; }
+dash task a in_progress
+is "$(last)" '{"actor":"main","kind":"step","text":"First (in progress)"}' "task in_progress: a step with the status in its text"
+dash task a "done" --note "all green"
+is "$(last)" '{"actor":"main","kind":"step","text":"First: all green","status":"ok"}' "task done: status ok, the note after the title"
+dash task b blocked --note "no key"
+is "$(last)" '{"actor":"main","kind":"step","text":"Second: no key","status":"fail"}' "task blocked: status fail"
+dash task c pending "Third"
+is "$(last)" '{"actor":"main","kind":"step","text":"Third (pending)"}' "a new task logs its title"
+dash question q1 "Which <host>?" --default d1
+is "$(last)" '{"actor":"main","kind":"question","text":"Which <host>?"}' "a question: its text, unescaped (the page escapes)"
+dash question q1 --answer yes
+is "$(last)" '{"actor":"main","kind":"question","text":"Answered: Which <host>? → yes"}' "an answer says so"
+echo keep > "$PROJ/README.md"
+mkdir -p "$PROJ/docs" && echo x > "$PROJ/docs/plan.md"
+dash deliverable d1 "Readme" README.md
+is "$(last)" '{"actor":"main","kind":"milestone","text":"Readme","link":"README.md"}' "a deliverable: a milestone with its path"
+dash deliverable d2 "Plan" "$PROJ/docs/plan.md"
+is "$(last)" '{"actor":"main","kind":"milestone","text":"Plan","link":"docs/plan.md"}' "an absolute path inside the project is logged relative to it"
+dash deliverable d3 "Live" "https://example.com/x"
+is "$(last)" '{"actor":"main","kind":"milestone","text":"Live","link":"https://example.com/x"}' "a URL is kept"
+echo y > "$CASE/outside.md"
+dash deliverable d4 "Outside" "$CASE/outside.md"
+is "$(last)" '{"actor":"main","kind":"milestone","text":"Outside"}' "a path outside the project is not logged as a link"
+dash blocker b1 "Waiting for a key"
+is "$(last)" '{"actor":"main","kind":"note","text":"Waiting for a key","status":"fail"}' "a blocker: a note with status fail"
+dash blocker b1 --clear
+is "$(last)" '{"actor":"main","kind":"note","text":"Blocker cleared: Waiting for a key","status":"ok"}' "clearing a blocker: a note with status ok"
+n_before="$(lines)"
+dash task a "done" --note "all green"
+contains "$OUT" "no change"
+dash blocker b9 --clear
+dash question q1 --answer yes
+is "$(lines)" "$n_before" "a call that changes nothing logs nothing"
+is "$n_before" 12 "twelve changes, twelve events"
+is "$(jq -r '[.ts | test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}[+-][0-9]{2}:[0-9]{2}$")] | all' "$EV" | sort -u)" true "every line has a local ISO timestamp"
+is "$("$ROOT/bin/activity" events --json --root "$PROJ" | jq 'length')" 12 "activity events reads the lines back"
+is "$(jq -r '[.tasks[].id] | join(",")' "$PROJ/.dashboard/state.json")" "a,b,c" "state.json is as before"
+contains "$PROJ/.dashboard/index.html" "Third"
+
+case_new "activity: a log that cannot be written only warns"
+dash init "Locked"
+mkdir -p "$PROJ/.activity/events.jsonl"
+dash task a in_progress "Still saved"
+check_exit 0 $?
+contains "$OUT" "warning: the activity log was not written"
+is "$(jq -r '.tasks[0].title' "$PROJ/.dashboard/state.json")" "Still saved" "the task was saved"
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]
