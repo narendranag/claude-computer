@@ -24,6 +24,12 @@ CI_KEEP='__CI_KEEP__'
 # payments. Empty: none yet.
 CORE_PATHS=''
 #
+# The repo's stage, when you pin it here rather than keep it as a GitHub topic (docs/STAGES.md): prototype, internal,
+# hobby, pilot or production. mutate-review is off at the first three and blocks at pilot and production;
+# MUTATE_AT_<STAGE>=off|advisory|core changes one stage (advisory: it runs and never blocks).
+# STAGE=pilot
+# MUTATE_AT_HOBBY=advisory
+#
 # The time budgets (docs/TESTING.md, "Speed and reliability"): seconds per unit file, per integration file and for the
 # whole run, and which files are integration tests (space separated globs; `*` crosses `/`). Where a stack has a budget
 # script (the cli scaffold's scripts/test_budget.py, the web, ssr and site scaffolds' scripts/test-budget.mjs),

@@ -1,7 +1,7 @@
 # app-cloudflare — web apps and sites on Cloudflare Workers and D1. See docs/PACKS.md for the format.
 schema = 1
 name = "app-cloudflare"
-summary = "Web apps and sites on Cloudflare Workers and D1: new-app web, ssr and site, deploys only on green CI, https-check."
+summary = "Web apps and sites on Cloudflare Workers and D1: new-app web, ssr and site, deploys only on green CI, https-check, stage."
 version = "1.1.0"
 
 [needs]

@@ -6,12 +6,18 @@
 #
 # Offline: `pnpm` is a stub. `pnpm exec stryker --version` answers (or fails, with NO_STRYKER=1); `pnpm exec stryker run`
 # logs its arguments and its folder to $PNPM_LOG and copies the canned report $CANNED to reports/mutation/mutation.json,
-# the way Stryker's JSON reporter would. No real mutation run.
+# the way Stryker's JSON reporter would. With SPAWN=N it also starts N `workerd` (a link to sleep) in .stryker-tmp/ and a
+# child, writes their pids to $PIDS and stays up for $STAY seconds. `gh` (MUTATE_GH) prints $TOPICS; `sysctl` prints
+# $FAKE_MEM and $FAKE_PRESSURE; `pgrep -P 1` prints $FAKE_ORPHANS lines (other calls go to the real pgrep). No real
+# mutation run, no real workerd.
 # Cases: (1) --help, usage, no base to compare with · (2) nothing to do: no CORE_PATHS, no core path changed, only
 # deleted lines · (3) the ranges: git diff -U0 against the merge-base with origin/main, against a given base, committed and
 # uncommitted lines, tests and .d.ts left out, --incremental and --concurrency 4 · (4) the report: each survivor as
 # `file:line mutator original → replacement` with its covering tests, uncovered code listed apart, a clean run · (5) a
 # NoCoverage on a line other mutants covered is a fault in the run, not a gap · (6) Stryker missing, no config, no report
+# · (7) the stage and its policy: STAGE=, the topic, pilot by default, MUTATE_AT_<STAGE>, --anyway, --full and
+# --ignoreStatic, unknown stage or policy · (8) the machine: the lock, concurrency from memory, orphaned workerd, memory
+# pressure, the test-support warning · (9) the run's processes: the watchdog, TERM, workerd left behind, a dev server
 #
 # Exit codes: 0 every case passed · 1 a case failed
 # SC2015: `ok` and `bad` never fail.
@@ -46,14 +52,58 @@ case "$1" in
   run)
     echo "cwd=$(pwd) $*" >> "$PNPM_LOG"
     if [ -n "${CANNED:-}" ]; then mkdir -p reports/mutation; cp "$CANNED" reports/mutation/mutation.json; fi
+    if [ -n "${SPAWN:-}" ]; then pnpm-spawn; sleep "${STAY:-0}"; fi
     exit "${STRYKER_EXIT:-0}" ;;
 esac
 EOF2
 chmod +x "$W/bin/pnpm"
+cat > "$W/bin/pnpm-spawn" <<'EOF2'
+#!/bin/sh
+# Started by the pnpm stub as `pnpm-spawn`: N workerd in .stryker-tmp/, a child, their pids in $PIDS.
+mkdir -p .stryker-tmp/sandbox-1
+i=0
+while [ "$i" -lt "$SPAWN" ]; do (cd .stryker-tmp/sandbox-1 && exec workerd 300) & echo $! >> "$PIDS"; i=$((i + 1)); done
+sleep 300 & echo $! >> "$PIDS"
+echo ready >> "$PIDS.ready"
+EOF2
+chmod +x "$W/bin/pnpm-spawn"
+mkdir -p "$W/fake"
+ln -s "$(command -v sleep)" "$W/fake/workerd"
+# A multi-call coreutils (one binary, the tool chosen by its name) refuses to run as `workerd`: use a script, which the
+# Linux kernel names after its file as well (macOS would not, but its sleep runs under any name).
+if ! "$W/fake/workerd" 0 2> /dev/null; then
+  rm "$W/fake/workerd"
+  # shellcheck disable=SC2016 # $1 is for the script
+  printf '#!/bin/sh\nsleep "$1"\n' > "$W/fake/workerd"
+  chmod +x "$W/fake/workerd"
+fi
+cat > "$W/bin/gh" <<'EOF2'
+#!/bin/sh
+[ -n "${TOPICS:-}" ] && printf '%s\n' $TOPICS
+exit 0
+EOF2
+cat > "$W/bin/sysctl" <<'EOF2'
+#!/bin/sh
+case "$*" in
+  *hw.memsize*) echo "${FAKE_MEM:-17179869184}" ;;
+  *memorystatus_vm_pressure_level*) echo "${FAKE_PRESSURE:-1}" ;;
+  *) exit 1 ;;
+esac
+EOF2
+REAL_PGREP="$(command -v pgrep)"
+cat > "$W/bin/pgrep" <<EOF2
+#!/bin/sh
+case "\$*" in
+  *"-P 1"*) i=0; while [ "\$i" -lt "\${FAKE_ORPHANS:-0}" ]; do echo \$((90000 + i)); i=\$((i + 1)); done ;;
+  *) exec "$REAL_PGREP" "\$@" ;;
+esac
+EOF2
+chmod +x "$W/bin/gh" "$W/bin/sysctl" "$W/bin/pgrep"
 
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
-export PNPM_LOG="$W/pnpm.log"
+export PNPM_LOG="$W/pnpm.log" CC_STATE="$W/state" MUTATE_GH="$W/bin/gh" PIDS="$W/pids"
+unset STAGE MUTATE_CONCURRENCY MUTATE_MAX_WORKERD
 
 # Canned Stryker JSON reports. src/lib/auth.ts line 2 is `  if (a === b && a !== "") {`; columns are 1-based, the end exclusive.
 SRC='export function check(a: string, b: string) {\n  if (a === b && a !== \"\") {\n    return true;\n  }\n  return false;\n}'
@@ -91,7 +141,9 @@ fresh() {
   git -C "$R" update-ref refs/remotes/origin/main HEAD
   git -C "$R" checkout -q -b work
   : > "$PNPM_LOG"
-  unset NO_STRYKER CANNED STRYKER_EXIT
+  rm -f "$PIDS" "$PIDS.ready"
+  rm -rf "$CC_STATE"
+  unset NO_STRYKER CANNED STRYKER_EXIT TOPICS FAKE_MEM FAKE_PRESSURE FAKE_ORPHANS SPAWN STAY
 }
 # The work: auth.ts changes line 2 and line 9 and gains lines 11-12; keys.ts is new (3 lines); gate.ts changes line 1;
 # a test, a .d.ts and a file outside the core paths change too.
@@ -105,14 +157,18 @@ work() {
   git -C "$R" add -A && git -C "$R" commit -q -m work
 }
 # run [args…]: exit code of the script in $R; stdout in $W/out, stderr in $W/err.
-run() { (cd "$R" && PATH="$W/bin:$PATH" scripts/mutate-review.sh "$@" > "$W/out" 2> "$W/err"); }
+run() { (cd "$R" && PATH="$W/bin:$W/fake:$PATH" scripts/mutate-review.sh "$@" > "$W/out" 2> "$W/err"); }
+# alive PID…: how many of the pids are still running.
+alive() { local p n=0; for p in "$@"; do kill -0 "$p" 2> /dev/null && n=$((n + 1)); done; echo "$n"; }
+# wait_for FILE: up to 10 s for it to appear.
+wait_for() { local i=0; while [ ! -f "$1" ] && [ "$i" -lt 50 ]; do sleep 0.2; i=$((i + 1)); done; }
 all() { cat "$W/out" "$W/err"; }
 calls() { grep -c '^cwd=' "$PNPM_LOG" || true; }
 
 echo "(1) --help, usage, no base"
 fresh; run --help; rc=$?
 is "$rc" "0" "--help exits 0"
-has_text "$W/out" "Usage: scripts/mutate-review.sh [BASE]" "--help prints the usage"
+has_text "$W/out" "Usage: scripts/mutate-review.sh [--full] [--anyway] [BASE]" "--help prints the usage"
 has_text "$W/out" "CORE_PATHS" "--help names CORE_PATHS"
 run --nonsense; rc=$?
 is "$rc" "2" "an unknown option exits 2"
@@ -151,9 +207,12 @@ args="$(sed 's/^cwd=[^ ]* //' "$PNPM_LOG")"
 want="run --mutate src/core/gate.ts:1-1,src/lib/auth.ts:2-2,src/lib/auth.ts:9-9,src/lib/auth.ts:11-12,src/lib/keys.ts:1-3"
 case "$args" in "$want"*) ok "--mutate has the changed ranges of the core files only, in path order" ;; *) bad "--mutate: want '$want ...', got '$args'" ;; esac
 case "$args" in *" --incremental"*) ok "with --incremental" ;; *) bad "no --incremental in '$args'" ;; esac
-case "$args" in *" --concurrency 4"*) ok "and --concurrency 4" ;; *) bad "no --concurrency 4 in '$args'" ;; esac
+case "$args" in *" --concurrency 1 "*) ok "--concurrency 1 on a 16 GB machine" ;; *) bad "no --concurrency 1 in '$args'" ;; esac
+case "$args" in *" --ignoreStatic"*) ok "and --ignoreStatic without --full" ;; *) bad "no --ignoreStatic in '$args'" ;; esac
+[ ! -d "$CC_STATE/mutate.lock" ] && ok "the lock is gone after the run" || bad "the lock is still there after the run"
 is "$(sed 's/^cwd=\([^ ]*\) .*/\1/' "$PNPM_LOG")" "$R" "in the project's folder"
 has_text "$W/err" "mutating 5 range(s) in 3 file(s)" "it says what it mutates"
+has_text "$W/err" "stage pilot (no stage yet, so pilot" "with no stage it runs as pilot"
 # a given base, and lines that are not committed yet
 fresh; work; printf 'export function check(a: string, b: string) {\n  if (a === b && a !== "") {\n    return true;\n  }\n  return false;\n}\nexport const LIMIT = 5;\nexport function limit(n: number) {\n  return n >= LIMIT;\n}\nexport const A = 1;\nexport const B = 2;\nexport const C = 3;\n' > "$R/src/lib/auth.ts"
 CANNED="$W/clean.json" run HEAD; rc=$?
@@ -207,6 +266,137 @@ fresh; work; rm -rf "$R/reports"; mkdir -p "$R/reports/mutation"; cp "$W/survivo
 is "$rc" "1" "an old report is not read as this run's"
 has_text "$W/err" "wrote no reports/mutation/mutation.json: the run failed" "it says the run failed, since the old report was removed first"
 lacks_text "$W/out" "EqualityOperator" "and its survivors are not printed"
+
+echo "(7) the stage and its policy"
+for st in prototype internal hobby; do
+  fresh; work; printf 'STAGE=%s\n' "$st" >> "$R/.github/ci/config"; CANNED="$W/survivor.json" run; rc=$?
+  is "$rc" "0" "STAGE=$st: exit 0"
+  has_text "$W/out" "stage $st (STAGE in .github/ci/config): mutation review is off" "STAGE=$st: it says the review is off"
+  is "$(calls)" "0" "STAGE=$st: Stryker did not run"
+done
+fresh; work; TOPICS="good-first stage-internal" CANNED="$W/survivor.json" run; rc=$?
+is "$rc" "0" "the topic stage-internal: off, exit 0"
+has_text "$W/out" "stage internal (the GitHub topic stage-internal): mutation review is off" "and it names the topic"
+fresh; work; TOPICS="stage-pilot" CANNED="$W/survivor.json" run; rc=$?
+is "$rc" "1" "the topic stage-pilot: core, a survivor blocks"
+fresh; work; printf 'STAGE=pilot\n' >> "$R/.github/ci/config"; TOPICS="stage-prototype" CANNED="$W/survivor.json" run; rc=$?
+is "$rc" "1" "STAGE= in the config wins over the topic"
+fresh; work; TOPICS="stage-internal" CANNED="$W/survivor.json" run --anyway; rc=$?
+is "$rc" "0" "--anyway at an off stage: advisory, a survivor does not block"
+is "$(calls)" "1" "and Stryker ran"
+has_text "$W/out" "advisory at this stage" "and it says the survivors do not block"
+has_line "$W/out" "src/lib/auth.ts:2 EqualityOperator a === b → a !== b" "the survivor is still printed"
+fresh; work; TOPICS="stage-internal" CANNED="$W/lost.json" run --anyway; rc=$?
+is "$rc" "1" "advisory still fails a run that lost coverage"
+fresh; work; printf 'MUTATE_AT_PILOT=advisory\n' >> "$R/.github/ci/config"; CANNED="$W/survivor.json" run; rc=$?
+is "$rc" "0" "MUTATE_AT_PILOT=advisory: a survivor does not block"
+fresh; work; printf 'STAGE=hobby\nMUTATE_AT_HOBBY=core\n' >> "$R/.github/ci/config"; CANNED="$W/survivor.json" run; rc=$?
+is "$rc" "1" "MUTATE_AT_HOBBY=core: a hobby repo is reviewed and a survivor blocks"
+fresh; work; printf 'MUTATE_AT_PILOT=off\n' >> "$R/.github/ci/config"; CANNED="$W/survivor.json" run; rc=$?
+is "$rc" "0" "MUTATE_AT_PILOT=off: exit 0"
+is "$(calls)" "0" "and Stryker did not run"
+fresh; work; printf 'STAGE=beta\n' >> "$R/.github/ci/config"; run; rc=$?
+is "$rc" "5" "an unknown stage: exit 5"
+has_text "$W/err" "unknown stage 'beta'" "and it names it"
+fresh; work; printf 'MUTATE_AT_PILOT=sometimes\n' >> "$R/.github/ci/config"; run; rc=$?
+is "$rc" "5" "an unknown policy: exit 5"
+has_text "$W/err" "MUTATE_AT_PILOT must be off, advisory or core" "and it says what it may be"
+fresh; work; TOPICS="stage-production" CANNED="$W/clean.json" run; rc=$?
+is "$rc" "0" "production, every mutant killed: exit 0"
+has_text "$W/err" "production: run with --full before a release" "production without --full: the reminder"
+fresh; work; TOPICS="stage-production" CANNED="$W/clean.json" run --full; rc=$?
+lacks_text "$PNPM_LOG" "--ignoreStatic" "--full: whole-suite mutants are not skipped"
+lacks_text "$W/err" "run with --full" "and no reminder"
+has_text "$W/err" "whole-suite mutants included" "and it says so"
+fresh; work; CANNED="$W/clean.json" run --full --full; rc=$?
+is "$rc" "0" "a flag given twice is harmless"
+fresh; work; run --full a b; rc=$?
+is "$rc" "2" "--full with two bases: exit 2"
+
+echo "(8) the machine"
+fresh; work; mkdir -p "$CC_STATE/mutate.lock"; sleep 30 & holder=$!; echo "$holder" > "$CC_STATE/mutate.lock/pid"; echo /elsewhere > "$CC_STATE/mutate.lock/where"
+CANNED="$W/clean.json" run; rc=$?
+is "$rc" "1" "another live run holds the lock: exit 1"
+has_text "$W/err" "another mutation run is using this machine (pid $holder, in /elsewhere)" "and it names the run"
+has_text "$W/err" "never kill it to start another" "and says to wait"
+is "$(calls)" "0" "and Stryker did not run"
+is "$(cat "$CC_STATE/mutate.lock/pid")" "$holder" "and the other run's lock is left alone"
+kill "$holder" 2> /dev/null; wait "$holder" 2> /dev/null
+CANNED="$W/clean.json" run; rc=$?
+is "$rc" "0" "the holder is gone: its lock is taken over and the run goes ahead"
+has_text "$W/err" "taking over the lock of a run that is gone (pid $holder)" "and it says so"
+[ ! -d "$CC_STATE/mutate.lock" ] && ok "and the lock is removed at the end" || bad "the lock was left behind"
+fresh; work; FAKE_ORPHANS=51 CANNED="$W/clean.json" run; rc=$?
+is "$rc" "1" "51 orphaned workerd: exit 1"
+has_text "$W/err" "51 orphaned workerd are running on this machine (more than 50)" "and it counts them"
+is "$(calls)" "0" "and Stryker did not run"
+[ ! -d "$CC_STATE/mutate.lock" ] && ok "and the lock is released" || bad "the lock was left behind after a refusal"
+fresh; work; FAKE_ORPHANS=50 CANNED="$W/clean.json" run; rc=$?
+is "$rc" "0" "50 orphaned workerd, the limit itself: the run goes ahead"
+fresh; work; FAKE_ORPHANS=3 CANNED="$W/clean.json" MUTATE_MAX_WORKERD=2 run; rc=$?
+is "$rc" "1" "MUTATE_MAX_WORKERD=2 and 3 orphans: exit 1"
+fresh; work; FAKE_PRESSURE=4 CANNED="$W/clean.json" run; rc=$?
+is "$rc" "1" "critical memory pressure: exit 1"
+has_text "$W/err" "memory pressure is critical" "and it says so"
+is "$(calls)" "0" "and Stryker did not run"
+fresh; work; FAKE_PRESSURE=2 CANNED="$W/clean.json" run; rc=$?
+is "$rc" "0" "memory pressure that is not critical: the run goes ahead"
+for case in "51539607552 2" "137438953472 4" "8589934592 1" "25769803776 1"; do
+  # shellcheck disable=SC2086 # two words on purpose
+  set -- $case
+  fresh; work; FAKE_MEM="$1" CANNED="$W/clean.json" run
+  has_text "$PNPM_LOG" "--concurrency $2 " "$(($1 / 1073741824)) GB of memory: --concurrency $2"
+done
+fresh; work; MUTATE_CONCURRENCY=3 CANNED="$W/clean.json" run
+has_text "$PNPM_LOG" "--concurrency 3 " "MUTATE_CONCURRENCY=3 wins over the memory"
+for v in 0 two -1; do
+  fresh; work; MUTATE_CONCURRENCY="$v" CANNED="$W/clean.json" run; rc=$?
+  is "$rc" "2" "MUTATE_CONCURRENCY=$v: exit 2"
+done
+fresh; work; printf 'let shared;\nexport function localEnv() { shared ??= 1; }\n' > "$R/test/support.ts"; CANNED="$W/clean.json" run
+has_text "$W/err" "warning: test/support.ts keeps a miniflare per module and never stops it" "a support file without disposeShared: a warning"
+fresh; work; printf 'let shared;\nexport function localEnv() { shared ??= 1; }\nexport async function disposeShared() {}\n' > "$R/test/support.ts"; CANNED="$W/clean.json" run
+lacks_text "$W/err" "warning:" "with disposeShared: no warning"
+
+echo "(9) the run's processes"
+fresh; work; SPAWN=3 STAY=60 MUTATE_MAX_WORKERD=2 run; rc=$?
+is "$rc" "1" "3 workerd in this run past MUTATE_MAX_WORKERD=2: the watchdog stops it, exit 1"
+has_text "$W/err" "3 workerd are running in this run (more than 2): stopping it" "and it says why"
+has_text "$W/err" "disposeShared" "and what to add"
+# shellcheck disable=SC2046 # one pid per line
+is "$(alive $(cat "$PIDS"))" "0" "every workerd and the child are gone"
+[ ! -d "$CC_STATE/mutate.lock" ] && ok "and the lock is released" || bad "the lock was left behind by the watchdog"
+fresh; work; (cd "$R" && SPAWN=2 STAY=60 PATH="$W/bin:$W/fake:$PATH" exec scripts/mutate-review.sh > "$W/out" 2> "$W/err") & spid=$!
+wait_for "$PIDS.ready"; sleep 0.5
+kill -TERM "$spid"; wait "$spid"; rc=$?
+is "$rc" "143" "TERM: the script ends with 143"
+# shellcheck disable=SC2046
+is "$(alive $(cat "$PIDS"))" "0" "and Stryker's child and its workerd are gone"
+[ ! -d "$CC_STATE/mutate.lock" ] && ok "and the lock is released" || bad "the lock was left behind after TERM"
+# A workerd outside Stryker's group left behind when it ends, and a dev server in the project's own folder.
+fresh; work; (cd "$R" && exec "$W/fake/workerd" 300) & dev=$!
+cat > "$W/bin/pnpm-spawn-orphan" <<'EOF2'
+#!/usr/bin/env bash
+# A workerd that escaped Stryker's process group (set -m: a group of its own), so only the .stryker-tmp sweep finds it.
+mkdir -p .stryker-tmp/sandbox-2
+set -m
+(cd .stryker-tmp/sandbox-2 && exec workerd 300) > /dev/null 2>&1 & echo $! >> "$PIDS"
+EOF2
+chmod +x "$W/bin/pnpm-spawn-orphan"
+cp "$W/bin/pnpm" "$W/bin/pnpm.real"
+sed 's/pnpm-spawn; sleep/pnpm-spawn-orphan; sleep/' "$W/bin/pnpm.real" > "$W/bin/pnpm"
+SPAWN=1 CANNED="$W/clean.json" run; rc=$?
+mv "$W/bin/pnpm.real" "$W/bin/pnpm"
+is "$rc" "0" "a clean run that left a workerd behind: exit 0"
+has_text "$W/err" "stopping 1 workerd left in .stryker-tmp" "it stops the workerd left in .stryker-tmp"
+# shellcheck disable=SC2046
+is "$(alive $(cat "$PIDS"))" "0" "and it is gone"
+is "$(alive "$dev")" "1" "a workerd in the project's own folder (a dev server) is left running"
+fresh; work; SPAWN=0 CANNED="$W/clean.json" run; rc=$?
+is "$rc" "0" "a clean run whose Stryker left a child running: exit 0"
+# shellcheck disable=SC2046
+is "$(alive $(cat "$PIDS"))" "0" "and the child left in Stryker's process group is stopped"
+kill "$dev" 2> /dev/null; wait "$dev" 2> /dev/null
 
 echo
 printf '%s passed, %s failed\n' "$PASS" "$FAIL"

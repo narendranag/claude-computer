@@ -22,6 +22,15 @@ async function migrateAll(db: D1Database) {
 // database with nothing in it. A call with migrate: false (the unmigrated states) still gets a throwaway of its own.
 let shared: Promise<Proxy> | undefined;
 
+/** Stops the shared miniflare. Under isolate: true (vitest.mutate.config.ts) every test file loads this module afresh
+ * and starts its own, so test/setup.ts calls this after each file; without it Stryker's runner keeps them all, and a
+ * mutation run once started hundreds of workerd and took a 16 GB Mac down. */
+export async function disposeShared() {
+  const p = shared;
+  shared = undefined;
+  if (p) await (await p).dispose();
+}
+
 /** Deletes every row of every table. Bind an R2 bucket and empty it here too (list, then delete, page by page). */
 async function emptied(proxy: Proxy) {
   const { DB } = proxy.env;

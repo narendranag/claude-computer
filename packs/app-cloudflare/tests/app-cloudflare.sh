@@ -252,13 +252,21 @@ target() {
   has "$d" "stryker.config.json"
   says "$d/vitest.mutate.config.ts" 'from "./vitest.config"'
   says "$d/vitest.mutate.config.ts" "isolate: true"
+  says "$d/vitest.mutate.config.ts" "maxWorkers: 2"
+  says "$d/vitest.mutate.config.ts" 'TEST_ISOLATED: "1"'
+  # An isolated run stops each file's miniflare (a run that didn't once crashed a 16 GB Mac); a site has none.
+  if [ "$t" != site ]; then
+    says "$d/test/support.ts" "export async function disposeShared()"
+    says "$d/test/setup.ts" "process.env.TEST_ISOLATED"
+    says "$d/test/setup.ts" 'await import("./support")'
+  fi
   for kv in '"testRunner": "vitest"' '"configFile": "vitest.mutate.config.ts"' '"coverageAnalysis": "perTest"' '"@stryker-mutator/vitest-runner"' \
     '"fileName": "reports/mutation/mutation.json"' '".stryker-tmp"'; do
     says "$d/stryker.config.json" "$kv"
   done
   is "$(jq -r '.devDependencies["@stryker-mutator/core"] + " " + .devDependencies["@stryker-mutator/vitest-runner"]' "$d/package.json")" "10.1.1 10.1.1" "package.json: Stryker core and the vitest runner, pinned"
-  says "$d/justfile" "mutate-review base=\"\":"
-  says "$d/justfile" "scripts/mutate-review.sh {{ base }}"
+  says "$d/justfile" "mutate-review *args:"
+  says "$d/justfile" "scripts/mutate-review.sh {{ args }}"
   says "$d/.gitignore" ".stryker-tmp/"
   says "$d/.gitignore" "reports/"
   says "$d/CLAUDE.md" "just mutate-review"

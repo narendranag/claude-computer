@@ -26,9 +26,10 @@ Every tool in the product's `bin/`, with the first line of its `--help`, then th
 
 ## Pack: app-cloudflare
 
-Web apps and sites on Cloudflare Workers and D1: new-app web, ssr and site, deploys only on green CI, https-check. Turn it on with `claude-computer pack add app-cloudflare`.
+Web apps and sites on Cloudflare Workers and D1: new-app web, ssr and site, deploys only on green CI, https-check, stage. Turn it on with `claude-computer pack add app-cloudflare`.
 
 - `https-check` — does a public site send http:// to https://? Every public domain must.
+- `stage` — work out each repo's maturity stage and keep it as a GitHub topic.
 
 ## Pack: app-native
 

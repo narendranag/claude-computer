@@ -25,7 +25,7 @@ Never ask the user yourself.
 
 ## Tests
 
-Never touch a test file the brief doesn't name. Never edit, skip or loosen a test to make a check pass: report the failing check instead. End your report with `Existing tests changed: file:line, why` or `none`.
+Never touch a test file the brief doesn't name. Never edit, skip or loosen a test to make a check pass: report the failing check instead. End your report with `Existing tests changed: file:line, why` or `none`. Long commands (a full suite, E2E, a build, mutation testing) run in the background and you wait for them to exit: never under `timeout`, never killed and started again; if one looks stuck, hand back DECISION NEEDED with what is running. Never run `mutate-review`: the main session runs it, once.
 
 ## Limits
 
