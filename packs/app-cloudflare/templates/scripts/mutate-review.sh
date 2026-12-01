@@ -277,7 +277,7 @@ while kill -0 "$run_pid" 2> /dev/null; do
   wait $! || true
 done
 wait "$run_pid" || rc_run=$?
-run_pid=""
+# run_pid stays set: whatever Stryker left running in its group is stopped by cleanup when the script ends.
 if [ ! -f "$report" ]; then
   say "stryker exited $rc_run and wrote no $report: the run failed (Stryker's output above says why; a test that fails in its first run is the usual reason)"
   exit "$EX_FAIL"

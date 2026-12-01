@@ -69,6 +69,14 @@ EOF2
 chmod +x "$W/bin/pnpm-spawn"
 mkdir -p "$W/fake"
 ln -s "$(command -v sleep)" "$W/fake/workerd"
+# A multi-call coreutils (one binary, the tool chosen by its name) refuses to run as `workerd`: use a script, which the
+# Linux kernel names after its file as well (macOS would not, but its sleep runs under any name).
+if ! "$W/fake/workerd" 0 2> /dev/null; then
+  rm "$W/fake/workerd"
+  # shellcheck disable=SC2016 # $1 is for the script
+  printf '#!/bin/sh\nsleep "$1"\n' > "$W/fake/workerd"
+  chmod +x "$W/fake/workerd"
+fi
 cat > "$W/bin/gh" <<'EOF2'
 #!/bin/sh
 [ -n "${TOPICS:-}" ] && printf '%s\n' $TOPICS
@@ -365,11 +373,13 @@ is "$rc" "143" "TERM: the script ends with 143"
 # shellcheck disable=SC2046
 is "$(alive $(cat "$PIDS"))" "0" "and Stryker's child and its workerd are gone"
 [ ! -d "$CC_STATE/mutate.lock" ] && ok "and the lock is released" || bad "the lock was left behind after TERM"
-# A workerd Stryker leaves behind when it ends, and a dev server in the project's own folder.
+# A workerd outside Stryker's group left behind when it ends, and a dev server in the project's own folder.
 fresh; work; (cd "$R" && exec "$W/fake/workerd" 300) & dev=$!
 cat > "$W/bin/pnpm-spawn-orphan" <<'EOF2'
-#!/bin/sh
+#!/usr/bin/env bash
+# A workerd that escaped Stryker's process group (set -m: a group of its own), so only the .stryker-tmp sweep finds it.
 mkdir -p .stryker-tmp/sandbox-2
+set -m
 (cd .stryker-tmp/sandbox-2 && exec workerd 300) > /dev/null 2>&1 & echo $! >> "$PIDS"
 EOF2
 chmod +x "$W/bin/pnpm-spawn-orphan"
@@ -382,6 +392,10 @@ has_text "$W/err" "stopping 1 workerd left in .stryker-tmp" "it stops the worker
 # shellcheck disable=SC2046
 is "$(alive $(cat "$PIDS"))" "0" "and it is gone"
 is "$(alive "$dev")" "1" "a workerd in the project's own folder (a dev server) is left running"
+fresh; work; SPAWN=0 CANNED="$W/clean.json" run; rc=$?
+is "$rc" "0" "a clean run whose Stryker left a child running: exit 0"
+# shellcheck disable=SC2046
+is "$(alive $(cat "$PIDS"))" "0" "and the child left in Stryker's process group is stopped"
 kill "$dev" 2> /dev/null; wait "$dev" 2> /dev/null
 
 echo
