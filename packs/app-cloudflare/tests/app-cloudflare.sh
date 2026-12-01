@@ -144,7 +144,8 @@ target() {
     web | ssr)
       is "$(printf '%s' "$wj" | jq -r '.d1_databases[0].binding + " " + .d1_databases[0].migrations_dir' 2> /dev/null)" "DB drizzle" "wrangler.jsonc binds D1 as DB with migrations in drizzle/"
       has "$d" "drizzle.config.ts"
-      has "$d" "drizzle/.gitkeep" ;;
+      has "$d" "drizzle/.gitkeep"
+      is "$(grep -c 'remoteBindings: !process.env.CI' "$d/vite.config.ts")" "1" "vite.config.ts keeps remote bindings off in CI" ;;
     site)
       is "$(printf '%s' "$wj" | jq -r '.assets.binding' 2> /dev/null)" "ASSETS" "wrangler.jsonc has the assets binding" ;;
   esac
