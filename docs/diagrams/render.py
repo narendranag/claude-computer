@@ -329,7 +329,7 @@ def draw_loop(t: dict) -> str:
             "you decide while it works, with long jobs on a dashboard and questions carrying a default; it records "
             "the machine file, decisions and tasks, and /bye checks nothing is stranded; the Stop hook commits and "
             "pushes. Six plain files in your private instance carry the state, and the console in your browser "
-            "reads them: Home, Dashboards, Tasks, This Mac and Sessions.")
+            "reads them: Home, Tasks, Sessions and This Mac.")
     s.header("Diagram 2 · The daily loop", "Hooks keep sessions in step. Plain files carry the state.",
              "The console reads the files, and you read the console. Nothing depends on anyone remembering.")
 
@@ -401,12 +401,11 @@ def draw_loop(t: dict) -> str:
            12.5, 400, t["muted"])
     pages = [
         ("Home", "what is waiting on you"),
-        ("Dashboards", "every brain's page"),
         ("Tasks", "a board per brain"),
+        ("Sessions", "brains in play: board, plan, log"),
         ("This Mac", "the map, the last checks"),
-        ("Sessions", "who is working or blocked"),
     ]
-    pw_ = (W - 96 - 52 - 4 * 12) / 5
+    pw_ = (W - 96 - 52 - 3 * 12) / 4
     for i, (name, sub) in enumerate(pages):
         xx = 74 + i * (pw_ + 12)
         s.rect(xx, cy + 54, pw_, 56, r=8, fill=t["accent_bg"], stroke=t["accent"], sw=1)

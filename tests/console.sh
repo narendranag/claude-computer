@@ -19,7 +19,9 @@
 # and its Undo, to the same bytes, and a stale checksum · (14) open a folder, an editor, a session ·
 # (15) the controls on the pages, hidden until the script runs · (16) the Sessions page: grouping, blocked
 # first, cost and its cache, tmux, no backend · (17) a tmux window, the brief as one argument · (18) the
-# blocked-session watch notifies once · (19) the login job's plist, install and uninstall.
+# blocked-session watch notifies once · (19) the login job's plist, install and uninstall · (20) Sessions as one
+# view: the groups, the stat tiles and their colours, the waiting badge, a brain's Overview, Board, Plan and Live, a
+# brain without an activity log, the JSON twins, and /dashboards redirecting to /sessions.
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -40,13 +42,14 @@ WORK="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-console-test.XXXXXX")" && pwd -P)"
 CC_STATE="$WORK/state"
 CC_CONSOLE_NOW="2026-12-01T12:00:00+00:00"
 CC_NOTIFY_BANNER=off
+TZ=UTC # "today" is this computer's local date; the fixtures' times are UTC
 # the real herdr, tmux, ccusage, claude and launchctl are never run: every case names its own stand-ins
 CC_SESSIONS_HERDR="$WORK/none"
 CC_SESSIONS_TMUX="$WORK/none"
 CC_SESSIONS_CCUSAGE="$WORK/none"
 CC_SESSIONS_CLAUDE="$WORK/none"
 CC_CONSOLE_LAUNCHCTL="$WORK/none"
-export CC_STATE CC_CONSOLE_NOW CC_NOTIFY_BANNER CC_SESSIONS_HERDR CC_SESSIONS_TMUX CC_SESSIONS_CCUSAGE CC_SESSIONS_CLAUDE CC_CONSOLE_LAUNCHCTL
+export TZ CC_STATE CC_CONSOLE_NOW CC_NOTIFY_BANNER CC_SESSIONS_HERDR CC_SESSIONS_TMUX CC_SESSIONS_CCUSAGE CC_SESSIONS_CLAUDE CC_CONSOLE_LAUNCHCTL
 unset XDG_STATE_HOME CC_NOTIFY_FROM CC_CONSOLE_PORT CC_CONSOLE_OPENER CC_CONSOLE_EDITOR CC_CONSOLE_WATCH_EVERY
 PATH="$ROOT/bin:$PATH"
 OUT="$WORK/out.txt"
@@ -55,12 +58,14 @@ OTHER_PID=""
 SERVER_PID=""
 SERVER3_PID=""
 SERVER4_PID=""
+SERVER5_PID=""
 cleanup() {
   console stop > /dev/null 2>&1
   [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2> /dev/null
   [ -n "$OTHER_PID" ] && kill "$OTHER_PID" 2> /dev/null
   [ -n "$SERVER3_PID" ] && kill "$SERVER3_PID" 2> /dev/null
   [ -n "$SERVER4_PID" ] && kill "$SERVER4_PID" 2> /dev/null
+  [ -n "$SERVER5_PID" ] && kill "$SERVER5_PID" 2> /dev/null
   rm -rf "$WORK" "$CC_HOME"
 }
 trap cleanup EXIT
@@ -108,6 +113,16 @@ AS="$WORK/alpha/.dashboard/state.json"
 edit_json "$AS" '.updated = "2026-12-01T10:00:00+00:00"
   | (.questions[] | select(.id == "q-parked")) += {resolution: "parked"}
   | (.questions[] | select(.id == "q-done")) += {answer: "yes", resolution: "answered"}'
+# the log `dashboard` wrote carries today's real clock: replace it with one on the console's clock (2026-12-01)
+mkdir -p "$WORK/alpha/.activity"
+cat > "$WORK/alpha/.activity/events.jsonl" << 'EOF'
+{"ts":"2026-12-01T09:00:00+00:00","kind":"step","actor":"main","text":"Schema: 12 tests","phase":"A"}
+{"ts":"2026-12-01T09:10:00+00:00","kind":"agent-start","actor":"a1","text":"Build the schema","model":"sonnet","role":"implementer"}
+{"ts":"2026-12-01T09:20:00+00:00","kind":"agent-start","actor":"a2","text":"Review the schema","model":"haiku","role":"reviewer"}
+{"ts":"2026-12-01T09:25:00+00:00","kind":"agent-end","actor":"a2","text":"two issues","status":"fail"}
+{"ts":"2026-12-01T09:30:00+00:00","kind":"decision","actor":"main","text":"Use <b>D1</b>"}
+{"ts":"2026-12-01T09:40:00+00:00","kind":"commit","actor":"main","text":"feat: schema","link":"docs/schema.md"}
+EOF
 for i in 01 02 03 04 05 06 07 08 09 10 11 12; do notify "note-$i" --from nightly --brain alpha; done
 notify "disk nearly full" --urgent --href https://example.com/x --from backup
 printf '[instance]\nschema = 1\n\n[[console.link]]\nname = "Docs"\nurl = "https://example.com/docs"\n\n[[console.link]]\nname = "Bad"\nurl = "javascript:alert(1)"\n' > "$CC_HOME/instance.toml"
@@ -177,9 +192,12 @@ says 'href="https://example.com/docs"'
 lacks "javascript:alert"
 says "Not checked: map-check has not run on this Mac."
 says 'aria-current="page">Home'
-for page in Home Dashboards Tasks "This Mac"; do says ">$page</a>"; done
-get /dashboards
-code_is 200 "/dashboards"
+for page in Home Tasks "This Mac"; do says ">$page</a>"; done
+lacks ">Dashboards</a>"
+says 'aria-label="Sessions, 2 questions waiting"'
+says '<span class="badge">2</span>'
+get /sessions
+code_is 200 "/sessions"
 says "Waiting on you"
 says "2 questions waiting"
 get /tasks
@@ -209,7 +227,7 @@ get /nope
 code_is 404 "an unknown page"
 says "Not found"
 says 'aria-label="Console"' # the 404 page keeps the nav
-get /dashboards/
+get /sessions/
 code_is 200 "a trailing slash"
 get "/?x=1"
 code_is 200 "a query string"
@@ -279,7 +297,9 @@ is "$(cat "$WORK/hash.txt")" "ok" "the inline style and the one script are allow
 printf '\n(4) no path traversal\n'
 for p in /tasks/../x /tasks/..%2Fx /tasks/%2e%2e%2f%2e%2e%2fetc%2fpasswd /tasks/..%2F..%2F..%2Fetc%2Fpasswd /tasks/%2Fetc%2Fpasswd \
   /dashboards/../../etc/passwd /dashboards/..%2F..%2Fetc%2Fpasswd /dashboards/%2Fetc%2Fpasswd /dashboards/unknown /tasks/unknown \
-  /../../../etc/passwd /%2e%2e/%2e%2e/etc/passwd //evil.example/x /tasks/alpha/extra /dashboards/alpha/../beta /tasks/alpha%00 /tasks/%00; do
+  /../../../etc/passwd /%2e%2e/%2e%2e/etc/passwd //evil.example/x /tasks/alpha/extra /dashboards/alpha/../beta /tasks/alpha%00 /tasks/%00 \
+  /sessions/..%2Fx /sessions/%2Fetc%2Fpasswd /sessions/alpha/../beta /sessions/alpha/board/x /sessions/unknown /sessions/unknown/board \
+  /sessions/alpha/..%2F..%2Fetc%2Fpasswd /sessions/alpha/nope /sessions/../../etc/passwd /sessions/%2e%2e/%2e%2e/etc/passwd; do
   get "$p"
   case "$CODE" in 404 | 400) ok "$p -> $CODE" ;; *) bad "$p -> $CODE" ;; esac
   grep -q 'root:' "$OUT" && bad "$p leaked a file"
@@ -289,10 +309,24 @@ code_is 200 "a registered brain by its exact name"
 get /tasks/ALPHA
 code_is 404 "names are exact"
 
-printf '\n(5) a dashboard page, as it is\n'
+printf '\n(5) the Board: a dashboard page, as it is, under the console'"'"'s bars\n'
 get /dashboards/alpha
-code_is 200 "/dashboards/alpha"
-cmp -s "$OUT" "$WORK/alpha/.dashboard/index.html" && ok "the body is the file, byte for byte" || bad "the dashboard page was changed"
+code_is 301 "/dashboards/alpha moves"
+hsays "Location: /sessions/alpha/board"
+get /sessions/alpha/board
+code_is 200 "/sessions/alpha/board"
+# the page's own text is unchanged: the console only adds whole blocks (a style block, the bars and the tiles)
+python3 -I - "$OUT" "$WORK/alpha/.dashboard/index.html" << 'PY' > "$WORK/hash.txt" 2>&1
+import difflib, sys
+got = open(sys.argv[1], encoding="utf-8").read()
+orig = open(sys.argv[2], encoding="utf-8").read()
+ops = [o for o in difflib.SequenceMatcher(None, orig, got, autojunk=False).get_opcodes() if o[0] != "equal"]
+assert ops and all(o[0] == "insert" for o in ops), [o[0] for o in ops]
+print("ok")
+PY
+is "$(cat "$WORK/hash.txt")" "ok" "every byte of the dashboard page is there; the console only inserted"
+says 'aria-current="page">Board</a>'
+says "<h1 class=\"title\">Alpha task</h1>"
 hsays "script-src 'sha256-"
 hlacks "unsafe-inline"
 hsays "frame-ancestors 'none'"
@@ -302,33 +336,46 @@ import base64, hashlib, re, sys
 body = open(sys.argv[1], encoding="utf-8").read()
 hdr = open(sys.argv[2], encoding="utf-8").read()
 for tag in ("script", "style"):
-    for block in re.findall(rf"<{tag}>(.*?)</{tag}>", body, re.S):
+    for block in re.findall(rf"<{tag}(?:\s[^>]*)?>(.*?)</{tag}>", body, re.S):
         h = "'sha256-" + base64.b64encode(hashlib.sha256(block.encode()).digest()).decode() + "'"
         assert h in hdr, f"the header does not allow the page's {tag}"
 print("ok")
 PY
-is "$(cat "$WORK/hash.txt")" "ok" "the header allows the page's own script and style by hash"
+is "$(cat "$WORK/hash.txt")" "ok" "the header allows the page's own script and the styles by hash"
 get /dashboards/beta
-code_is 404 "a brain with no dashboard page"
-get /dashboards/claude-computer
-code_is 404 "the instance with no dashboard page"
-# a dashboard page that is a link out of the brain's folder is not served
+code_is 301 "an old address for a registered brain moves, whether or not it has a page"
+get /dashboards/unknown
+code_is 404 "an old address for a name that is no brain is not a redirect"
+get /dashboards
+code_is 301 "/dashboards moves"
+hsays "Location: /sessions"
+get /sessions/beta/board
+code_is 200 "a brain with no dashboard page: the Board says so"
+says "no dashboard"
+says 'aria-current="page">Board</a>'
+get /sessions/claude-computer/board
+code_is 200 "the instance with no dashboard page"
+says "no dashboard"
+# a dashboard page that is a link out of the brain's folder is not followed
 mkdir -p "$WORK/beta/.dashboard"
 printf 'outside the folder\n' > "$WORK/outside.html"
 ln -s "$WORK/outside.html" "$WORK/beta/.dashboard/index.html"
-get /dashboards/beta
-code_is 404 "a symlink out of the folder is not followed"
+get /sessions/beta/board
+code_is 200 "a symlink out of the folder"
+lacks "outside the folder"
+says "no dashboard"
 rm -f "$WORK/beta/.dashboard/index.html"
 
 printf '\n(6) blocks that are not ok show their status\n'
 # groups: waiting -> live -> earlier
 edit_json "$AS" '.questions |= map(select(.id != "q-hold" and .id != "q-prop"))'
-get /dashboards
-says "Live: updated in the last 36 h"
+get /sessions
+says "Quiet today"
 lacks "Waiting on you"
 edit_json "$AS" '.updated = "2026-11-20T10:00:00+00:00"'
-get /dashboards
-says ">Earlier<"
+get /sessions
+says ">alpha</a>"   # its log is from today, so it is still quiet today
+says "6 events today"
 get /
 says "Nothing is waiting on you."
 # a dashboard that cannot be read
@@ -337,12 +384,12 @@ get /
 code_is 200 "/ with a broken dashboard"
 says "its questions were not read"
 says "broken"
-get /dashboards
-code_is 200 "/dashboards with a broken dashboard"
+get /sessions
+code_is 200 "/sessions with a broken dashboard"
 says "Could not be read"
-says "No dashboard"
+says ">beta</a>"
 printf '{"version": 2, "title": "x"}\n' > "$WORK/beta/.dashboard/state.json"
-get /dashboards
+get /sessions
 says "newer version"
 rm -f "$WORK/beta/.dashboard/state.json"
 # no dashboard at all is never "nothing waiting"
@@ -538,6 +585,24 @@ check_exit 2 $?
 run console open mac
 check_exit 0 $?
 is "$(tail -1 "$WORK/opener.log")" "$BASE/mac" "open mac"
+run console open dashboards
+check_exit 0 $?
+is "$(tail -1 "$WORK/opener.log")" "$BASE/sessions" "the old name dashboards opens Sessions"
+run console open dashboards/alpha
+check_exit 0 $?
+is "$(tail -1 "$WORK/opener.log")" "$BASE/sessions/alpha/board" "dashboards/<brain> opens its Board"
+run console open sessions/alpha
+is "$(tail -1 "$WORK/opener.log")" "$BASE/sessions/alpha" "open a brain's Overview"
+run console open sessions/alpha/plan
+is "$(tail -1 "$WORK/opener.log")" "$BASE/sessions/alpha/plan" "open a brain's Plan"
+run console open sessions/alpha/live
+is "$(tail -1 "$WORK/opener.log")" "$BASE/sessions/alpha/live" "open a brain's Live"
+run console open tasks/alpha/plan
+check_exit 2 $?
+run console open mac/plan
+check_exit 2 $?
+run console open sessions/a/b/c
+check_exit 2 $?
 CC_CONSOLE_OPENER="$WORK/stub/none" run console open
 check_exit 3 $?
 says "$BASE/"
@@ -936,13 +1001,16 @@ python3 -I - "$OUT" << 'PY' > "$WORK/order.txt" 2>&1
 import re, sys
 b = open(sys.argv[1], encoding="utf-8").read()
 at = lambda s: b.index(s)
-assert at(">alpha</h3>") < at(">beta</h3>") < at(">Other folders</h3>"), "groups: the one with a blocked session first, Other folders last"
-assert at("w1:p1") < at("w1:p3"), "blocked before idle inside alpha"
+assert at(">Working<") < at(">alpha</a>") < at(">beta</a>") < at(">Outside every brain<"), "Working: the brain with a blocked session first; sessions in no brain last"
+row = lambda name: re.search(r'<li class="row"><span class="row-main"><a class="dash-link" href="/sessions/' + name + '">.*?</li>', b, re.S).group(0)
+a, be = row("alpha"), row("beta")
+assert a.index("blocked") < a.index("idle"), "blocked before idle inside alpha"
+assert "working" in be and "blocked" not in be
 assert "not-claude" not in b, "only Claude sessions"
 assert b.count("blocked</span>") == 1
 print("ok")
 PY
-is "$(cat "$WORK/order.txt")" "ok" "grouped by brain, blocked first, Claude only"
+is "$(cat "$WORK/order.txt")" "ok" "Working: blocked first, a brain's sessions in one row, Claude only"
 says_page "elsewhere"
 # cost: from ccusage (written above, before the first look), then kept for 60 s
 get3 /sessions
@@ -1061,6 +1129,285 @@ grep -q "bootout gui/" "$WORK/launchctl.log" && ok "launchctl bootout was asked 
 HOME="$FH" CC_CONSOLE_LAUNCHCTL="$WORK/stub/launchctl" run console uninstall
 check_exit 0 $?
 says "no login job"
+
+printf '\n(20) Sessions as one view\n'
+# A third throwaway instance. alpha: a running session, two open questions (one parked), a blocker, a TASKS.md and an
+# activity log with a failed agent and one still running. beta: a dashboard updated today and no log. gamma: a log from
+# today and no dashboard. delta: an open question and a TASKS.md with a bad line. eps: a dashboard from 2020, so not in
+# play. zeta: a dashboard that cannot be read. The instance's own brain has nothing.
+H5="$WORK/home5"
+S5="$WORK/state5"
+W5="$WORK/w5"
+PORT5="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
+BASE5="http://127.0.0.1:$PORT5"
+mkdir -p "$H5" "$S5" "$W5/alpha" "$W5/beta" "$W5/gamma" "$W5/delta" "$W5/eps" "$W5/zeta/.dashboard"
+{
+  for b in alpha beta gamma delta eps zeta; do printf '[[brain]]\nname = "%s"\npath = "%s/%s"\n\n' "$b" "$W5" "$b"; done
+} > "$H5/brains.toml"
+h5() { CC_HOME="$H5" CC_STATE="$S5" "$@"; }
+printf '## Now\n- [ ] ship it\n- [ ] second thing\n\n## Next\n- [ ] later thing\n\n## Later\n- [ ] one day\n\n## Done\n- [x] old\n' > "$W5/alpha/TASKS.md"
+printf '## Now\n- [] bad box\n- [ ] fine\n' > "$W5/delta/TASKS.md"
+h5 dashboard --dir "$W5/alpha" init "Alpha task" --goal "ship the site" --task one=First --task two=Second > /dev/null 2>&1
+h5 dashboard --dir "$W5/alpha" task one "done" > /dev/null 2>&1
+h5 dashboard --dir "$W5/alpha" question q1 "Ship it?" --default "yes" --hold > /dev/null 2>&1
+h5 dashboard --dir "$W5/alpha" question q2 "Which colour?" --hold > /dev/null 2>&1
+h5 dashboard --dir "$W5/alpha" question q3 "Move the docs?" --hold > /dev/null 2>&1
+h5 dashboard --dir "$W5/alpha" blocker b1 "CI is red" > /dev/null 2>&1
+h5 dashboard --dir "$W5/beta" init "Beta task" --task a=A > /dev/null 2>&1
+h5 dashboard --dir "$W5/delta" init "Delta task" --task a=A > /dev/null 2>&1
+h5 dashboard --dir "$W5/delta" question q9 "Delete it?" --hold > /dev/null 2>&1
+h5 dashboard --dir "$W5/eps" init "Old" --task a=A > /dev/null 2>&1
+edit_json "$W5/alpha/.dashboard/state.json" '.updated = "2026-12-01T11:00:00+00:00" | (.questions[] | select(.id == "q3")) += {resolution: "parked"}'
+edit_json "$W5/beta/.dashboard/state.json" '.updated = "2026-12-01T08:00:00+00:00"'
+edit_json "$W5/delta/.dashboard/state.json" '.updated = "2026-12-01T06:00:00+00:00"'
+edit_json "$W5/eps/.dashboard/state.json" '.updated = "2020-01-01T00:00:00+00:00"'
+printf '{ not json' > "$W5/zeta/.dashboard/state.json"
+# `dashboard` logged each change on the real clock: only alpha and gamma keep a log, and it is on the console's
+rm -rf "$W5/beta/.activity" "$W5/delta/.activity" "$W5/eps/.activity"
+cp "$WORK/alpha/.activity/events.jsonl" "$W5/alpha/.activity/events.jsonl"
+mkdir -p "$W5/gamma/.activity"
+printf '{"ts":"2026-12-01T07:00:00+00:00","kind":"step","actor":"main","text":"hello from gamma"}\n' > "$W5/gamma/.activity/events.jsonl"
+printf '{"result":{"agents":[{"agent":"claude","agent_status":"working","cwd":"%s/alpha","name":"alpha","pane_id":"w1:p1"}]}}\n' "$W5" > "$WORK/herdr.agents"
+CC_HOME="$H5" CC_STATE="$S5" CC_CONSOLE_PORT="$PORT5" CC_SESSIONS_HERDR="$WORK/stub/herdr" CC_SESSIONS_TMUX="$WORK/none" \
+  CC_SESSIONS_CCUSAGE="$WORK/none" console serve > "$WORK/server6.log" 2>&1 &
+SERVER5_PID=$!
+n=0
+until curl -s -o /dev/null --max-time 2 "$BASE5/state.json" || [ "$n" -ge 100 ]; do n=$((n + 1)); sleep 0.1; done
+get5() { p="$1"; shift; CODE="$(curl -s --path-as-is --max-time 10 -D "$HDR" -o "$OUT" -w '%{http_code}' "$@" "$BASE5$p")"; }
+cat > "$WORK/tiles.py" << 'PY'
+import re, sys
+body = open(sys.argv[1], encoding="utf-8").read()
+out = []
+for m in re.finditer(r'<(?:a|span) class="tile"([^>]*)><span class="tile-n">(.*?)</span><span class="tile-w">(.*?)</span>(?:<span class="tile-h">(.*?)</span>)?', body):
+    attrs, n, word, hint = m.groups()
+    tone = re.search(r'data-tone="(\w+)"', attrs)
+    out.append(f"{word}={n}:{tone.group(1) if tone else '-'}" + (f" ({hint})" if hint else ""))
+print("; ".join(out))
+PY
+tiles_are() { is "$(python3 -I "$WORK/tiles.py" "$OUT")" "$1" "$2"; }
+
+# ---- the list: groups, rows, tiles
+get5 /sessions.json
+code_is 200 "/sessions.json"
+hsays "application/json"
+is "$(jq -r '[.rows[] | "\(.brain):\(.group)"] | join(",")' "$OUT")" \
+  "claude-computer:null,alpha:working,beta:quiet,gamma:quiet,delta:waiting,eps:null,zeta:unreadable" "each brain's group; a brain in none is null"
+is "$(jq -r '[.waiting, .in_play, .quieter, .agents, .agents_failed_today, .running_known] | join(",")' "$OUT")" "3,4,2,1,1,true" "waiting (parked not counted), in play, quieter, agents, failed, backend known"
+is "$(jq -r '.rows[] | select(.brain == "alpha") | [.waiting, .events_today, .agents_running, (.sessions | length)] | join(",")' "$OUT")" "2,6,1,1" "alpha: questions, events today, agents, sessions"
+is "$(jq -r '.rows[] | select(.brain == "beta") | .activity' "$OUT")" "missing" "a brain without a log says missing"
+get5 /sessions
+code_is 200 "/sessions"
+tiles_are "waiting=3:amber; in play=4:-; working=1:-; quiet today=2:-; agents=1:red (1 failed today)" "the tiles: numbers, and amber only for waiting, red only for the failed agent"
+python3 -I - "$OUT" << 'PY' > "$WORK/order.txt" 2>&1
+import re, sys
+b = open(sys.argv[1], encoding="utf-8").read()
+at = lambda s: b.index(s)
+order = [">Working<", ">alpha</a>", ">Waiting on you<", ">delta</a>", ">Quiet today<", ">beta</a>", ">gamma</a>", ">Could not be read<", ">zeta</a>"]
+assert [at(x) for x in order] == sorted(at(x) for x in order), "groups in order; a quiet brain with the newest update first"
+assert ">eps</a>" not in b, "a brain with nothing today is not listed"
+assert ">claude-computer</a>" not in b
+assert "2 brains quieter than that" in b, "the count of those not listed"
+row = lambda name: re.search(r'<li class="row"><span class="row-main"><a class="dash-link" href="/sessions/' + name + '">.*?</li>', b, re.S).group(0)
+a = row("alpha")
+for want in ("Alpha task", "1 of 2 tasks done", "2 questions waiting", "6 events today", "1 agent running", "working"):
+    assert want in a, want
+assert "no dashboard" in row("gamma") and "1 event today" in row("gamma")
+assert "Beta task" in row("beta") and "events" not in row("beta"), "a brain with no log shows no event count"
+assert "1 question waiting" in row("delta")
+print("ok")
+PY
+is "$(cat "$WORK/order.txt")" "ok" "Working, Waiting on you, Quiet today, Could not be read; each row's dashboard, waiting count and log"
+says "Cost not checked: ccusage is not installed"
+for f in waiting working quiet agents; do
+  get5 "/sessions?show=$f"
+  code_is 200 "/sessions?show=$f"
+  case "$f" in
+    waiting) want="alpha delta" ;;
+    working) want="alpha" ;;
+    quiet) want="beta gamma" ;;
+    agents) want="alpha" ;;
+  esac
+  got="$(grep -o 'class="dash-link" href="/sessions/[a-z-]*"' "$OUT" | sed 's|.*/sessions/||; s|"||' | tr '\n' ' ' | sed 's/ $//')"
+  is "$got" "$want" "?show=$f lists only those brains"
+  says 'aria-current="true"'
+done
+get5 "/sessions?show=nonsense"
+says ">Working<"
+# a tile is a link to what it counts
+get5 /sessions
+says 'href="/sessions?show=waiting"'
+says 'href="/sessions?show=agents"'
+
+# ---- the badge: the same number as Home's Waiting on you, on every page
+get5 /
+tiles_are "" "Home has no tiles of its own"
+says 'Waiting on you<span class="count">3</span>'
+for pg in / /tasks /tasks/alpha /mac /sessions /sessions/alpha /sessions/alpha/board /sessions/alpha/plan /sessions/alpha/live /sessions/beta /nope; do
+  get5 "$pg"
+  if grep -qF 'aria-label="Sessions, 3 questions waiting"' "$OUT" && grep -qF '>Sessions<span class="badge">3</span>' "$OUT"; then ok "$pg: the Sessions tab says 3 waiting"; else bad "$pg: no badge 3"; fi
+done
+
+# ---- one brain: Overview
+get5 /sessions/alpha
+code_is 200 "/sessions/alpha"
+for v in Overview Board Plan Live; do says ">$v</a>"; done
+says 'aria-current="page">Overview</a>'
+says "‹ Sessions"
+tiles_are "waiting=2:amber; open tasks=4:-; events today=6:-; agents running=1:red (1 failed today); blockers=1:red" "Overview tiles"
+says 'id="waiting"'
+says "Ship it?"
+says "Proposed default:"
+says 'data-do="question.answer"'
+lacks "Move the docs?"
+says "1 question parked"
+says "CI is red"
+says "w1:p1"
+python3 -I - "$OUT" << 'PY' > "$WORK/order.txt" 2>&1
+b = open(__import__("sys").argv[1], encoding="utf-8").read()
+at = lambda s: b.index(s)
+assert at("feat: schema") < at("Use &lt;b&gt;D1&lt;/b&gt;") < at("Review the schema") < at("Build the schema"), "the latest events, newest first"
+assert "Use <b>D1</b>" not in b, "event text is escaped"
+assert b.count("Review the schema") == 1, "an agent's start and end are one entry"
+assert "agent-end" not in b and "agent-start" not in b
+print("ok")
+PY
+is "$(cat "$WORK/order.txt")" "ok" "the last events, newest first, escaped, an agent paired"
+says "failed in 5 min"
+says "two issues"
+# a brain without a dashboard or a log says so, and its tiles are dashes, not zeros
+get5 /sessions/gamma
+tiles_are "waiting=–:- (no dashboard); open tasks=–:- (no TASKS.md); events today=1:-; agents running=0:-; blockers=–:- (no dashboard)" "a brain with no dashboard and no TASKS.md"
+says "hello from gamma"
+get5 /sessions/beta
+tiles_are "waiting=0:-; open tasks=–:- (no TASKS.md); events today=–:- (no log); agents running=–:- (no log); blockers=0:-" "a brain with no activity log: dashes, not zeros"
+says "no log"
+says "no activity log yet"
+get5 /sessions/nobody
+code_is 404 "an unknown brain"
+get5 /sessions/alpha/extra
+code_is 404 "an unknown view"
+
+# ---- Plan
+get5 /sessions/alpha/plan
+code_is 200 "/sessions/alpha/plan"
+says 'aria-current="page">Plan</a>'
+tiles_are "now=2:-; next=1:-; later=1:-; done=1:-; problems=0:-" "Plan tiles"
+for col in now next later; do says "id=\"$col\""; done
+says "ship it"
+says "later thing"
+says "one day"
+lacks ">old<"
+says "1 task done"
+get5 /sessions/alpha/plan.json
+is "$(jq -S . "$OUT" | cksum)" "$(activity plan --json --root "$W5/alpha" | jq -S . | cksum)" "plan.json is what activity plan --json prints"
+get5 /sessions/delta/plan
+tiles_are "now=1:-; next=0:-; later=0:-; done=0:-; problems=1:red" "a TASKS.md with a bad line: the problem is counted, in red"
+says "fine"
+says "TASKS.md:2"
+says "bad checkbox"
+get5 /sessions/beta/plan
+code_is 200 "/sessions/beta/plan (no TASKS.md)"
+tiles_are "now=–:-; next=–:-; later=–:-; done=–:-; problems=0:-" "no TASKS.md: dashes"
+says "no TASKS.md"
+
+# ---- Live
+get5 /sessions/alpha/live
+code_is 200 "/sessions/alpha/live"
+says 'aria-current="page">Live</a>'
+tiles_are "events today=6:-; decisions today=1:-; commits today=1:-; agents running=1:-; failed today=1:red" "Live tiles"
+python3 -I - "$OUT" << 'PY' > "$WORK/order.txt" 2>&1
+b = open(__import__("sys").argv[1], encoding="utf-8").read()
+at = lambda s: b.index(s)
+want = ["feat: schema", "Use &lt;b&gt;D1&lt;/b&gt;", "Review the schema", "Build the schema", "Schema: 12 tests"]
+assert [at(x) for x in want] == sorted(at(x) for x in want), "newest first"
+assert b.count("Review the schema") == 1 and b.count("Build the schema") == 1, "start and end paired"
+assert 'href="docs/schema.md"' not in b and "docs/schema.md" in b, "a path link is text, never an address"
+print("ok")
+PY
+is "$(cat "$WORK/order.txt")" "ok" "the timeline: newest first, one entry per agent, a path is not linked"
+says "failed in 5 min"
+says "running"
+says "events.json"
+get5 "/sessions/alpha/live?kind=decision"
+says "Use &lt;b&gt;D1"
+lacks "feat: schema"
+get5 "/sessions/alpha/live?kind=agent"
+says "Build the schema"
+lacks "feat: schema"
+get5 "/sessions/alpha/live?kind=failed"
+says "Review the schema"
+lacks "Build the schema"
+get5 /sessions/alpha/events.json
+code_is 200 "events.json"
+hsays "application/json"
+is "$(jq -r '[.total, (.items | length), .agents_running, .agents_failed_today] | join(",")' "$OUT")" "6,5,1,1" "events.json: six events, five entries (a start and end are one)"
+is "$(jq -r '.items[0].text' "$OUT")" "feat: schema" "events.json: newest first"
+is "$(jq -r '[.items[] | select(.type == "agent") | "\(.actor)=\(.state)"] | sort | join(",")' "$OUT")" "a1=running,a2=fail" "events.json: each agent's state"
+get5 /sessions/beta/live
+code_is 200 "/sessions/beta/live (no log)"
+tiles_are "events today=–:- (no log); decisions today=–:-; commits today=–:-; agents running=–:-; failed today=–:-" "no log: dashes, not zeros"
+says "no activity log yet"
+get5 /sessions/beta/events.json
+is "$(jq -r '[.status, (.items | length), .total] | join(",")' "$OUT")" "missing,0,0" "events.json of a brain with no log"
+# a half-written last line is counted and named; the good lines still show
+printf 'not json\n' >> "$W5/gamma/.activity/events.jsonl"
+get5 /sessions/gamma/live
+code_is 200 "/sessions/gamma/live with a bad line"
+says "hello from gamma"
+says "broken"
+says "skipped"
+get5 /sessions/gamma
+says "hello from gamma"
+
+# ---- the pages need no script to read
+get5 /sessions/alpha
+python3 -I - "$OUT" << 'PY' > "$WORK/hash.txt" 2>&1
+import re, sys
+b = open(sys.argv[1], encoding="utf-8").read()
+btn = re.findall(r"<button[^>]*>", b)
+assert btn and all('type="button"' in x for x in btn), "buttons only"
+assert "<form" not in b
+assert b.count('class="tile"') >= 5 and "Latest events" in b and "Waiting on you" in b
+assert len(re.findall(r"<script(?:\s[^>]*)?>", b)) == 1
+print("ok")
+PY
+is "$(cat "$WORK/hash.txt")" "ok" "the brain's page reads with no script: tiles, questions and events are text"
+
+# ---- no backend: Working is not checked, never zero
+rm -f "$WORK/herdr.agents"
+get5 /sessions.json
+is "$(jq -r '[.running_known, .rows[1].group] | join(",")' "$OUT")" "false,waiting" "no backend: alpha is listed as waiting, and the backend is not known"
+get5 /sessions
+tiles_are "waiting=3:amber; in play=4:-; working=–:- (no backend); quiet today=2:-; agents=1:red (1 failed today)" "no backend: working is a dash"
+says "No session backend"
+lacks "No Claude session is running"
+get5 /sessions/alpha
+says "No session backend"
+
+# ---- nothing waiting: no amber anywhere, no badge; and a clean brain has no red
+edit_json "$W5/alpha/.dashboard/state.json" '.questions = [] | .blockers = []'
+edit_json "$W5/delta/.dashboard/state.json" '.questions = []'
+get5 /sessions
+tiles_are "waiting=0:-; in play=4:-; working=–:- (no backend); quiet today=4:-; agents=1:red (1 failed today)" "nothing waiting: the waiting tile is plain"
+lacks 'data-tone="amber">'
+lacks 'class="badge"'
+get5 /sessions/alpha
+tiles_are "waiting=0:-; open tasks=4:-; events today=6:-; agents running=1:red (1 failed today); blockers=0:-" "no questions, no blockers: plain tiles"
+lacks 'data-tone="amber">'
+get5 /
+says "No open questions in the dashboards that could be read."
+says "zeta: its questions were not read"
+lacks 'class="badge"'
+# the board's own tiles
+get5 /sessions/alpha/board
+tiles_are "done=1:-; in progress=0:-; to do=1:-; waiting=0:-; blockers=0:-" "Board tiles"
+get5 /sessions/beta/board
+tiles_are "done=0:-; in progress=0:-; to do=1:-; waiting=0:-; blockers=0:-" "Board tiles of another brain"
+is "$(grep -c Traceback "$WORK/server6.log")" "0" "the server logged no traceback"
+kill "$SERVER5_PID" 2> /dev/null
+wait "$SERVER5_PID" 2> /dev/null
+SERVER5_PID=""
+rm -f "$WORK/herdr.agents"
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

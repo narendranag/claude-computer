@@ -10,6 +10,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 - `activity`: a brain's activity log (`.activity/events.jsonl`, a new contract in `docs/CONTRACTS.md`) with `now`, `log`, `agent start|end`, `events` and `plan` (the brain's TASKS.md as Now, Next and Later), and `dashboard task`, `question`, `deliverable` and `blocker` append an event to it on every real change.
 
+### Changed
+
+- console: Dashboards and Sessions are one Sessions view. `/sessions` lists the brains in play (Working, Waiting on you, Quiet today), and `/sessions/<brain>` has Overview, Board, Plan and Live (the brain's `.activity/events.jsonl`), each with labelled stat tiles; the Sessions tab shows an amber count of open questions on every page. `/dashboards` and `/dashboards/<brain>` answer 301 to `/sessions` and `/sessions/<brain>/board`, and `console open dashboards…` still works. New: `/sessions.json`, `/sessions/<brain>/events.json` and `/plan.json`.
+
 ### Fixed
 
 - `docs/CI.md` rule 13: nothing CI runs may call `rg`, which GitHub's runners lack (a check written with it passes in silence); `tests/ci-shard.sh` enforces it.
