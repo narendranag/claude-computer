@@ -147,7 +147,7 @@ fi
 # match, so a check written with rg passes in silence. Nothing CI runs may call it (docs/CI.md, 13).
 rg_calls="$(find "$ROOT/.github/workflows" "$ROOT/lib/ci" "$ROOT/templates" "$ROOT/packs" \
   \( -path '*/.github/workflows/*' -o -path '*/lib/ci/*' -o -path '*/templates/*/ci/*' -o -path '*/templates/scripts/*' \) \
-  -type f 2> /dev/null | xargs grep -EHn '(^|[[:space:];|&(`])rg[[:space:]]' 2> /dev/null | grep -Ev ':[0-9]+:[[:space:]]*#' || true)"
+  -type f -exec grep -EHn '(^|[[:space:];|&(`])rg[[:space:]]' {} + 2> /dev/null | grep -Ev ':[0-9]+:[[:space:]]*#' || true)"
 is "$rg_calls" "" "nothing CI runs calls rg (the runners have none)"
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
