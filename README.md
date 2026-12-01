@@ -130,7 +130,7 @@ Releases sit side by side and never change, and an update moves one link. No fil
 
 - [`docs/INSTALL.md`](docs/INSTALL.md) and [`docs/FIRST-PROMPT.md`](docs/FIRST-PROMPT.md): the installer and the first session.
 - [`docs/CONSOLE.md`](docs/CONSOLE.md): the pages, their buttons and why they are safe.
-- [`docs/CONTRACTS.md`](docs/CONTRACTS.md): the six files.
+- [`docs/CONTRACTS.md`](docs/CONTRACTS.md): the seven files.
 - [`docs/SECRETS.md`](docs/SECRETS.md): the secrets store, and every secret the tools expect.
 - [`docs/TRUST.md`](docs/TRUST.md): what the guard rails are, and are not.
 - [`docs/DEV-GUIDELINES.md`](docs/DEV-GUIDELINES.md): how projects are built.
