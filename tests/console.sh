@@ -349,6 +349,12 @@ code_is 404 "an old address for a name that is no brain is not a redirect"
 get /dashboards
 code_is 301 "/dashboards moves"
 hsays "Location: /sessions"
+get "/dashboards?x=1"
+code_is 301 "/dashboards with a query"
+hsays "Location: /sessions?x=1"
+get "/dashboards/alpha?a=b"
+code_is 301 "/dashboards/alpha with a query"
+hsays "Location: /sessions/alpha/board?a=b"
 get /sessions/beta/board
 code_is 200 "a brain with no dashboard page: the Board says so"
 says "no dashboard"
@@ -1168,7 +1174,8 @@ cp "$WORK/alpha/.activity/events.jsonl" "$W5/alpha/.activity/events.jsonl"
 mkdir -p "$W5/gamma/.activity"
 printf '{"ts":"2026-12-01T07:00:00+00:00","kind":"step","actor":"main","text":"hello from gamma"}\n' > "$W5/gamma/.activity/events.jsonl"
 printf '{"result":{"agents":[{"agent":"claude","agent_status":"working","cwd":"%s/alpha","name":"alpha","pane_id":"w1:p1"}]}}\n' "$W5" > "$WORK/herdr.agents"
-CC_HOME="$H5" CC_STATE="$S5" CC_CONSOLE_PORT="$PORT5" CC_SESSIONS_HERDR="$WORK/stub/herdr" CC_SESSIONS_TMUX="$WORK/none" \
+# the server runs ahead of UTC (a time at year 9999 cannot be placed in that zone), the fixtures' day is still the 1st
+TZ=Asia/Kolkata CC_HOME="$H5" CC_STATE="$S5" CC_CONSOLE_PORT="$PORT5" CC_SESSIONS_HERDR="$WORK/stub/herdr" CC_SESSIONS_TMUX="$WORK/none" \
   CC_SESSIONS_CCUSAGE="$WORK/none" console serve > "$WORK/server6.log" 2>&1 &
 SERVER5_PID=$!
 n=0
@@ -1358,6 +1365,45 @@ says "broken"
 says "skipped"
 get5 /sessions/gamma
 says "hello from gamma"
+# a log that is not simply ok is not a count: its tiles are dashes (never 0), and the usable lines still list
+get5 /sessions/gamma/live
+tiles_are "events today=–:- (log broken); decisions today=–:-; commits today=–:-; agents running=–:-; failed today=–:-" "a log with a bad line: dashes, not zeros"
+get5 /sessions/gamma
+tiles_are "waiting=–:- (no dashboard); open tasks=–:- (no TASKS.md); events today=–:- (log broken); agents running=–:- (log broken); blockers=–:- (no dashboard)" "Overview of a brain whose log is broken"
+get5 /sessions.json
+is "$(jq -r '.rows[] | select(.brain == "gamma") | [.activity, .events_today, .agents_running] | map(tostring) | join(",")' "$OUT")" "broken,null,null" "sessions.json: a broken log has no counts"
+is "$(jq -r '.logs_unreadable' "$OUT")" "1" "sessions.json: one log could not be read"
+get5 /sessions
+tiles_are "waiting=3:amber; in play=4:-; working=1:-; quiet today=2:-; agents=1:red (1 failed today; 1 log not read)" "the Sessions agents tile does not count an unreadable log as zero, and says so"
+# no usable line at all: a log the console may not read
+if [ "$(id -u)" != 0 ]; then
+  mkdir -p "$W5/zeta/.activity"
+  printf '{"ts":"2026-12-01T07:00:00+00:00","kind":"step","text":"x"}\n' > "$W5/zeta/.activity/events.jsonl"
+  chmod 000 "$W5/zeta/.activity/events.jsonl"
+  get5 /sessions/zeta/live
+  code_is 200 "/sessions/zeta/live with an unreadable log"
+  tiles_are "events today=–:- (log broken); decisions today=–:-; commits today=–:-; agents running=–:-; failed today=–:-" "an unreadable log: dashes"
+  says "cannot read"
+  chmod 600 "$W5/zeta/.activity/events.jsonl"
+  rm -rf "$W5/zeta/.activity"
+fi
+# one event with a time no calendar can place must not take the pages down
+mkdir -p "$W5/eps/.activity"
+printf '{"ts":"0001-01-01T00:00:00Z","kind":"step","actor":"main","text":"far past"}\n{"ts":"9999-12-31T23:59:59Z","kind":"step","actor":"main","text":"far future"}\n{"ts":"2026-12-01T10:00:00+00:00","kind":"step","actor":"main","text":"an ordinary one"}\n' > "$W5/eps/.activity/events.jsonl"
+for pg in /sessions /sessions.json /sessions/eps /sessions/eps/live /sessions/eps/events.json /sessions/alpha /; do
+  get5 "$pg"
+  code_is 200 "$pg with an event at year 1 and one at year 9999 in a log"
+done
+get5 /sessions/eps/live
+tiles_are "events today=1:-; decisions today=0:-; commits today=0:-; agents running=0:-; failed today=0:-" "only the placeable event is today"
+python3 -I - "$OUT" << 'PY' > "$WORK/order.txt" 2>&1
+b = open(__import__("sys").argv[1], encoding="utf-8").read()
+at = lambda s: b.index(s)
+assert at("far future") < at("an ordinary one") < at("far past"), "newest first, by the real time"
+print("ok")
+PY
+is "$(cat "$WORK/order.txt")" "ok" "an extreme time sorts by its value, not into a crash"
+rm -rf "$W5/eps/.activity"
 
 # ---- the pages need no script to read
 get5 /sessions/alpha
@@ -1378,7 +1424,7 @@ rm -f "$WORK/herdr.agents"
 get5 /sessions.json
 is "$(jq -r '[.running_known, .rows[1].group] | join(",")' "$OUT")" "false,waiting" "no backend: alpha is listed as waiting, and the backend is not known"
 get5 /sessions
-tiles_are "waiting=3:amber; in play=4:-; working=–:- (no backend); quiet today=2:-; agents=1:red (1 failed today)" "no backend: working is a dash"
+tiles_are "waiting=3:amber; in play=4:-; working=–:- (no backend); quiet today=2:-; agents=1:red (1 failed today; 1 log not read)" "no backend: working is a dash"
 says "No session backend"
 lacks "No Claude session is running"
 get5 /sessions/alpha
@@ -1388,7 +1434,7 @@ says "No session backend"
 edit_json "$W5/alpha/.dashboard/state.json" '.questions = [] | .blockers = []'
 edit_json "$W5/delta/.dashboard/state.json" '.questions = []'
 get5 /sessions
-tiles_are "waiting=0:-; in play=4:-; working=–:- (no backend); quiet today=4:-; agents=1:red (1 failed today)" "nothing waiting: the waiting tile is plain"
+tiles_are "waiting=0:-; in play=4:-; working=–:- (no backend); quiet today=4:-; agents=1:red (1 failed today; 1 log not read)" "nothing waiting: the waiting tile is plain"
 lacks 'data-tone="amber">'
 lacks 'class="badge"'
 get5 /sessions/alpha
