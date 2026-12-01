@@ -169,17 +169,31 @@ def acquire(slots: int) -> int:
 
 def passthrough(cmd: list[str], held: bool = False) -> int:
     env = dict(os.environ, HEAVY_HELD="1") if held else None
+    # The handlers go in before the child starts, so a TERM in between (a hook's timeout) cannot kill this wrapper
+    # and leave the child running with no slot held: a signal that arrives first is sent on once the child exists.
+    # Ctrl-C at a terminal already reaches the child (same process group); sending it again would read as a second
+    # Ctrl-C, which pnpm, vitest and Playwright take as "quit without cleaning up".
+    child: subprocess.Popen | None = None
+    pending: list[int] = []
+    tty = sys.stdin.isatty()
+
+    def forward(sig, _frame):
+        if sig == signal.SIGINT and tty:
+            return
+        if child is None:
+            pending.append(sig)
+        else:
+            child.send_signal(sig)
+
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, forward)
     try:
         child = subprocess.Popen(cmd, env=env)
     except FileNotFoundError:
         say(f"command not found: {cmd[0]}")
         return cc.EX_DEPS
-
-    def forward(sig, _frame):
+    for sig in pending:
         child.send_signal(sig)
-
-    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        signal.signal(s, forward)
     rc = child.wait()
     return 128 - rc if rc < 0 else rc
 

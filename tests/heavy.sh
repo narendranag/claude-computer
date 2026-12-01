@@ -123,5 +123,17 @@ sleep 0.6
 grep -q "every slot busy" "$W/s3.err" && ok "a third run waits" || bad "no wait for a third run: $(cat "$W/s3.err")"
 wait
 
+banner "a TERM to heavy stops the command and frees the slot"
+"$H" -- sh -c "echo \$\$ > '$W/t.pid'; exec sleep 30" < /dev/null 2> /dev/null &
+hp=$!
+wait_for "[ -s '$W/t.pid' ]" || bad "the command never started"
+cp="$(cat "$W/t.pid")"
+kill -TERM "$hp"
+wait "$hp"; rc=$?
+is "$rc" 143 "heavy exits 128+TERM"
+wait_for "! kill -0 $cp 2> /dev/null" && ok "the command is gone" || { bad "the command is still running"; kill "$cp" 2> /dev/null; }
+out="$("$H" -- true 2>&1)"; rc=$?
+is "$rc:$out" "0:" "the slot is free at once afterwards"
+
 printf '\nheavy: %s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -146,7 +146,10 @@ if [ "$code" -eq 1 ]; then
         'pnpm install --frozen-lockfile --offline || pnpm install --frozen-lockfile --prefer-offline'
     fi
     # Nothing after a failed install can mean anything.
-    if [ "$fail" -eq 0 ]; then step "just pre-push" ${heavy[@]+"${heavy[@]}"} just pre-push; fi
+    if [ "$fail" -eq 0 ]; then
+      [ ${#heavy[@]} -gt 0 ] && say "just pre-push takes its turn through heavy: it waits if another suite is running here"
+      step "just pre-push" ${heavy[@]+"${heavy[@]}"} just pre-push
+    fi
   fi
 fi
 
