@@ -12,6 +12,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ### Fixed
 
+- `docs/CI.md` rule 13: nothing CI runs may call `rg`, which GitHub's runners lack (a check written with it passes in silence); `tests/ci-shard.sh` enforces it.
 - app-cloudflare: web and ssr apps turn remote bindings off in CI (`remoteBindings: !process.env.CI`), so an app with Workers AI no longer fails E2E asking for a Cloudflare API token. Existing apps: make the same one-line change in `vite.config.ts`.
 
 ## [1.2.0] — 2026-12-01

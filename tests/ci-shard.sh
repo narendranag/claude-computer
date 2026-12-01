@@ -143,5 +143,12 @@ else
   bad "ruby is missing: the workflow was not checked"
 fi
 
+# GitHub's hosted runners have no ripgrep, and in `if rg …; then` a missing command reads as no
+# match, so a check written with rg passes in silence. Nothing CI runs may call it (docs/CI.md, 13).
+rg_calls="$(find "$ROOT/.github/workflows" "$ROOT/lib/ci" "$ROOT/templates" "$ROOT/packs" \
+  \( -path '*/.github/workflows/*' -o -path '*/lib/ci/*' -o -path '*/templates/*/ci/*' -o -path '*/templates/scripts/*' \) \
+  -type f -exec grep -EHn '(^|[[:space:];|&(`])rg[[:space:]]' {} + 2> /dev/null | grep -Ev ':[0-9]+:[[:space:]]*#' || true)"
+is "$rg_calls" "" "nothing CI runs calls rg (the runners have none)"
+
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]
