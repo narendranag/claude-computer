@@ -222,13 +222,13 @@ PY
 }
 
 banner "(1) the pack is off: every page as before"
-for pg in / /dashboards /tasks /tasks/alpha-site /mac /sessions; do
+for pg in / /tasks /tasks/alpha-site /mac /sessions; do
   get "$pg"
   code_is 200 "$pg"
   if grep -q 'hp-\|data-hp\|/live\|Live</a>' "$OUT"; then bad "$pg has homepage-pack markup"; else ok "$pg has no homepage-pack markup"; fi
 done
 get /
-is "$(grep -o '<nav[^>]*>.*</nav>' "$OUT" | sed 's/<[^>]*>/ /g' | tr -s ' ')" " claude-computer Home Dashboards Tasks Sessions This Mac " "the nav is the five pages"
+is "$(grep -o '<nav[^>]*>.*</nav>' "$OUT" | sed 's/<[^>]*>/ /g' | tr -s ' ')" " claude-computer Home Tasks Sessions This Mac " "the nav is the four pages"
 is "$(hashes_match)" "yes" "the page's style and script are allowed by their hashes"
 is "$(grep -c 'Brains' "$OUT")" "0" "Home still has the Now card, not the brains grid"
 says "Waiting on you"
@@ -429,7 +429,7 @@ lacks 'to my own subagent'
 says 'no Claude session file matches this folder'
 says 'data-hp-refresh="30"'
 says 'Source: herdr'
-for f in /live /live.json / /dashboards /sessions; do
+for f in /live /live.json / /sessions /sessions/alpha-site; do
   get "$f"
   if grep -qF -e "$BODY" -e "$USERTEXT" -e KEY-SENTINEL "$OUT"; then bad "$f shows a message body, user text or a key"; else ok "$f shows no message body, user text or key"; fi
 done

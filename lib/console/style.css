@@ -117,3 +117,29 @@ textarea.field { resize: vertical; }
   .btn { min-height: 44px; }
   .btn.small, .task .acts .btn { min-height: 36px; }
 }
+
+/* the Sessions tab's count of open questions: amber, on every page */
+.nav .badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border: 1px solid var(--amber); border-radius: 999px; background: var(--amber-bg); color: var(--amber-ink); font-size: 11px; font-weight: 700; }
+
+/* a brain's second bar, under the top one: back, its name, then Overview, Board, Plan and Live */
+.subnav { margin-top: -8px; }
+.nav a.subnav-back { color: var(--muted); font-weight: 500; }
+.subnav-name { color: var(--ink); font-weight: 700; }
+
+/* stat tiles: a number and a word. Amber is what waits on you, red is a failure, the rest stay plain */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: 12px; margin: 0 0 16px; }
+.tile { display: block; min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); text-decoration: none; }
+a.tile:hover { background: var(--soft); }
+a.tile:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.tile[aria-current="true"] { border-color: var(--ink); }
+.tile-n { display: block; font-size: 24px; font-weight: 700; line-height: 1.15; }
+.tile-w { display: block; color: var(--muted); font-size: 12px; font-weight: 600; }
+.tile-h { display: block; margin-top: 2px; color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.tile[data-tone="amber"] { border-color: var(--amber); background: var(--amber-bg); }
+.tile[data-tone="amber"] .tile-n, .tile[data-tone="amber"] .tile-w { color: var(--amber-ink); }
+.tile[data-tone="red"] { border-color: var(--red); }
+.tile[data-tone="red"] .tile-n { color: var(--red); }
+
+/* the activity log's timeline: the kind of an event, then what it says */
+.kind { display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.row[data-done="true"] .row-main { color: var(--muted); text-decoration: line-through; }

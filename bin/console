@@ -7,9 +7,11 @@
 
 One small server, standard library only, that reads brains.toml, each brain's TASKS.md and dashboard,
 the summaries and the notify log, and draws them in the one fixed design (claude/DESIGN.md). It owns no
-data: if it is down, nothing is lost, and every file is still there. Pages: Home (/), Dashboards
-(/dashboards, /dashboards/<brain>), Tasks (/tasks, /tasks/<brain>), Sessions (/sessions), This Mac (/mac)
-and /state.json; with the homepage pack on, a richer Home and /live (packs/homepage/lib/homepage.py). Every block shows its reader's status (missing, stale, broken, newer) in place of data when
+data: if it is down, nothing is lost, and every file is still there. Pages: Home (/), Tasks (/tasks,
+/tasks/<brain>), Sessions (/sessions: the brains in play; /sessions/<brain>, /board, /plan and /live: one
+brain's overview, dashboard, plan and activity log), This Mac (/mac) and /state.json, /sessions.json; with the
+homepage pack on, a richer Home and /live (packs/homepage/lib/homepage.py). /dashboards… answers 301 to the
+matching /sessions… address. Every block shows its reader's status (missing, stale, broken, newer) in place of data when
 it is not ok. A button is one POST to /act that runs one whitelisted command (questions, tasks, session-open,
 open) and shows an Undo for 10 s; the same command is one you could type (docs/CONSOLE.md lists them).
 
@@ -25,8 +27,9 @@ Usage:
           --watch also checks the sessions every 30 s and sends `notify --urgent` once when one has been
           blocked for 5 minutes
   open    start a detached server if nothing answers on the port, wait until it does, then open PAGE in the
-          browser: home (default), dashboards, tasks, sessions, mac, dashboards/<brain> or tasks/<brain>, and live
-          with the homepage pack on. The first
+          browser: home (default), tasks, sessions, mac, sessions/<brain>[/board|/plan|/live] or tasks/<brain>, and
+          live with the homepage pack on (dashboards and dashboards/<brain> still work: they are sessions and
+          sessions/<brain>/board). The first
           time it also prints one line on how to make Home the browser's start page, by hand
   state   print what the pages are built from, with no server; --json prints all of it
   stop    stop the server that serve or open started (its pid is in $CC_STATE/console.pid)
@@ -60,6 +63,7 @@ import html
 import functools
 import hmac
 import http.client
+import importlib.machinery
 import importlib.util
 import json
 import os
@@ -77,7 +81,7 @@ import traceback
 from xml.sax.saxutils import escape as xml_escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import cc  # noqa: E402
@@ -96,9 +100,11 @@ UNDO_FOR = 10  # seconds the Undo toast stays
 BLOCKED_AFTER = 300  # seconds a session is blocked before --watch sends a notification
 LABEL = "org.claude-computer.console"  # the login job's launchd label
 TOKEN = ""  # made at each start by cmd_serve; every page carries it and /act requires it
-PAGES = ("home", "dashboards", "tasks", "sessions", "mac")
-NAV = (("Home", "/", "home"), ("Dashboards", "/dashboards", "dashboards"), ("Tasks", "/tasks", "tasks"),
-       ("Sessions", "/sessions", "sessions"), ("This Mac", "/mac", "mac"))
+PAGES = ("home", "tasks", "sessions", "mac")
+NAV = (("Home", "/", "home"), ("Tasks", "/tasks", "tasks"), ("Sessions", "/sessions", "sessions"), ("This Mac", "/mac", "mac"))
+VIEWS = ("overview", "board", "plan", "live")  # a brain's second bar
+EVENTS_SHOWN = 300  # events on a brain's Live page and in its events.json; the rest are counted
+AGENT_STALE = 6 * 3600  # an agent started longer ago than this with no end logged is not counted as running
 WORD = {"ok": "ok", "missing": "missing", "stale": "stale", "broken": "broken", "newer": "newer version"}
 PACK_PAGES = ("live",)  # pages the homepage pack adds, when it is on
 
@@ -263,9 +269,103 @@ def dashboard_view(folder: Path, t: dt.datetime) -> dict:
         "questions": [{"id": q["id"], "text": q["text"], "default": q.get("default"),
                        "default_state": q.get("default_state") or "proposed", "since": q["since"]} for q in waiting],
         "parked": len(open_qs) - len(waiting),
+        "task_counts": {k: sum(1 for x in live if x["status"] == k) for k in ("done", "in_progress", "pending", "blocked")},
+        "blockers": [{"id": x["id"], "text": x["text"], "since": x["since"]} for x in s["blockers"]],
     })
     v["group"] = "waiting" if waiting else "live" if age is not None and age <= LIVE_FOR else "earlier"
     return v
+
+
+def local_day(value, t: dt.datetime):
+    """This computer's local date of an ISO time, or None; today is local_day(t, t). A time that cannot be placed in
+    this zone (year 1 or 9999, say) has no day, so it is never today."""
+    d = value if isinstance(value, dt.datetime) else parse_iso(value)
+    try:
+        return d.astimezone().date() if d else None
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def ts_key(value) -> float:
+    """A sort key for an ISO time: seconds since the epoch, and -inf for one that is no time, so it sorts last."""
+    d = parse_iso(value)
+    try:
+        return d.timestamp() if d else float("-inf")
+    except (OverflowError, OSError, ValueError):
+        return float("-inf")
+
+
+def activity_view(folder: Path, t: dt.datetime) -> dict:
+    """A brain's .activity/events.jsonl as counts and the events themselves (oldest first, as `activity` wrote them).
+    An agent is running when its agent-start has no agent-end and began within AGENT_STALE seconds."""
+    r = safe(contracts.read_activity, folder, empty=[], label="events.jsonl")
+    evs = r.data or []
+    today = local_day(t, t)
+    opened: dict[str, dict] = {}
+    failed = 0
+    last = None
+    for ev in evs:
+        d = parse_iso(ev["ts"])
+        if d and (last is None or d > last):
+            last = d
+        if ev["kind"] == "agent-start":
+            opened[str(ev.get("actor", ""))] = ev
+        elif ev["kind"] == "agent-end":
+            opened.pop(str(ev.get("actor", "")), None)
+            failed += ev.get("status") == "fail" and local_day(ev["ts"], t) == today
+    running = [ev for ev in opened.values() if (d := parse_iso(ev["ts"])) and 0 <= (t - d).total_seconds() <= AGENT_STALE]
+    return {"status": r.status, "reason": r.reason, "ok": r.status == contracts.OK, "total": len(evs), "last": last.isoformat() if last else None,
+            "today": sum(1 for ev in evs if local_day(ev["ts"], t) == today),
+            "decisions_today": sum(1 for ev in evs if ev["kind"] == "decision" and local_day(ev["ts"], t) == today),
+            "commits_today": sum(1 for ev in evs if ev["kind"] == "commit" and local_day(ev["ts"], t) == today),
+            "agents_running": [{"id": ev.get("actor", ""), "text": ev.get("text", ""), "model": ev.get("model", ""),
+                                "role": ev.get("role", ""), "since": ev["ts"]} for ev in running],
+            "agents_failed_today": int(failed), "events": evs}
+
+
+def timeline(evs: list[dict], t: dt.datetime) -> list[dict]:
+    """The log as entries, newest first, each agent's start and end paired into one entry. An entry is the event
+    as written plus `type` (event or agent); an agent has `started`, `ended`, `state` (running, ok, fail, no end
+    logged) and the end's `end_text`, and its `ts` is the later of the two."""
+    out: list[dict] = []
+    opened: dict[str, dict] = {}
+    for ev in evs:
+        who = str(ev.get("actor", ""))
+        if ev["kind"] == "agent-start":
+            if who in opened:  # a second start with no end between: the first stays as it was
+                opened[who]["state"] = "no end logged"
+            ent = {**ev, "type": "agent", "started": ev["ts"], "ended": None, "state": "running", "end_text": ""}
+            opened[who] = ent
+            out.append(ent)
+        elif ev["kind"] == "agent-end" and who in opened:
+            ent = opened.pop(who)
+            ent.update(ts=ev["ts"], ended=ev["ts"], state="fail" if ev.get("status") == "fail" else "ok", end_text=str(ev.get("text", "")))
+        else:
+            out.append({**ev, "type": "event"})
+    for ent in opened.values():
+        d = parse_iso(ent["started"])
+        if not d or not 0 <= (t - d).total_seconds() <= AGENT_STALE:
+            ent["state"] = "no end logged"
+    out.sort(key=lambda x: ts_key(x["ts"]))
+    out.reverse()  # not sort(reverse=True): events in the same second keep the order they were written, newest first
+    return out
+
+
+@functools.lru_cache(maxsize=1)
+def activity_tool():
+    """bin/activity as a module, so the Plan page draws what `activity plan --json` prints."""
+    loader = importlib.machinery.SourceFileLoader("cc_activity", str(cc.product_path("bin", "activity")))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("cc_activity", loader))
+    loader.exec_module(mod)
+    return mod
+
+
+def plan_view(folder: Path) -> dict:
+    try:
+        return activity_tool().build_plan(folder)
+    except Exception as err:  # noqa: BLE001 - a page must still draw
+        return {"kind": "none", "columns": [], "counts": {"now": 0, "next": 0, "later": 0, "done": 0},
+                "errors": [f"plan: could not be read ({type(err).__name__})"], "unreadable": True}
 
 
 def mac_view(t: dt.datetime) -> dict:
@@ -525,16 +625,65 @@ def page_script() -> str:
     return SCRIPT + ("\n" + _PACK["js"] if homepage() else "")
 
 
-def layout(heading: str, current: str, sub: str, body: str) -> str:
+def waiting_total() -> int | None:
+    """Open questions across every brain's dashboard: the number on the Sessions tab and Home's Waiting on you.
+    None when it cannot be counted, so the tab shows no number rather than a zero."""
+    try:
+        t = now()
+        views = [dashboard_view(Path(b["dir"]), t) for b in registry()[0]]
+        return sum(len(d["questions"]) for d in views if d["status"] == contracts.OK)
+    except Exception:  # noqa: BLE001 - a page must still draw
+        return None
+
+
+def nav_html(current: str) -> str:
+    """The top bar. The Sessions tab carries an amber count of open questions when there are any."""
+    n = waiting_total()
+    out = ""
+    for label, href, key in NAV + (homepage().NAV if homepage() else ()):
+        attrs = extra = ""
+        if key == "sessions" and n:
+            attrs = f' aria-label="Sessions, {count_word(n, "question")} waiting"'
+            extra = f'<span class="badge">{n}</span>'
+        attrs += ' aria-current="page"' if key == current else ""
+        out += f'<a href="{href}"{attrs}>{label}{extra}</a>'
+    return f'<nav class="nav" aria-label="Console"><span class="nav-brand">claude-computer</span>{out}</nav>'
+
+
+def subnav(name: str, view: str) -> str:
+    """A brain's second bar: back to the list, then Overview, Board, Plan and Live."""
+    base = "/sessions/" + brain_href(name)
+    tabs = ""
+    for v in VIEWS:
+        here = ' aria-current="page"' if v == view else ""
+        tabs += f'<a href="{base}{"" if v == "overview" else "/" + v}"{here}>{v.capitalize()}</a>'
+    return (f'<nav class="nav subnav" aria-label="{e(name)}"><a class="subnav-back" href="/sessions">‹ Sessions</a>'
+            f'<span class="subnav-name">{e(name)}</span>{tabs}</nav>')
+
+
+def tile(n, word: str, href: str = "", tone: str = "", hint: str = "", here: bool = False) -> str:
+    """One stat tile: a number and a word. n is None when it was not checked (shown as a dash, never a zero).
+    The tone is amber for what waits on you and red for a failure; a caller never sets either on a zero."""
+    inner = (f'<span class="tile-n">{"–" if n is None else e(n)}</span><span class="tile-w">{e(word)}</span>'
+             + (f'<span class="tile-h">{e(hint)}</span>' if hint else ""))
+    attrs = f' data-tone="{tone}"' if tone else ""
+    if here:
+        attrs += ' aria-current="true"'
+    return f'<a class="tile" href="{e(href)}"{attrs}>{inner}</a>' if href else f'<span class="tile"{attrs}>{inner}</span>'
+
+
+def tiles(*items: str) -> str:
+    return f'<div class="tiles" role="group" aria-label="Counts">{"".join(items)}</div>'
+
+
+def layout(heading: str, current: str, sub: str, body: str, pre: str = "") -> str:
     style = page_style()
-    here = ' aria-current="page"'
-    nav = "".join(f'<a href="{href}"{here if key == current else ""}>{label}</a>' for label, href, key in NAV + (homepage().NAV if homepage() else ()))
     return (
         '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
         '<meta name="viewport" content="width=device-width, initial-scale=1">\n'
         f'<meta name="console-token" content="{e(TOKEN)}">\n'
         f"<title>{e(heading)} — console</title>\n<style>{style}</style>\n</head>\n<body>\n<div class=\"page\">\n"
-        f'<nav class="nav" aria-label="Console"><span class="nav-brand">claude-computer</span>{nav}</nav>\n'
+        f'{nav_html(current)}\n{pre}'
         f'<header class="top"><div class="heading"><h1 class="title">{e(heading)}</h1><p class="goal">{sub}</p></div></header>\n'
         f"<main>\n{body}\n</main>\n</div>\n<script>{page_script()}</script>\n</body>\n</html>\n"
     )
@@ -545,6 +694,25 @@ def page_csp() -> str:
 
 
 # ---- Home
+
+
+def ask_html(name: str, q: dict, t: dt.datetime) -> str:
+    """One open question with its proposed default and its buttons: Home's Waiting on you and a brain's Overview."""
+    label = {"hold": "needs your answer"}.get(q["default_state"], "not applied")
+    default = (f'<span class="label">Proposed default:</span> {e(q["default"])}' if q["default"]
+               else '<span class="label">No default proposed</span>')
+    qa = {"brain": name, "id": q["id"]}
+    ask_brief = brief_for(name, f"a question is waiting for me: {q['text']}" + (f" Proposed default: {q['default']}." if q["default"] else "")
+                          + " Look into it and tell me what you find.")
+    controls = acts(
+        f'<textarea class="field" rows="2" data-field="text" aria-label="Your answer to {e(q["id"])}" placeholder="Your answer"></textarea>'
+        + btn("Answer", "question.answer", qa, "primary", take="text")
+        + (btn("Accept default", "question.accept", qa) if q["default"] else "")
+        + btn("Park", "question.park", qa) + btn("Drop", "question.drop", qa)
+        + btn("Work on this", "session.open", {"brain": name, "brief": ask_brief}))
+    return (f'<div class="ask"><div class="ask-head">{status("waiting", label)}'
+            f'<span class="meta">{link("/sessions/" + brain_href(name), name)} · {e(q["id"])}</span>{when(q["since"], t)}</div>'
+            f'<p class="ask-text">{e(q["text"])}</p><p class="ask-default">{default}</p>{controls}</div>')
 
 
 def waiting_card(c: dict, t: dt.datetime) -> str:
@@ -559,23 +727,7 @@ def waiting_card(c: dict, t: dt.datetime) -> str:
             broken.append(b)
     asks.sort(key=lambda a: (a[1]["default_state"] != "hold", a[1]["since"]))
     parked = sum(b["dashboard"].get("parked", 0) for b in c["brains"])
-    inner = ""
-    for name, q in asks:
-        label = {"hold": "needs your answer"}.get(q["default_state"], "not applied")
-        default = (f'<span class="label">Proposed default:</span> {e(q["default"])}' if q["default"]
-                   else '<span class="label">No default proposed</span>')
-        qa = {"brain": name, "id": q["id"]}
-        ask_brief = brief_for(name, f"a question is waiting for me: {q['text']}" + (f" Proposed default: {q['default']}." if q["default"] else "")
-                              + " Look into it and tell me what you find.")
-        controls = acts(
-            f'<textarea class="field" rows="2" data-field="text" aria-label="Your answer to {e(q["id"])}" placeholder="Your answer"></textarea>'
-            + btn("Answer", "question.answer", qa, "primary", take="text")
-            + (btn("Accept default", "question.accept", qa) if q["default"] else "")
-            + btn("Park", "question.park", qa) + btn("Drop", "question.drop", qa)
-            + btn("Work on this", "session.open", {"brain": name, "brief": ask_brief}))
-        inner += (f'<div class="ask"><div class="ask-head">{status("waiting", label)}'
-                  f'<span class="meta">{link("/dashboards/" + brain_href(name), name)} · {e(q["id"])}</span>{when(q["since"], t)}</div>'
-                  f'<p class="ask-text">{e(q["text"])}</p><p class="ask-default">{default}</p>{controls}</div>')
+    inner = "".join(ask_html(name, q, t) for name, q in asks)
     if not asks:
         if readable == 0:
             inner += problem("no dashboard could be read, so no question was listed", contracts.MISSING, "")
@@ -608,7 +760,7 @@ def dashboard_line(name: str, d: dict, t: dt.datetime) -> str:
         return f'<p class="row-sub">{status("missing")} no dashboard</p>'
     if d["status"] not in (contracts.OK,):
         return problem("dashboard", d["status"], d["reason"])
-    title = link("/dashboards/" + brain_href(name), d["title"]) if d["page"] else e(d["title"])
+    title = link("/sessions/" + brain_href(name) + "/board", d["title"]) if d["page"] else e(d["title"])
     p = d["progress"]
     bar = f'<progress class="bar" max="{p["total"]}" value="{p["done"]}"></progress> ' if p["total"] else ""
     tasks = f'{bar}{p["done"]} of {count_word(p["total"], "task")} done' if p["total"] else "no tasks"
@@ -703,43 +855,6 @@ def page_home(c: dict, t: dt.datetime) -> str:
     return layout("Home", "home", sub, f'<div class="stack">{lead}{body}</div>')
 
 
-# ---- Dashboards
-
-
-def page_dashboards(c: dict, t: dt.datetime) -> str:
-    groups = {"waiting": ("Waiting on you", []), "live": ("Live: updated in the last 36 h", []), "earlier": ("Earlier", []),
-              "unreadable": ("Could not be read", [])}
-    none = []
-    for b in c["brains"]:
-        d = b["dashboard"]
-        (none if d["group"] == "none" else groups[d["group"]][1]).append(b)
-    inner = ""
-    for key, (label, rows) in groups.items():
-        if not rows:
-            continue
-        inner += f'<h3 class="group-head">{e(label)}</h3><ul class="rows">'
-        for b in rows:
-            d, name = b["dashboard"], b["name"]
-            if d["group"] == "unreadable":
-                inner += f'<li class="row"><span class="row-main">{e(name)}</span><span class="row-sub">{status(d["status"])} {e(d["reason"])}</span></li>'
-                continue
-            title = link("/dashboards/" + brain_href(name), d["title"]) if d["page"] else f'{e(d["title"])} <span class="meta">(page not rendered)</span>'
-            p = d["progress"]
-            sub = f'{p["done"]} of {count_word(p["total"], "task")} done' if p["total"] else "no tasks"
-            if d["questions"]:
-                sub += f' · {count_word(len(d["questions"]), "question")} waiting'
-            inner += (f'<li class="row"><span class="row-main">{title} <span class="meta">{e(name)}</span></span>'
-                      f'<span class="row-sub">{sub}</span>{when(d["updated"], t)}</li>')
-        inner += "</ul>"
-    if not inner:
-        inner = problem("no brain has a dashboard yet", contracts.MISSING, "start one with `dashboard init`")
-    if none:
-        inner += ('<h3 class="group-head">No dashboard</h3><p class="row-sub">'
-                  + ", ".join(e(b["name"]) for b in none) + "</p>")
-    sub = f"{count_word(len(c['brains']), 'brain')}, each with the dashboard in its own folder"
-    return layout("Dashboards", "dashboards", sub, card("Every brain's dashboard", inner))
-
-
 # ---- Tasks
 
 
@@ -805,44 +920,359 @@ def page_tasks(c: dict, name: str) -> str | None:
     return layout(name, "tasks", sub, f'<div class="cols">{cols}</div>{foot}')
 
 
-# ---- Sessions
+# ---- Sessions: the brains in play, and one brain's Overview, Board, Plan and Live
 
 STATE_SHOWN = {"blocked": ("waiting", "blocked"), "working": ("ok", "working"), "idle": ("idle", "idle"), "unknown": ("unknown", "state unknown")}
 STATE_ORDER = {"blocked": 0, "working": 1, "unknown": 2, "idle": 3}
+GROUPS = (("working", "Working"), ("waiting", "Waiting on you"), ("quiet", "Quiet today"), ("unreadable", "Could not be read"))
+NO_BACKEND = ("No session backend: herdr is not answering and no tmux server is running, so running sessions cannot be listed. "
+              "Brains are grouped by their dashboards and logs alone.")
 
 
-def page_sessions(t: dt.datetime) -> str:
-    info = sessions.list_sessions(registry()[0])
-    rows = info["sessions"]
-    if info["backend"] == "none":
-        inner = (f'<p class="problem">{status("missing", "not checked")} No session backend: herdr is not answering and no tmux server '
-                 "is running, so running sessions cannot be listed.</p>")
+def source(text: str) -> str:
+    return f'<p class="note">From <span class="mono">{e(text)}</span>.</p>'
+
+
+def sessions_data(t: dt.datetime) -> dict:
+    """Every brain with its running sessions, dashboard and activity log, and the group it is listed under:
+    working (a session runs in its folder), else waiting (open questions), else quiet (its dashboard or log was
+    updated today), else unreadable (its dashboard cannot be read), else none (not listed)."""
+    brains, reg = registry()
+    info = sessions.list_sessions(brains)
+    known = info["backend"] != "none" and not info["error"]
+    by: dict[str, list] = {}
+    loose = []
+    for s in info["sessions"]:
+        (by.setdefault(s["brain"], []) if s["brain"] else loose).append(s)
+    today = local_day(t, t)
+    rows = []
+    for b in brains:
+        folder = Path(b["dir"])
+        d, a = dashboard_view(folder, t), activity_view(folder, t)
+        ss = sorted(by.get(b["name"], []), key=lambda x: STATE_ORDER.get(x["state"], 2))
+        waiting = len(d["questions"]) if d["status"] == contracts.OK else 0
+        times = [x for x in (parse_iso(d.get("updated")), parse_iso(a["last"])) if x]
+        last = max(times) if times else None
+        group = ("working" if ss else "waiting" if waiting else "quiet" if last and local_day(last, t) == today
+                 else "unreadable" if d["status"] not in (contracts.OK, contracts.MISSING) else "")
+        rows.append({"name": b["name"], "note": b["note"], "group": group, "sessions": ss, "waiting": waiting, "d": d, "a": a,
+                     "last": last.isoformat() if last else None})
+    in_group = {k: [r for r in rows if r["group"] == k] for k, _ in GROUPS}
+    in_group["working"].sort(key=lambda r: (not any(s["state"] == "blocked" for s in r["sessions"]), r["name"]))
+    in_group["waiting"].sort(key=lambda r: (-r["waiting"], r["name"]))
+    in_group["quiet"].sort(key=lambda r: (-ts_key(r["last"] or t.isoformat()), r["name"]))
+    logs = [r["a"] for r in rows if r["a"]["ok"]]  # only a log that was read whole gives a number
+    unread = sum(1 for r in rows if r["a"]["status"] not in (contracts.OK, contracts.MISSING))
+    return {"backend": info["backend"], "error": info["error"], "known": known, "registry": reg, "rows": rows, "groups": in_group,
+            "loose": loose, "sessions": info["sessions"], "listed": sum(len(v) for k, v in in_group.items() if k != "unreadable"),
+            "waiting": sum(r["waiting"] for r in rows), "logs": len(logs), "unread": unread,
+            "agents": sum(len(a["agents_running"]) for a in logs), "failed": sum(a["agents_failed_today"] for a in logs),
+            "quieter": sum(1 for r in rows if not r["group"])}
+
+
+FILTERS = {"waiting": ("Waiting on you", lambda r: r["waiting"] > 0), "working": ("Working", lambda r: bool(r["sessions"])),
+           "quiet": ("Quiet today", lambda r: r["group"] == "quiet"), "agents": ("Agents running", lambda r: r["a"]["ok"] and bool(r["a"]["agents_running"]))}
+
+
+def sessions_tiles(data: dict, show: str = "") -> str:
+    w = data["waiting"]
+    return tiles(
+        tile(w, "waiting", "/sessions?show=waiting", "amber" if w else "", here=show == "waiting"),
+        tile(data["listed"], "in play", "/sessions", here=not show),
+        tile(len(data["groups"]["working"]) if data["known"] else None, "working", "/sessions?show=working",
+             hint="" if data["known"] else "no backend", here=show == "working"),
+        tile(len(data["groups"]["quiet"]), "quiet today", "/sessions?show=quiet", here=show == "quiet"),
+        tile(data["agents"] if data["logs"] else None, "agents", "/sessions?show=agents", "red" if data["failed"] else "",
+             hint="; ".join(x for x in (f"{data['failed']} failed today" if data["failed"] else "",
+                                        count_word(data["unread"], "log") + " not read" if data["unread"] else "",
+                                        "no logs" if not data["logs"] and not data["unread"] else "") if x), here=show == "agents"))
+
+
+def state_chips(r: dict) -> str:
+    if not r["sessions"]:
+        return '<span class="meta">no session running</span>'
+    chips = []
+    for st in STATE_ORDER:
+        n = sum(1 for s in r["sessions"] if s["state"] == st)
+        if n:
+            key, word = STATE_SHOWN[st]
+            chips.append(status(key, word + (f" ×{n}" if n > 1 else "")))
+    return " ".join(chips)
+
+
+def session_row(r: dict, known: bool, t: dt.datetime) -> str:
+    d, a = r["d"], r["a"]
+    bits = [state_chips(r)] if known else []
+    if d["status"] == contracts.OK:
+        p = d["progress"]
+        bits.append(f'{e(d["title"])} · ' + (f'{p["done"]} of {count_word(p["total"], "task")} done' if p["total"] else "no tasks"))
+    elif d["status"] == contracts.MISSING:
+        bits.append("no dashboard")
     else:
-        groups: dict[str, list] = {}
-        for s in rows:
-            groups.setdefault(s["brain"], []).append(s)
-        order = sorted(groups, key=lambda k: (not any(x["state"] == "blocked" for x in groups[k]), k == "", k))
-        inner = ""
-        for k in order:
-            inner += f'<h3 class="group-head">{e(k) if k else "Other folders"}</h3><ul class="rows">'
-            for s in sorted(groups[k], key=lambda x: (STATE_ORDER.get(x["state"], 2), x["folder"])):
-                st, word = STATE_SHOWN.get(s["state"], STATE_SHOWN["unknown"])
-                inner += (f'<li class="row"><span class="row-main">{e(s["folder"] or "(folder unknown)")} '
-                          f'<span class="meta">{e(s["name"])} · {e(s["id"])}</span></span><span class="row-time">{status(st, word)}</span></li>')
-            inner += "</ul>"
-        if info["error"]:
-            inner += problem("the session list", contracts.BROKEN, info["error"])
-        elif not rows:
-            inner += '<p class="empty">No Claude session is running.</p>'
-        if info["backend"] == "tmux":
-            inner += '<p class="note">tmux cannot say whether a session is working or blocked, so none is shown as blocked.</p>'
-    cost = sessions.cost_today(t.astimezone().date().isoformat())
+        bits.append(f'{status(d["status"])} {e(d["reason"])}')
+    if r["waiting"]:
+        bits.append(status("waiting", count_word(r["waiting"], "question") + " waiting"))
+    if a["ok"] and a["today"]:
+        bits.append(f'{count_word(a["today"], "event")} today')
+    elif a["status"] in (contracts.BROKEN, contracts.NEWER):
+        bits.append(f'{status(a["status"])} activity log')
+    if a["ok"] and a["agents_running"]:
+        bits.append(count_word(len(a["agents_running"]), "agent") + " running")
+    note = f' <span class="meta">{e(r["note"])}</span>' if r["note"] else ""
+    return (f'<li class="row"><span class="row-main"><a class="dash-link" href="/sessions/{brain_href(r["name"])}">{e(r["name"])}</a>{note}</span>'
+            f'<span class="row-sub">{" · ".join(bits)}</span>{when(r["last"], t) if r["last"] else ""}</li>')
+
+
+def page_sessions(t: dt.datetime, show: str = "") -> str:
+    data = sessions_data(t)
+    known, groups = data["known"], data["groups"]
+    cards = ""
+    if show in FILTERS:
+        label, keep = FILTERS[show]
+        rows = [r for r in data["rows"] if keep(r)]
+        inner = f'<p class="note">Showing {e(label.lower())}. {link("/sessions", "Show every brain in play")}</p>'
+        inner += ('<ul class="rows">' + "".join(session_row(r, known, t) for r in rows) + "</ul>") if rows else f'<p class="empty">No brain is {e(label.lower())}.</p>'
+        cards += card(label, inner, f'<span class="count">{len(rows)}</span>')
+    else:
+        for key, label in GROUPS:
+            rows = groups[key]
+            if key == "working" and not known:
+                reason = NO_BACKEND if data["backend"] == "none" else f"The session list failed: {data['error']}."
+                cards += card(label, f'<p class="problem">{status("missing", "not checked")} {e(reason)}</p>')
+            elif rows:
+                inner = '<ul class="rows">' + "".join(session_row(r, known, t) for r in rows) + "</ul>"
+                cards += card(label, inner, f'<span class="count">{len(rows)}</span>')
+        if not data["listed"] and not groups["unreadable"]:
+            cards += card("In play", '<p class="empty">No brain has a session, a question or an update from today.</p>')
+        if data["quieter"]:
+            cards += f'<p class="note">{count_word(data["quieter"], "brain")} quieter than that: no session, question or update today, so not listed.</p>'
+    if data["loose"]:
+        loose = "".join(f'<li class="row"><span class="row-main">{e(s["folder"] or "(folder unknown)")} <span class="meta">{e(s["name"])} · {e(s["id"])}</span></span>'
+                        f'<span class="row-time">{status(*STATE_SHOWN.get(s["state"], STATE_SHOWN["unknown"]))}</span></li>' for s in data["loose"])
+        cards += card("Outside every brain", f'<ul class="rows">{loose}</ul>', f'<span class="count">{len(data["loose"])}</span>')
+    if data["error"]:
+        cards += problem("the session list", contracts.BROKEN, data["error"])
+    if data["backend"] == "tmux":
+        cards += '<p class="note">tmux cannot say whether a session is working or blocked, so none is shown as blocked.</p>'
+    if data["registry"].status != contracts.OK:
+        cards = problem("brains.toml", data["registry"].status, data["registry"].reason) + cards
+    cards += source(".dashboard/state.json and .activity/events.jsonl in each brain, and " + (data["backend"] if known else "the session backend"))
+    cost = sessions.cost_today(local_day(t, t).isoformat())
     if cost["status"] == "ok":
         spend = f'<p class="row-sub">Today: ${cost["cost"]:.2f}, from ccusage (the API-equivalent price of what was used).</p>'
     else:
         spend = f'<p class="row-sub">{status("missing", "not checked")} Cost not checked: {e(cost["reason"])}.</p>'
-    sub = f"{info['backend']} · {count_word(len(rows), 'session')}" if info["backend"] != "none" else "no backend"
-    return layout("Sessions", "sessions", sub, f'<div class="stack">{card("Running now", inner)}{card("Cost today", spend)}</div>')
+    sub = f"{data['backend']} · {count_word(len(data['sessions']), 'session')}" if data["backend"] != "none" else "no backend"
+    return layout("Sessions", "sessions", sub, f'{sessions_tiles(data, show)}<div class="stack">{cards}{card("Cost today", spend)}</div>')
+
+
+def sessions_json(t: dt.datetime) -> dict:
+    data = sessions_data(t)
+    return {"generated": t.isoformat(), "backend": data["backend"], "error": data["error"], "waiting": data["waiting"],
+            "running_known": data["known"], "in_play": data["listed"], "quieter": data["quieter"], "agents": data["agents"] if data["logs"] else None,
+            "agents_failed_today": data["failed"], "logs_unreadable": data["unread"],
+            "rows": [{"brain": r["name"], "group": r["group"] or None, "sessions": [{"id": s["id"], "state": s["state"]} for s in r["sessions"]],
+                      "waiting": r["waiting"], "dashboard": r["d"]["status"], "title": r["d"].get("title"), "progress": r["d"].get("progress"),
+                      "updated": r["d"].get("updated"), "last": r["last"], "activity": r["a"]["status"], "events_today": r["a"]["today"] if r["a"]["ok"] else None,
+                      "agents_running": len(r["a"]["agents_running"]) if r["a"]["ok"] else None} for r in data["rows"]]}
+
+
+def find_brain(name: str) -> dict | None:
+    return next((b for b in registry()[0] if b["name"] == name), None)
+
+
+def event_row(ent: dict, t: dt.datetime) -> str:
+    ref = ""
+    if ent.get("link"):
+        ref = f' {link(ent["link"], "link")}' if web_url(str(ent["link"])) else f' <span class="mono">{e(ent["link"])}</span>'
+    text = e(str(ent.get("text", ""))[:400])
+    meta = " · ".join(e(x) for x in (ent.get("actor"), ent.get("phase"), ent.get("milestone")) if x)
+    if ent["type"] == "agent":
+        key, word = {"running": ("ok", "running"), "ok": ("idle", "finished"), "fail": ("fail", "failed")}.get(ent["state"], ("missing", "no end logged"))
+        a, b = parse_iso(ent["started"]), parse_iso(ent["ended"])
+        secs = max(int((b - a).total_seconds()), 0) if a and b else None
+        took = "" if secs is None else f" in {secs} s" if secs < 60 else f" in {secs // 60} min"
+        who = " · ".join(e(x) for x in (ent.get("role"), ent.get("model"), ent.get("actor")) if x)
+        end = f" Ended: {e(str(ent['end_text'])[:400])}" if ent.get("end_text") else ""
+        return (f'<li class="row"><span class="row-main"><span class="kind">agent</span> {text}{ref}</span>'
+                f'<span class="row-sub">{status(key, word + took)} {who}{end}</span>{when(ent["ts"], t)}</li>')
+    fail = f'{status("fail", "failed")} ' if ent.get("status") == "fail" else ""
+    return (f'<li class="row"><span class="row-main"><span class="kind">{e(ent["kind"])}</span> {fail}{text}{ref}</span>'
+            + (f'<span class="row-sub">{meta}</span>' if meta else "") + f'{when(ent["ts"], t)}</li>')
+
+
+def log_hint(a: dict) -> str:
+    """The small line under a tile that is a dash because the log was not read whole: why."""
+    if a["ok"]:
+        return ""
+    return "no log" if a["status"] == contracts.MISSING else f'log {WORD.get(a["status"], a["status"])}'
+
+
+def log_problem(a: dict, name: str) -> str:
+    """What to say when the brain's activity log is not simply there."""
+    if a["status"] == contracts.MISSING:
+        return (f'<p class="problem">{status("missing", "no log")} This brain has no activity log yet: <span class="mono">activity now "…"</span> '
+                f'in its folder starts <span class="mono">.activity/events.jsonl</span>.</p>')
+    if a["status"] != contracts.OK:
+        return problem("the activity log", a["status"], a["reason"])
+    return ""
+
+
+def page_overview(b: dict, t: dt.datetime) -> str:
+    name, folder = b["name"], Path(b["dir"])
+    d, a, tv = dashboard_view(folder, t), activity_view(folder, t), tasks_view(folder)
+    info = sessions.list_sessions(registry()[0])
+    mine = sorted((s for s in info["sessions"] if s["brain"] == name), key=lambda x: STATE_ORDER.get(x["state"], 2))
+    base = "/sessions/" + brain_href(name)
+    ok = d["status"] == contracts.OK
+    w, nb = (len(d["questions"]), len(d["blockers"])) if ok else (None, None)
+    has_log, lh = a["ok"], log_hint(a)
+    top = tiles(
+        tile(w, "waiting", "#waiting", "amber" if w else "", hint="" if ok else "no dashboard"),
+        tile(tv["counts"]["open"] if tv.get("counts") else None, "open tasks", base + "/plan", hint="" if tv.get("counts") else "no TASKS.md"),
+        tile(a["today"] if has_log else None, "events today", base + "/live", hint=lh),
+        tile(len(a["agents_running"]) if has_log else None, "agents running", base + "/live?kind=agent", "red" if has_log and a["agents_failed_today"] else "",
+             hint=f'{a["agents_failed_today"]} failed today' if has_log and a["agents_failed_today"] else lh),
+        tile(nb, "blockers", base + "/board", "red" if nb else "", hint="" if ok else "no dashboard"))
+    if ok:
+        asks = "".join(ask_html(name, q, t) for q in d["questions"]) or '<p class="empty">Nothing is waiting on you here.</p>'
+        if d["parked"]:
+            asks += f'<p class="note">{count_word(d["parked"], "question")} parked, not listed.</p>'
+    else:
+        asks = problem("dashboard", d["status"], d["reason"]) if d["status"] != contracts.MISSING else \
+            '<p class="problem">' + status("missing", "no dashboard") + ' This brain has none yet: <span class="mono">dashboard init</span> starts one.</p>'
+    count = f'<span class="count">{w}</span>' if w else ""
+    waiting = f'<div id="waiting">{card("Waiting on you", asks + source(".dashboard/state.json"), count)}</div>'
+    recent = log_problem(a, name)
+    ents = timeline(a["events"], t)[:10]
+    if ents:
+        recent += '<ul class="rows">' + "".join(event_row(x, t) for x in ents) + "</ul>"
+        recent += f'<p class="note">{link(base + "/live", "Everything in the log")}</p>'
+    elif a["status"] == contracts.OK:
+        recent += '<p class="empty">The log has no events yet.</p>'
+    recent_card = card("Latest events", recent + source(".activity/events.jsonl"))
+    if not info["backend"] == "none" and not info["error"]:
+        run = ("".join(f'<li class="row"><span class="row-main">{e(s["folder"] or "(folder unknown)")} <span class="meta">{e(s["name"])} · {e(s["id"])}</span></span>'
+                       f'<span class="row-time">{status(*STATE_SHOWN.get(s["state"], STATE_SHOWN["unknown"]))}</span></li>' for s in mine))
+        run = f'<ul class="rows">{run}</ul>' if run else '<p class="empty">No Claude session is running in this brain.</p>'
+        src = info["backend"]
+    else:
+        run = f'<p class="problem">{status("missing", "not checked")} {e(NO_BACKEND if info["backend"] == "none" else info["error"])}</p>'
+        src = "the session backend"
+    if a["ok"] and a["agents_running"]:
+        run += '<h3 class="group-head">Agents running</h3><ul class="rows">' + "".join(
+            f'<li class="row"><span class="row-main">{e(x["text"][:200])}</span><span class="row-sub">{" · ".join(e(y) for y in (x["role"], x["model"], x["id"]) if y)}</span>{when(x["since"], t)}</li>'
+            for x in a["agents_running"]) + "</ul>"
+    run_card = card("Running now", run + source(src + (" and .activity/events.jsonl" if a["ok"] and a["agents_running"] else "")))
+    dash = ""
+    if ok:
+        p = d["progress"]
+        bar = f'<progress class="bar" max="{p["total"]}" value="{p["done"]}"></progress> ' if p["total"] else ""
+        dash += (f'<p class="row-sub">{link(base + "/board", d["title"])} · {bar}' + (f'{p["done"]} of {count_word(p["total"], "task")} done' if p["total"] else "no tasks")
+                 + f' · updated {when(d["updated"], t, "meta")}</p>')
+        if d["goal"]:
+            dash += f'<p class="row-sub">{e(d["goal"])}</p>'
+        for x in d["blockers"]:
+            dash += f'<p class="problem">{status("fail", "blocker")} {e(x["text"])}</p>'
+        dash += source(".dashboard/state.json")
+        dash_card = card("Dashboard", dash)
+    else:
+        dash_card = ""
+    body = f'{top}<div class="stack">{waiting}<div class="split"><div>{recent_card}</div><div>{run_card}{dash_card}</div></div></div>'
+    return layout(name, "sessions", e(b["note"] or b["kind"]), body, subnav(name, "overview") + "\n")
+
+
+def page_plan(b: dict, t: dt.datetime) -> str:
+    name, folder = b["name"], Path(b["dir"])
+    plan = plan_view(folder)
+    c = plan["counts"]
+    has = plan["kind"] == "tasks"
+    top = tiles(tile(c["now"] if has else None, "now", "#now" if has else ""), tile(c["next"] if has else None, "next", "#next" if has else ""),
+                tile(c["later"] if has else None, "later", "#later" if has else ""), tile(c["done"] if has else None, "done"),
+                tile(len(plan["errors"]), "problems", "#problems" if plan["errors"] else "", "red" if plan["errors"] else ""))
+    cols = ""
+    for col in plan["columns"]:
+        rows = ""
+        for i in col["items"]:
+            due = f'<span class="row-time">due {e(i["due"])}</span>' if i["due"] else ""
+            rows += f'<li class="row" data-done="{"true" if i["status"] == "done" else "false"}"><span class="row-main">{e(i["text"])}</span>{due}</li>'
+        inner = f'<ul class="rows">{rows}</ul>' if rows else f'<p class="empty">Nothing in {e(col["name"])}.</p>'
+        count = f'<span class="count">{len(col["items"])}</span>'
+        cols += f'<div id="{col["name"].lower()}">{card(col["name"], inner, count)}</div>'
+    probs = "".join(problem("TASKS.md", contracts.BROKEN, x) for x in plan["errors"])
+    if has:
+        body = f'{top}<div class="stack"><div class="cols">{cols}</div>'
+        if probs:
+            body += f'<div id="problems">{card("Problems", probs)}</div>'
+        body += (f'<p class="note">From <span class="mono">TASKS.md</span>, as <span class="mono">activity plan --json</span> prints it: Now, Next and Later, '
+                 f'with {count_word(c["done"], "task")} done. {link("/tasks/" + brain_href(name), "Add, move and tick tasks on the Tasks page")}.</p></div>')
+    else:
+        what = (f'<p class="problem">{status("missing", "no TASKS.md")} This brain has no TASKS.md, so it has no plan.</p>' if not plan["errors"]
+                else probs)
+        body = f'{top}<div class="stack">{card("Plan", what)}</div>'
+    return layout(name, "sessions", e(b["note"] or b["kind"]), body, subnav(name, "plan") + "\n")
+
+
+KIND_FILTERS = {"decision": lambda x: x["kind"] == "decision", "commit": lambda x: x["kind"] == "commit", "agent": lambda x: x["type"] == "agent",
+                "failed": lambda x: x["type"] == "agent" and x["state"] == "fail" or x.get("status") == "fail"}
+
+
+def events_json(b: dict, t: dt.datetime) -> dict:
+    a = activity_view(Path(b["dir"]), t)
+    ents = timeline(a["events"], t)
+    return {"brain": b["name"], "status": a["status"], "reason": a["reason"], "total": a["total"], "shown": min(len(ents), EVENTS_SHOWN),
+            "today": a["today"] if a["ok"] else None, "agents_running": len(a["agents_running"]) if a["ok"] else None,
+            "agents_failed_today": a["agents_failed_today"] if a["ok"] else None, "items": ents[:EVENTS_SHOWN]}
+
+
+def page_live(b: dict, t: dt.datetime, kind: str = "") -> str:
+    name = b["name"]
+    a = activity_view(Path(b["dir"]), t)
+    base = "/sessions/" + brain_href(name)
+    has = a["ok"]
+    top = tiles(
+        tile(a["today"] if has else None, "events today", base + "/live", here=not kind, hint=log_hint(a)),
+        tile(a["decisions_today"] if has else None, "decisions today", base + "/live?kind=decision", here=kind == "decision"),
+        tile(a["commits_today"] if has else None, "commits today", base + "/live?kind=commit", here=kind == "commit"),
+        tile(len(a["agents_running"]) if has else None, "agents running", base + "/live?kind=agent", here=kind == "agent"),
+        tile(a["agents_failed_today"] if has else None, "failed today", base + "/live?kind=failed", "red" if has and a["agents_failed_today"] else "", here=kind == "failed"))
+    inner = log_problem(a, name)
+    ents = timeline(a["events"], t)
+    if kind in KIND_FILTERS:
+        ents = [x for x in ents if KIND_FILTERS[kind](x)]
+        inner += f'<p class="note">Showing {e(kind)} entries only. {link(base + "/live", "Show everything")}</p>'
+    if ents:
+        inner += '<ul class="rows" id="timeline">' + "".join(event_row(x, t) for x in ents[:EVENTS_SHOWN]) + "</ul>"
+        if len(ents) > EVENTS_SHOWN:
+            inner += f'<p class="note">{len(ents) - EVENTS_SHOWN} older entries not shown.</p>'
+    elif a["status"] == contracts.OK:
+        inner += '<p class="empty">Nothing in the log matches.</p>' if kind else '<p class="empty">The log has no events yet.</p>'
+    inner += source(".activity/events.jsonl") + f'<p class="note">The same entries as JSON: {link(base + "/events.json", "events.json")}.</p>'
+    return layout(name, "sessions", e(b["note"] or b["kind"]), f'{top}<div class="stack">{card("Timeline, newest first", inner)}</div>', subnav(name, "live") + "\n")
+
+
+def board_tiles(b: dict, t: dt.datetime) -> str:
+    d = dashboard_view(Path(b["dir"]), t)
+    base = "/sessions/" + brain_href(b["name"])
+    ok = d["status"] == contracts.OK
+    c = d.get("task_counts", {})
+    w, nb = (len(d["questions"]), len(d["blockers"])) if ok else (None, None)
+    hint = "" if ok else "no dashboard"
+    return tiles(tile(c.get("done") if ok else None, "done", hint=hint), tile(c.get("in_progress") if ok else None, "in progress", hint=hint),
+                 tile(c.get("pending") if ok else None, "to do", hint=hint), tile(w, "waiting", f"{base}#waiting", "amber" if w else "", hint=hint),
+                 tile(nb, "blockers", tone="red" if nb else "", hint=hint))
+
+
+def board_chrome(b: dict, t: dt.datetime) -> str:
+    """What the Board adds above the brain's own dashboard page: the top bar, the brain's bar and the tiles."""
+    return nav_html("sessions") + "\n" + subnav(b["name"], "board") + "\n" + board_tiles(b, t) + "\n"
+
+
+def page_board_missing(b: dict, t: dt.datetime, why: str) -> str:
+    inner = (f'<p class="problem">{status("missing", "no dashboard")} {e(why)} <span class="mono">dashboard init</span> in the brain\'s folder starts one.</p>'
+             + source(".dashboard/index.html"))
+    return layout(b["name"], "sessions", e(b["note"] or b["kind"]), board_tiles(b, t) + f'<div class="stack">{card("Dashboard", inner)}</div>',
+                  subnav(b["name"], "board") + "\n")
 
 
 # ---- This Mac
@@ -1250,34 +1680,68 @@ class Handler(BaseHTTPRequestHandler):
             return self.not_found()
         inner = raw.strip("/")
         parts = [unquote(p) for p in inner.split("/")] if inner else []
+        query = parse_qs(urlsplit(self.path).query)
         t = now()
-        if parts == ["sessions"]:
-            return self.page(200, page_sessions(t))
+        if parts and parts[0] == "sessions":
+            return self.route_sessions(parts[1:], query, t)
+        if parts == ["sessions.json"]:
+            return self.respond(200, (json.dumps(sessions_json(t), indent=2, ensure_ascii=False) + "\n").encode("utf-8"), "application/json; charset=utf-8")
+        if parts and parts[0] == "dashboards" and len(parts) <= 2:  # Dashboards became Sessions
+            qs = urlsplit(self.path).query
+            qs = "?" + qs if qs else ""
+            if len(parts) == 1:
+                return self.redirect("/sessions" + qs)
+            if find_brain(parts[1]):
+                return self.redirect("/sessions/" + brain_href(parts[1]) + "/board" + qs)
+            return self.not_found("There is no brain by that name.")
         hp = homepage()
         if hp and (hit := hp.route(sys.modules[__name__], parts, t)) is not None:
             return self.respond(200, hit[1].encode("utf-8"), hit[0])
-        if parts == [] or parts == ["dashboards"] or parts == ["tasks"] or parts == ["mac"] or parts == ["state.json"]:
+        if parts == [] or parts == ["tasks"] or parts == ["mac"] or parts == ["state.json"]:
             c = collect()
             if not parts:
                 return self.page(200, page_home(c, t))
             if parts == ["state.json"]:
                 return self.respond(200, (json.dumps(c, indent=2, ensure_ascii=False) + "\n").encode("utf-8"),
                                     "application/json; charset=utf-8")
-            return self.page(200, {"dashboards": lambda: page_dashboards(c, t), "tasks": lambda: page_tasks_index(c),
-                                   "mac": lambda: page_mac(c, t)}[parts[0]]())
+            return self.page(200, {"tasks": lambda: page_tasks_index(c), "mac": lambda: page_mac(c, t)}[parts[0]]())
         if parts == ["favicon.ico"]:
             return self.respond(204, b"")
         if len(parts) == 2 and parts[0] == "tasks":
             text = page_tasks(collect(), parts[1])
             return self.page(200, text) if text is not None else self.not_found("There is no brain by that name.")
-        if len(parts) == 2 and parts[0] == "dashboards":
-            return self.serve_dashboard(parts[1])
         self.not_found()
 
-    def serve_dashboard(self, name: str):
-        brain = next((b for b in registry()[0] if b["name"] == name), None)
-        if brain is None:
+    def redirect(self, where: str):
+        self.respond(301, b"", extra=(("Location", where),))
+
+    def route_sessions(self, rest: list[str], query: dict, t: dt.datetime):
+        """/sessions, then /sessions/<brain> and its /board, /plan, /live, /events.json and /plan.json."""
+        if not rest:
+            show = (query.get("show") or [""])[0]
+            return self.page(200, page_sessions(t, show if show in FILTERS else ""))
+        b = find_brain(rest[0])
+        if b is None or len(rest) > 2:
             return self.not_found("There is no brain by that name.")
+        view = rest[1] if len(rest) == 2 else "overview"
+        if view == "overview":
+            return self.page(200, page_overview(b, t))
+        if view == "board":
+            return self.serve_board(b, t)
+        if view == "plan":
+            return self.page(200, page_plan(b, t))
+        if view == "live":
+            kind = (query.get("kind") or [""])[0]
+            return self.page(200, page_live(b, t, kind if kind in KIND_FILTERS else ""))
+        if view == "events.json":
+            return self.respond(200, (json.dumps(events_json(b, t), indent=2, ensure_ascii=False) + "\n").encode("utf-8"), "application/json; charset=utf-8")
+        if view == "plan.json":
+            return self.respond(200, (json.dumps(plan_view(Path(b["dir"])), indent=2, ensure_ascii=False) + "\n").encode("utf-8"), "application/json; charset=utf-8")
+        self.not_found()
+
+    def serve_board(self, brain: dict, t: dt.datetime):
+        """The brain's .dashboard/index.html as dashboard wrote it, with the console's bars and tiles added above its
+        header. Only whole elements are added (a style block, then the bars), so what the page says is unchanged."""
         folder = Path(brain["dir"])
         try:
             page = (folder / ".dashboard" / "index.html").resolve(strict=True)
@@ -1285,7 +1749,12 @@ class Handler(BaseHTTPRequestHandler):
                 raise OSError("not servable")
             text = page.read_bytes().decode("utf-8")
         except (OSError, UnicodeDecodeError):
-            return self.not_found("This brain has no dashboard page to show.")
+            return self.page(200, page_board_missing(brain, t, "This brain has no dashboard page to show."))
+        css = cc.product_path("lib", "console", "style.css").read_text(encoding="utf-8").strip()
+        m = re.search(r'<div class="page"[^>]*>', text)
+        if m and "</head>" in text:
+            text = text[:m.end()] + "\n" + board_chrome(brain, t) + text[m.end():]
+            text = text.replace("</head>", f"<style>{css}</style>\n</head>", 1)
         # the page keeps its own Content-Security-Policy; this one says the same, by hash, in the header
         styles = re.findall(r"<style(?:\s[^>]*)?>(.*?)</style>", text, re.S | re.I)
         scripts = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", text, re.S | re.I)
@@ -1423,12 +1892,18 @@ def watch_loop() -> None:
 
 
 def page_path(page: str | None) -> str:
+    """The address `console open PAGE` opens. dashboards and dashboards/<brain> are the old names of sessions and
+    sessions/<brain>/board."""
     if not page or page == "home":
         return "/"
-    m = re.fullmatch(r"([a-z]+)(?:/([A-Za-z0-9][A-Za-z0-9._-]{0,63}))?", page.strip("/"))
-    if not m or m.group(1) not in PAGES + (PACK_PAGES if homepage() else ()) or m.group(1) == "home" or (m.group(2) and m.group(1) not in ("dashboards", "tasks")):
-        die(cc.EX_USAGE, f"PAGE {page!r}: one of {', '.join(PAGES)}, dashboards/<brain> or tasks/<brain>")
-    return "/" + m.group(0)
+    m = re.fullmatch(r"([a-z]+)(?:/([A-Za-z0-9][A-Za-z0-9._-]{0,63}))?(?:/(board|plan|live))?", page.strip("/"))
+    top, brain, view = (m.group(1), m.group(2), m.group(3)) if m else ("", None, None)
+    if top == "dashboards":
+        top, view = "sessions", view or ("board" if brain else None)
+    if (not m or top not in PAGES + (PACK_PAGES if homepage() else ()) or top == "home" or (brain and top not in ("sessions", "tasks"))
+            or (view and top != "sessions")):
+        die(cc.EX_USAGE, f"PAGE {page!r}: one of {', '.join(PAGES)}, sessions/<brain>[/board|/plan|/live] or tasks/<brain>")
+    return "/" + "/".join(x for x in (top, brain, view) if x)
 
 
 def start_detached(port: int) -> None:

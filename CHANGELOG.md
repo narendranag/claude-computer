@@ -11,6 +11,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 - `heavy`, a core tool: `heavy -- <cmd>` waits for a free slot and for room in memory, so parallel sessions' suites, E2E runs and builds take turns; `heavy status` shows who holds each slot. The app-cloudflare scaffolds' `just test`, `just e2e`, `scripts/e2e-deploy.sh` and the pre-push hook run through it when it is on the PATH and `CI` is unset.
 - `activity`: a brain's activity log (`.activity/events.jsonl`, a new contract in `docs/CONTRACTS.md`) with `now`, `log`, `agent start|end`, `events` and `plan` (the brain's TASKS.md as Now, Next and Later), and `dashboard task`, `question`, `deliverable` and `blocker` append an event to it on every real change.
 
+### Changed
+
+- console: Dashboards and Sessions are one Sessions view. `/sessions` lists the brains in play (Working, Waiting on you, Quiet today), and `/sessions/<brain>` has Overview, Board, Plan and Live (the brain's `.activity/events.jsonl`), each with labelled stat tiles; the Sessions tab shows an amber count of open questions on every page. `/dashboards` and `/dashboards/<brain>` answer 301 to `/sessions` and `/sessions/<brain>/board`, and `console open dashboards…` still works. New: `/sessions.json`, `/sessions/<brain>/events.json` and `/plan.json`.
+
 ### Fixed
 
 - `docs/CI.md` rule 13: nothing CI runs may call `rg`, which GitHub's runners lack (a check written with it passes in silence); `tests/ci-shard.sh` enforces it.
