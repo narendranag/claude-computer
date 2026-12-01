@@ -69,34 +69,6 @@ done
 cd "$root"
 ci_load_config
 
-# ---- The stage and its policy (docs/STAGES.md) ------------------------------------------------------------------------
-# STAGE and MUTATE_AT_<STAGE> are read from .github/ci/config, which ci_load_config has sourced. MUTATE_GH stubs gh.
-stage="${STAGE:-}" stage_from="STAGE in .github/ci/config"
-if [ -z "$stage" ]; then
-  stage="$("${MUTATE_GH:-gh}" repo view --json repositoryTopics -q '.repositoryTopics[].name' 2> /dev/null | sed -n 's/^stage-//p' | head -1 || true)"
-  stage_from="the GitHub topic stage-$stage"
-fi
-[ -n "$stage" ] || { stage=pilot; stage_from="no stage yet, so pilot: \`stage apply\` sets one"; }
-case "$stage" in
-  prototype | internal | hobby) policy=off ;;
-  pilot | production) policy=core ;;
-  *) say "unknown stage '$stage' ($stage_from): prototype, internal, hobby, pilot or production"; exit "$EX_CONFIG" ;;
-esac
-override_var="MUTATE_AT_$(printf '%s' "$stage" | tr '[:lower:]' '[:upper:]')"
-[ -z "${!override_var:-}" ] || policy="${!override_var}"
-case "$policy" in
-  off | advisory | core) ;;
-  *) say "$override_var must be off, advisory or core: got '$policy'"; exit "$EX_CONFIG" ;;
-esac
-if [ "$policy" = off ]; then
-  if [ -z "$anyway" ]; then
-    echo "mutate-review: stage $stage ($stage_from): mutation review is off. --anyway runs it as advisory; $override_var=core in .github/ci/config turns it on"
-    exit 0
-  fi
-  policy=advisory
-fi
-say "stage $stage ($stage_from): $policy$([ -z "$full" ] || echo ', whole-suite mutants included')"
-[ "$stage" != production ] || [ -n "$full" ] || say "production: run with --full before a release"
 
 if [ -z "${CORE_PATHS// /}" ]; then
   echo "mutate-review: no CORE_PATHS in .github/ci/config: nothing to review (list the sign-in, scope, key and payment paths there)"
@@ -151,6 +123,36 @@ if [ -z "$ranges" ]; then
   exit 0
 fi
 mutate="$(printf '%s\n' "$ranges" | paste -sd, -)"
+
+# ---- The stage and its policy (docs/STAGES.md) ------------------------------------------------------------------------
+# STAGE and MUTATE_AT_<STAGE> are read from .github/ci/config, which ci_load_config has sourced. MUTATE_GH stubs gh.
+# Asked only once there is something to review, so a change with nothing to mutate never reaches the network.
+stage="${STAGE:-}" stage_from="STAGE in .github/ci/config"
+if [ -z "$stage" ]; then
+  stage="$("${MUTATE_GH:-gh}" repo view --json repositoryTopics -q '.repositoryTopics[].name' 2> /dev/null | sed -n 's/^stage-//p' | head -1 || true)"
+  stage_from="the GitHub topic stage-$stage"
+fi
+[ -n "$stage" ] || { stage=pilot; stage_from="no stage yet, so pilot: \`stage apply\` sets one"; }
+case "$stage" in
+  prototype | internal | hobby) policy=off ;;
+  pilot | production) policy=core ;;
+  *) say "unknown stage '$stage' ($stage_from): prototype, internal, hobby, pilot or production"; exit "$EX_CONFIG" ;;
+esac
+override_var="MUTATE_AT_$(printf '%s' "$stage" | tr '[:lower:]' '[:upper:]')"
+[ -z "${!override_var:-}" ] || policy="${!override_var}"
+case "$policy" in
+  off | advisory | core) ;;
+  *) say "$override_var must be off, advisory or core: got '$policy'"; exit "$EX_CONFIG" ;;
+esac
+if [ "$policy" = off ]; then
+  if [ -z "$anyway" ]; then
+    echo "mutate-review: stage $stage ($stage_from): mutation review is off. --anyway runs it as advisory; $override_var=core in .github/ci/config turns it on"
+    exit 0
+  fi
+  policy=advisory
+fi
+say "stage $stage ($stage_from): $policy$([ -z "$full" ] || echo ', whole-suite mutants included')"
+[ "$stage" != production ] || [ -n "$full" ] || say "production: run with --full before a release"
 
 command -v pnpm > /dev/null || { say "pnpm is not installed"; exit "$EX_DEPS"; }
 command -v node > /dev/null || { say "node is not installed"; exit "$EX_DEPS"; }
