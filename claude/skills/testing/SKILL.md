@@ -2,7 +2,7 @@
 name: testing
 description: How projects made with claude-computer write and change tests — unit, integration on real local bindings, DOM, Playwright E2E with @critical, production smoke; literal expected values, edges, no weak assertions, mocks only at the network edge, an injected clock, test first, never weakening a test (the Test-change trailer), mutation review instead of coverage, budgets and flaky tests. Use before writing, fixing, renaming, skipping or deleting any test, when a test fails or is flaky, when asked to add tests or coverage, or to review whether tests are good enough, in any repo, even if the word test isn't used (e.g. "make sure this works", "cover this bug").
 built_from: docs/TESTING.md
-built_from_sha256: 79bf06b8af8460777c648c8feca5cc446772ee73f49d458f94adfe675020cf02
+built_from_sha256: 3b6719b893ec3351bd4a0699607913a7f51356ca33ce8860a18769a0cfd9adb2
 ---
 
 # Testing
@@ -60,7 +60,7 @@ Built from `docs/TESTING.md` in the product. If the two disagree, the document w
 - **Budgets:** a unit file under 1 s, an integration file under 10 s, the unit and integration run under 60 s, the pre-push gate under 30 s, measured on a quiet machine (the median of three runs). The slower CI runner prints them and does not fail on them. If the project has a budget reporter, `just test` runs it; if not, read the runner's JSON or junitxml timings. A slow file gets fixed (seed once, split it, inject the waits), not tolerated. A test whose job is breadth may exceed its file budget if a comment says so.
 - **Flaky is broken:** vitest `retry: 0`, Playwright `retries: 1`. A test that passes only on retry is reported as an issue labelled `flaky`, and fixed. Never raise retries.
 - **`just test` runs every suite** the project has, in its projects.
-- **Long commands go in the background.** Anything that may outlast the shell tool's limit (a full suite, E2E, a build, mutation testing) runs in the background, and you wait for its exit notice. Never wrap it in `timeout`.
+- **Long commands go in the background.** Anything that may outlast the shell tool's limit (a full suite, E2E, a build, mutation testing) runs in the background, and you wait for its exit notice. Never wrap it in `timeout`. A suite, E2E run or build goes through `heavy --` when `heavy` is on the PATH, so parallel sessions take turns instead of running at once.
 - **Never kill and rerun.** If something looks stuck, stop and hand back the decision with what is running (`pgrep -lx workerd`, `pgrep -lf vitest`). A killed run leaves its children behind, and a second one doubles them.
 - **When a weak test is found** (a production bug or a mutation survivor shows it), add the pattern to the project's `CLAUDE.md` so the next test avoids it.
 

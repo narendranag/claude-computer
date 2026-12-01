@@ -241,6 +241,13 @@ target() {
   done
   bash -n "$d/scripts/e2e-deploy.sh" && ok "e2e-deploy.sh parses" || bad "e2e-deploy.sh does not parse"
   says "$d/justfile" "node scripts/test-budget.mjs"
+  # docs/TESTING.md, "Taking turns": the suites go through heavy when it is on the PATH, never in CI
+  says "$d/justfile" '${h[@]+"${h[@]}"} pnpm test --reporter=default'
+  says "$d/justfile" '${h[@]+"${h[@]}"} pnpm e2e'
+  is "$(grep -cF 'if command -v heavy >/dev/null 2>&1 && [ -z "${CI:-}" ]; then h=(heavy --); fi' "$d/justfile")" "2" "$t: test and e2e each look for heavy, and not in CI"
+  says "$d/scripts/e2e-deploy.sh" '${h[@]+"${h[@]}"} pnpm exec playwright test'
+  says "$d/scripts/e2e-deploy.sh" 'if command -v heavy >/dev/null 2>&1 && [ -z "${CI:-}" ]; then h=(heavy --); fi'
+  is "$(awk '/^e2e:/ {getline; sub(/^ +/, ""); print; exit}' "$d/justfile")" "#!/usr/bin/env bash" "$t: the e2e recipe is a bash script, for the heavy array"
   says "$d/justfile" "scripts/e2e-deploy.sh --force"
   says "$d/justfile" '--var "E2E_STATUS:$(cat "$(git rev-parse --git-path e2e-status)")"'
   # docs/TESTING.md, "Strength" and "Speed and reliability": mutation review of the core paths, and the flaky report

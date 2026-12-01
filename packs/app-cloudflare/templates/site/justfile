@@ -23,7 +23,9 @@ test:
     trap 'rm -rf "$dir"' EXIT
     report="$dir/vitest.xml"
     rc=0
-    pnpm test --reporter=default --reporter=junit --outputFile.junit="$report" || rc=$?
+    h=() # suites take turns per machine through heavy when it is on the PATH (never in CI)
+    if command -v heavy >/dev/null 2>&1 && [ -z "${CI:-}" ]; then h=(heavy --); fi
+    ${h[@]+"${h[@]}"} pnpm test --reporter=default --reporter=junit --outputFile.junit="$report" || rc=$?
     [ -f "$report" ] || exit "$rc"
     enforce=--enforce
     [ -z "${CI:-}" ] || enforce=
@@ -50,7 +52,11 @@ mutate-review *args:
 
 # End to end in Chromium and WebKit, against the built site in workerd.
 e2e:
-    pnpm e2e
+    #!/usr/bin/env bash
+    set -euo pipefail
+    h=() # one E2E run per machine through heavy when it is on the PATH (never in CI)
+    if command -v heavy >/dev/null 2>&1 && [ -z "${CI:-}" ]; then h=(heavy --); fi
+    ${h[@]+"${h[@]}"} pnpm e2e
 
 # The full suite in deploy mode (a fresh server on its own port, 4 workers, one suite at a time), stamping this
 # commit on success so `just deploy` doesn't run it again. Run it ahead of a deploy so a WebKit failure shows early.
