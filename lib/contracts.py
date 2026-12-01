@@ -1,4 +1,4 @@
-"""Readers and writers for the six files the console and the method read. See docs/CONTRACTS.md.
+"""Readers and writers for the seven files the console and the method read. See docs/CONTRACTS.md.
 
 A uv script in bin/ imports it after cc, the same way (see bin/brains).
 

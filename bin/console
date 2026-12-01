@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = []
 # ///
-"""console — local pages over the six files (docs/CONTRACTS.md), and the buttons to act on them, on this Mac only.
+"""console — local pages over the seven files (docs/CONTRACTS.md), and the buttons to act on them, on this Mac only.
 
 One small server, standard library only, that reads brains.toml, each brain's TASKS.md and dashboard,
 the summaries and the notify log, and draws them in the one fixed design (claude/DESIGN.md). It owns no

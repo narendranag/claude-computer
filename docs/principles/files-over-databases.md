@@ -2,7 +2,7 @@
 
 ## What it means
 
-Everything you look at in claude-computer is a view over plain files that tools write. There is no database. Six of those files are contracts: each has one writer, a version, a reader that never crashes on bad input, and a test with fixtures.
+Everything you look at in claude-computer is a view over plain files that tools write. There is no database. Seven of those files are contracts: each has one writer, a version, a reader that never crashes on bad input, and a test with fixtures.
 
 ## Why
 

@@ -9,7 +9,7 @@ Every tool in the product's `bin/`, with the first line of its `--help`, then th
 - `ci-check` — is CI healthy in your repos? Dependabot, flaky tests, deploys with E2E skipped, Actions minutes.
 - `ci-sync` — bring a project's CI files to the product's current CI version (docs/CI.md, "Bringing a project up to date").
 - `claude-computer` — install, update, roll back and check the product, release by release.
-- `console` — local pages over the six files (docs/CONTRACTS.md), and the buttons to act on them, on this Mac only.
+- `console` — local pages over the seven files (docs/CONTRACTS.md), and the buttons to act on them, on this Mac only.
 - `dashboard` — a live progress page for a long task, in the project's .dashboard/ folder.
 - `docs-build` — validate a project's docs/ and build what is generated from it.
 - `map-check` — diff what is installed on this machine against machines/\<host>.md in your instance.
