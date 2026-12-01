@@ -82,6 +82,7 @@ ln -sf "$W/bin/pnpm" "$W/plain/pnpm"
 
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+unset CI # the hook runs on a Mac here; GitHub sets CI, which keeps heavy out, and case (8a) sets it on purpose
 
 R=""
 n=0
