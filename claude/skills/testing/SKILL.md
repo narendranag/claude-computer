@@ -2,7 +2,7 @@
 name: testing
 description: How projects made with claude-computer write and change tests — unit, integration on real local bindings, DOM, Playwright E2E with @critical, production smoke; literal expected values, edges, no weak assertions, mocks only at the network edge, an injected clock, test first, never weakening a test (the Test-change trailer), mutation review instead of coverage, budgets and flaky tests. Use before writing, fixing, renaming, skipping or deleting any test, when a test fails or is flaky, when asked to add tests or coverage, or to review whether tests are good enough, in any repo, even if the word test isn't used (e.g. "make sure this works", "cover this bug").
 built_from: docs/TESTING.md
-built_from_sha256: d245cc042d547a60839574fe8cd16bc4ce8c412228e145c21a72dd00efb49490
+built_from_sha256: 79bf06b8af8460777c648c8feca5cc446772ee73f49d458f94adfe675020cf02
 ---
 
 # Testing
@@ -56,10 +56,12 @@ Built from `docs/TESTING.md` in the product. If the two disagree, the document w
 
 ## Strength, speed, flakiness
 
-- **Mutation testing, not coverage.** No coverage thresholds. Coverage says a line ran; mutation says whether a test would notice it change. For a change to a project's core paths (auth, scope, keys, payments), run `mutate-review` on the changed lines if the project has it, otherwise run the mutation tool by hand on them, and deal with every survivor: [references/mutation.md](references/mutation.md).
+- **Mutation testing, not coverage.** No coverage thresholds. Coverage says a line ran; mutation says whether a test would notice it change. For a change to a project's core paths (auth, scope, keys, payments), run `mutate-review` on the changed lines if the project has it, otherwise run the mutation tool by hand on them, and deal with every survivor: [references/mutation.md](references/mutation.md). It runs at the pilot and production stages (`docs/STAGES.md`); the main session runs it, once, in the background.
 - **Budgets:** a unit file under 1 s, an integration file under 10 s, the unit and integration run under 60 s, the pre-push gate under 30 s, measured on a quiet machine (the median of three runs). The slower CI runner prints them and does not fail on them. If the project has a budget reporter, `just test` runs it; if not, read the runner's JSON or junitxml timings. A slow file gets fixed (seed once, split it, inject the waits), not tolerated. A test whose job is breadth may exceed its file budget if a comment says so.
 - **Flaky is broken:** vitest `retry: 0`, Playwright `retries: 1`. A test that passes only on retry is reported as an issue labelled `flaky`, and fixed. Never raise retries.
 - **`just test` runs every suite** the project has, in its projects.
+- **Long commands go in the background.** Anything that may outlast the shell tool's limit (a full suite, E2E, a build, mutation testing) runs in the background, and you wait for its exit notice. Never wrap it in `timeout`.
+- **Never kill and rerun.** If something looks stuck, stop and hand back the decision with what is running (`pgrep -lx workerd`, `pgrep -lf vitest`). A killed run leaves its children behind, and a second one doubles them.
 - **When a weak test is found** (a production bug or a mutation survivor shows it), add the pattern to the project's `CLAUDE.md` so the next test avoids it.
 
 ## References (load when needed)

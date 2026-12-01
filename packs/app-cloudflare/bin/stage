@@ -1,0 +1,592 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""stage — work out each repo's maturity stage and keep it as a GitHub topic.
+
+Stages (topics stage-prototype, stage-internal, stage-hobby, stage-pilot, stage-production; rank 0, 1, 1, 2, 3).
+The rules, in order, for a repo (its git toplevel); the first that answers wins (docs/STAGES.md):
+
+  1. the repo has the topic stage-production -> production (you set that by hand; never written here)
+  2. STAGE=<name> in .github/ci/config -> that stage (a pin, which may demote; production only as a report)
+  3. no Worker app (wrangler.jsonc|json|toml at the root, in CI_APP_DIR or one folder below) -> n/a, no topic
+  4. not deployed -> prototype. Deployed: a Worker with the config's `name` is in your Cloudflare account, or
+     the app has backups/*.sql (written by the deploy). If the Worker list cannot be read, backups decide alone.
+  5. the nearest brain in brains.toml at or above the repo has kind "personal" or "family" -> hobby
+  6. open sign-up (better-auth in package.json dependencies, and the Worker vars declare SIGNUP: "open" or
+     ALLOWED_EMAILS: "*") -> pilot
+  7. otherwise -> internal
+
+Every result carries evidence lines; an email address is counted, never printed.
+
+Usage:
+  stage check [DIR] [--json]        computed stage, evidence, current stage-* topics, what apply would do
+  stage apply [DIR] [--yes] [--json]
+                                    without --yes print the plan only; with --yes set the topic with
+                                    `gh repo edit` and remove the other stage-* topics, in one call
+  stage sweep [--yes] [--json]      every brain in brains.toml and your instance, one row per git toplevel with
+                                    a GitHub origin: repo, current, computed, action. With --yes it applies each
+                                    row and adds one `notify` line (not urgent) per topic changed. Without
+                                    --yes it changes nothing.
+
+  Promote only: a computed rank below the current topic's is left alone ("looks like X; not demoting"); a
+  STAGE= pin is the exception, the repo's own word. The same rank (internal and hobby) switches.
+  stage-production is never added or removed. A public repo is report-only. Only repos whose origin owner is
+  the login `gh api user` returns are written.
+
+The Cloudflare list needs the secrets cloudflare.api_token and cloudflare.account_id (docs/SECRETS.md); without
+them, or offline, the evidence says the list is unavailable and backups/*.sql alone decide. The token is never printed.
+
+Env (tests stub these): STAGE_GH (default gh), STAGE_NOTIFY (default the product's bin/notify), STAGE_CF (a
+command whose stdout is a JSON list of Worker names, in place of the Cloudflare API).
+
+Exit codes: 0 ok (a report-only or not-demoting result is ok) · 1 a gh edit failed · 2 usage · 3 gh is missing ·
+5 brains.toml cannot be read · 75 gh could not read a repo or your login (offline, signed out): try later
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent.parent / "lib"))
+import cc  # noqa: E402
+import contracts  # noqa: E402
+
+RANK = {"prototype": 0, "internal": 1, "hobby": 1, "pilot": 2, "production": 3}
+TOPIC = "stage-"
+WRANGLER = ("wrangler.jsonc", "wrangler.json", "wrangler.toml")
+SKIP_DIRS = {"node_modules", "dist", "build"}
+HOBBY_KINDS = ("personal", "family")
+LOGIN = re.compile(r"^[A-Za-z0-9-]+$")
+_workers: list[set[str] | None] = []  # the account's Worker names, read once per process
+_login: list[str] = []  # the signed-in GitHub login, read once per process
+_brains: list[list[dict]] = []  # the instance and the registered brains, read once per process
+
+
+# ---- the account and the registry -----------------------------------------------------------------------------
+
+
+def strip_jsonc(text: str) -> str:
+    """JSON from JSONC: comments and trailing commas removed, strings (a `//` in a URL) left whole."""
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"':
+            j = i + 1
+            while j < n and text[j] != '"':
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i : j + 1])
+            i = j + 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+        else:
+            out.append(c)
+            i += 1
+    s = "".join(out)
+    out, i, n = [], 0, len(s)
+    while i < n:
+        c = s[i]
+        if c == '"':
+            j = i + 1
+            while j < n and s[j] != '"':
+                j += 2 if s[j] == "\\" else 1
+            out.append(s[i : j + 1])
+            i = j + 1
+        elif c == ",":
+            j = i + 1
+            while j < n and s[j].isspace():
+                j += 1
+            if j < n and s[j] in "}]":
+                i += 1  # a trailing comma: dropped
+            else:
+                out.append(c)
+                i += 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def cloudflare_workers() -> set[str] | None:
+    """The Worker names in the account, from the API with the store's token; None for any failure."""
+    try:
+        token = cc.secret("cloudflare", "api_token").strip()
+        account = cc.secret("cloudflare", "account_id").strip()
+    except cc.CCError:
+        return None
+    if not token or not re.fullmatch(r"[A-Za-z0-9]+", account):
+        return None
+    req = urllib.request.Request(
+        f"https://api.cloudflare.com/client/v4/accounts/{account}/workers/scripts",
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/json", "User-Agent": "stage"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 - a fixed https address
+            doc = json.loads(resp.read(10_000_000))
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+    rows = doc.get("result") if isinstance(doc, dict) and doc.get("success") is True else None
+    if not isinstance(rows, list):
+        return None
+    return {r["id"] for r in rows if isinstance(r, dict) and isinstance(r.get("id"), str)}
+
+
+def deployed_workers() -> set[str] | None:
+    """Every Worker script in the Cloudflare account, one list per run; None when it can't be read.
+    STAGE_CF: a command printing a JSON list of names, in place of the API (tests)."""
+    if _workers:
+        return _workers[0]
+    cmd = os.environ.get("STAGE_CF")
+    names: set[str] | None
+    if cmd:
+        try:
+            r = subprocess.run([cmd], capture_output=True, text=True, timeout=60, check=False)
+            data = json.loads(r.stdout) if r.returncode == 0 else None
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            data = None
+        names = {x for x in data if isinstance(x, str)} if isinstance(data, list) else None
+    else:
+        names = cloudflare_workers()
+    _workers.append(names)
+    return names
+
+
+def instance_and_brains() -> list[dict]:
+    if not _brains:
+        brains, reg = contracts.all_brains()
+        if reg.status in (contracts.BROKEN, contracts.NEWER):
+            raise cc.CCError(cc.EX_CONFIG, f"brains.toml is {reg.status}: {reg.reason}")
+        _brains.append(brains)
+    return _brains[0]
+
+
+def kind_of(top: str) -> str | None:
+    """The kind of the nearest brain at or above top (the instance counts, as kind "instance")."""
+    best, kind = -1, None
+    for b in instance_and_brains():
+        p = os.path.realpath(b["dir"])
+        if (top == p or top.startswith(p + os.sep)) and len(p) > best:
+            best, kind = len(p), b["kind"]
+    return kind
+
+
+def sh(cmd: list[str], cwd: str | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, check=False)
+
+
+def gh_bin() -> str:
+    gh = os.environ.get("STAGE_GH") or "gh"
+    if not shutil.which(gh) and not Path(gh).exists():
+        raise cc.CCError(cc.EX_DEPS, "missing dependency: gh")
+    return gh
+
+
+def owner_login() -> str:
+    """The login gh is signed in as: the only owner whose repos are written. Read once per run."""
+    if not _login:
+        r = sh([gh_bin(), "api", "user", "-q", ".login"])
+        who = r.stdout.strip()
+        if r.returncode != 0 or not LOGIN.match(who):
+            raise cc.CCError(
+                cc.EX_TEMPFAIL, f"could not read your GitHub login (offline, or gh signed out? gh auth status): {(r.stderr or '').strip()[:200]}"
+            )
+        _login.append(who)
+    return _login[0]
+
+
+# ---- reading a repo -------------------------------------------------------------------------------------------
+
+
+def toplevel(path: str) -> str | None:
+    r = sh(["git", "-C", path, "rev-parse", "--show-toplevel"])
+    return os.path.realpath(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else None
+
+
+def origin_slug(top: str) -> tuple[str, str] | None:
+    """(owner, repo) of a github.com origin, else None."""
+    r = sh(["git", "-C", top, "remote", "get-url", "origin"])
+    m = cc._GITHUB_ORIGIN.match(r.stdout.strip()) if r.returncode == 0 else None
+    parts = m.group(1).removesuffix(".git").split("/") if m else []
+    return (parts[0], parts[1]) if len(parts) == 2 and all(parts) else None
+
+
+def ci_config(top: str) -> dict[str, str]:
+    """KEY=value lines of .github/ci/config (shell assignments, read without running them)."""
+    out: dict[str, str] = {}
+    f = Path(top, ".github", "ci", "config")
+    try:
+        lines = f.read_text().splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        m = re.match(r"\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$", line)
+        if not m:
+            continue
+        v = m.group(2).strip()
+        if v[:1] in "'\"":
+            q = v[0]
+            end = v.find(q, 1)
+            v = v[1:end] if end > 0 else v[1:]
+        else:
+            v = re.split(r"\s+#", v, maxsplit=1)[0].strip()
+        out[m.group(1)] = v
+    return out
+
+
+def wrangler_file(d: Path) -> Path | None:
+    return next((d / n for n in WRANGLER if (d / n).is_file()), None)
+
+
+def wrangler_doc(f: Path) -> dict | None:
+    """A wrangler config as a dict; None when the file cannot be read."""
+    try:
+        data = tomllib.loads(f.read_text()) if f.suffix == ".toml" else json.loads(strip_jsonc(f.read_text()))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def worker_name(f: Path) -> str | None:
+    n = (wrangler_doc(f) or {}).get("name")
+    return n if isinstance(n, str) else None
+
+
+def wrangler_vars(f: Path) -> dict | None:
+    """The `vars` of a wrangler config; None when the file cannot be read."""
+    data = wrangler_doc(f)
+    if data is None:
+        return None
+    v = data.get("vars")
+    return v if isinstance(v, dict) else {}
+
+
+def app_dirs(top: str, cfg: dict[str, str]) -> list[Path]:
+    root = Path(top)
+    found: list[Path] = []
+
+    def add(d: Path) -> None:
+        if d.is_dir() and wrangler_file(d) and d not in found:
+            found.append(d)
+
+    add(root)
+    if cfg.get("CI_APP_DIR"):
+        add(root / cfg["CI_APP_DIR"])
+    for d in sorted(root.iterdir()):
+        if d.is_dir() and not d.name.startswith(".") and d.name not in SKIP_DIRS:
+            add(d)
+    return found
+
+
+def has_better_auth(d: Path, top: str) -> bool:
+    for p in (d / "package.json", Path(top, "package.json")):
+        try:
+            deps = json.loads(p.read_text()).get("dependencies") or {}
+        except (OSError, ValueError):
+            continue
+        return "better-auth" in deps
+    return False
+
+
+# ---- the rules ------------------------------------------------------------------------------------------------
+
+
+def compute(top: str, topics: list[str]) -> dict:
+    """Apply the rules in order. Returns {stage, reason, evidence}; stage is one of RANK or "n/a"."""
+    ev: list[str] = []
+
+    def done(stage: str, reason: str) -> dict:
+        ev.append(reason)
+        return {"stage": stage, "reason": reason, "evidence": ev}
+
+    if TOPIC + "production" in topics:
+        return done("production", "topic: stage-production (set by you)")
+
+    cfg = ci_config(top)
+    pin = cfg.get("STAGE", "").strip()
+    if pin:
+        if pin in RANK:
+            res = done(pin, f"pinned: STAGE={pin} in .github/ci/config")
+            res["pinned"] = True
+            return res
+        ev.append(f"STAGE={pin} is not a stage name; ignored")
+
+    apps = app_dirs(top, cfg)
+    if not apps:
+        return done("n/a", "no Worker app (no wrangler config): not a web app")
+    ev.append("app: " + ", ".join(str(a.relative_to(top)) or "." for a in apps))
+
+    workers = deployed_workers()
+    live = [n for n in (worker_name(wrangler_file(a)) for a in apps) if n and workers and n in workers]
+    dumps = sorted(f for a in apps for f in a.glob("backups/*.sql"))
+    if workers is None:
+        ev.append("Cloudflare Worker list unavailable: deployed judged by backups/*.sql only")
+    if live:
+        ev.append(f"deployed: Worker {', '.join(live)} on Cloudflare")
+    elif dumps:
+        ev.append(f"deployed: {dumps[-1].relative_to(top)}")
+    else:
+        return done("prototype", "not deployed: no Worker on Cloudflare by that name, no backups/*.sql")
+
+    kind = kind_of(top)
+    if kind in HOBBY_KINDS:
+        return done("hobby", f"kind: {kind}")
+    ev.append(f"kind: {kind or 'none'}")
+
+    opened = None
+    for a in apps:
+        auth = has_better_auth(a, top)
+        vars_ = wrangler_vars(wrangler_file(a))
+        if vars_ is None:
+            ev.append(f"{wrangler_file(a).name}: unreadable; sign-up treated as not open")
+            continue
+        raw = str(vars_.get("ALLOWED_EMAILS") or "")
+        names = [x for x in re.split(r"[,\s;]+", raw) if x]
+        signup = str(vars_.get("SIGNUP") or "").strip().lower()
+        # Open sign-up is declared, never guessed: an app without an allow-list may still gate on invitations.
+        is_open = auth and (signup == "open" or "*" in names)
+        if not auth:
+            ev.append("auth: none (no better-auth in package.json)")
+        elif signup == "open":
+            ev.append('SIGNUP: "open"')
+        elif "*" in names:
+            ev.append('ALLOWED_EMAILS: "*"')
+        elif names:
+            ev.append(f"ALLOWED_EMAILS: {len(names)} address{'es' if len(names) != 1 else ''}")
+        else:
+            ev.append('sign-in gated in code (no allow-list, no SIGNUP: "open" in the Worker vars)')
+        if is_open:
+            opened = True
+    if opened:
+        return done("pilot", "open sign-up: declared in the Worker vars")
+    return done("internal", "deployed, sign-in limited to an allow-list or none")
+
+
+def plan(
+    computed: str, topics: list[str], visibility: str | None, slug: tuple[str, str] | None, pinned: bool = False
+) -> dict:
+    """What apply would do. kind: none | set | hold | report | skip."""
+    cur = sorted(t for t in topics if t.startswith(TOPIC))
+    names = [t[len(TOPIC) :] for t in cur]
+    if slug is None:
+        return {"kind": "skip", "note": "no GitHub origin"}
+    if slug[0] != owner_login():
+        return {"kind": "skip", "note": f"origin owner is {slug[0]}, not {owner_login()}"}
+    if computed == "n/a":
+        return {"kind": "none", "note": "not a web app; no topic written"}
+    if "production" in names:
+        return {"kind": "none", "note": "stage-production is yours; never changed here"}
+    if computed == "production":
+        return {"kind": "none", "note": "looks like production; you set stage-production by hand"}
+    want = TOPIC + computed
+    cur_rank = max((RANK.get(n, -1) for n in names), default=-1)
+    if cur and cur_rank > RANK[computed] and not pinned:  # a STAGE= pin is the repo's own word: it may demote
+        return {"kind": "hold", "note": f"looks like {computed}; not demoting"}
+    if cur == [want]:
+        return {"kind": "none", "note": f"already {want}"}
+    if visibility == "PUBLIC":
+        return {
+            "kind": "report",
+            "note": f"public repo: report only; you set {want}",
+            "add": want,
+            "remove": [t for t in cur if t != want],
+        }
+    return {"kind": "set", "note": f"set {want}", "add": want, "remove": [t for t in cur if t != want]}
+
+
+def describe(act: dict) -> str:
+    if act["kind"] == "set":
+        rm = f", remove {', '.join(act['remove'])}" if act["remove"] else ""
+        return f"set {act['add']}{rm}"
+    return act["note"]
+
+
+# ---- gh -------------------------------------------------------------------------------------------------------
+
+
+def gh_view(slug: tuple[str, str]) -> dict:
+    name = "/".join(slug)
+    r = sh([gh_bin(), "repo", "view", name, "--json", "repositoryTopics,visibility,nameWithOwner"])
+    if r.returncode != 0:
+        raise cc.CCError(cc.EX_TEMPFAIL, f"gh repo view {name}: {(r.stderr or r.stdout).strip()[:200]}")
+    try:
+        d = json.loads(r.stdout)
+    except ValueError as e:
+        raise cc.CCError(cc.EX_TEMPFAIL, f"gh repo view {name}: not JSON") from e
+    topics = []
+    for t in d.get("repositoryTopics") or []:
+        n = t if isinstance(t, str) else (t.get("name") or (t.get("topic") or {}).get("name"))
+        if n:
+            topics.append(n)
+    return {"topics": topics, "visibility": d.get("visibility"), "name": d.get("nameWithOwner") or name}
+
+
+def gh_edit(name: str, add: str, remove: list[str]) -> str | None:
+    cmd = [gh_bin(), "repo", "edit", name, "--add-topic", add]
+    for t in remove:
+        cmd += ["--remove-topic", t]
+    r = sh(cmd)
+    return None if r.returncode == 0 else (r.stderr or r.stdout).strip()[:200]
+
+
+# ---- one repo -------------------------------------------------------------------------------------------------
+
+
+def inspect(path: str) -> dict:
+    top = toplevel(path)
+    if not top:
+        raise cc.CCError(cc.EX_USAGE, f"{path} is not in a git repo")
+    slug = origin_slug(top)
+    res: dict = {"path": top, "repo": "/".join(slug) if slug else Path(top).name, "error": None}
+    topics: list[str] = []
+    vis = None
+    if slug and slug[0] == owner_login():
+        try:
+            v = gh_view(slug)
+            topics, vis = v["topics"], v["visibility"]
+        except cc.CCError as e:
+            if e.code == cc.EX_DEPS:
+                raise
+            res["error"] = str(e)
+    c = compute(top, topics)
+    res.update(
+        stage=c["stage"],
+        rank=RANK.get(c["stage"]),
+        reason=c["reason"],
+        evidence=c["evidence"],
+        current=sorted(t for t in topics if t.startswith(TOPIC)),
+        visibility=vis,
+    )
+    res["action"] = (
+        {"kind": "error", "note": res["error"]}
+        if res["error"]
+        else plan(c["stage"], topics, vis, slug, c.get("pinned", False))
+    )
+    return res
+
+
+def notify_line(res: dict) -> None:
+    old = ", ".join(t[len(TOPIC) :] for t in res["current"]) or "none"
+    msg = f"stage: {res['repo']} {old} → {res['stage']} ({res['reason']})"
+    cmd = os.environ.get("STAGE_NOTIFY") or str(cc.product_path("bin", "notify"))
+    r = sh([cmd, msg, "--from", "stage", "--brain", ""])
+    if r.returncode != 0:
+        print(f"stage: could not add the line to the notify log: {r.stderr.strip()}", file=sys.stderr)
+
+
+def apply_one(res: dict, yes: bool, notify: bool) -> None:
+    """With yes, run the set action; records res['applied'] and adds a notify line for a changed topic."""
+    act = res["action"]
+    res["applied"] = False
+    if not yes or act["kind"] != "set":
+        return
+    err = gh_edit(res["repo"], act["add"], act["remove"])
+    if err:
+        act["kind"], act["note"] = "error", f"gh repo edit failed: {err}"
+        res["error"] = act["note"]
+        res["edit_failed"] = True
+        return
+    res["applied"] = True
+    if notify:
+        notify_line(res)
+
+
+def render(res: dict, yes: bool = False) -> str:
+    cur = ", ".join(res["current"]) or "none"
+    lines = [f"{res['repo']}: {res['stage']}", f"  current: {cur}", "  evidence:"]
+    lines += [f"    {e}" for e in res["evidence"]]
+    act = res["action"]
+    verb = "applied" if res.get("applied") else ("would" if not yes else "")
+    lines.append(f"  apply: {describe(act)}" + (f" ({verb})" if verb and act["kind"] == "set" else ""))
+    if res["error"]:
+        lines.append(f"  error: {res['error']}")
+    return "\n".join(lines)
+
+
+# ---- commands -------------------------------------------------------------------------------------------------
+
+
+def cmd_check(a) -> int:
+    res = inspect(os.path.abspath(a.dir))
+    print(json.dumps(res) if a.json else render(res))
+    return cc.EX_TEMPFAIL if res["error"] else cc.EX_OK
+
+
+def cmd_apply(a) -> int:
+    res = inspect(os.path.abspath(a.dir))
+    apply_one(res, a.yes, notify=False)
+    if a.json:
+        print(json.dumps(res))
+    else:
+        print(render(res, a.yes))
+        if not a.yes and res["action"]["kind"] == "set":
+            print("  plan only; --yes applies it")
+    if res.get("edit_failed"):
+        return cc.EX_FAIL
+    return cc.EX_TEMPFAIL if res["error"] else cc.EX_OK
+
+
+def cmd_sweep(a) -> int:
+    seen: dict[str, None] = {}
+    for b in instance_and_brains():
+        top = toplevel(b["dir"])
+        if top and origin_slug(top):
+            seen.setdefault(top)
+    rows = []
+    for top in seen:
+        res = inspect(top)
+        apply_one(res, a.yes, notify=True)
+        rows.append(res)
+    rows.sort(key=lambda r: r["repo"])
+    if a.json:
+        print(json.dumps({"yes": a.yes, "repos": rows}))
+    else:
+        w = max((len(r["repo"]) for r in rows), default=4)
+        print(f"{'repo'.ljust(w)}  {'current':<16}  {'computed':<10}  action")
+        for r in rows:
+            cur = ", ".join(t[len(TOPIC) :] for t in r["current"]) or "-"
+            act = describe(r["action"]) + (" (applied)" if r.get("applied") else "")
+            print(f"{r['repo'].ljust(w)}  {cur:<16}  {r['stage']:<10}  {act}")
+        if not a.yes:
+            print("dry run: nothing changed; --yes applies the set rows")
+    if any(r.get("edit_failed") for r in rows):
+        return cc.EX_FAIL
+    return cc.EX_TEMPFAIL if any(r["error"] for r in rows) else cc.EX_OK
+
+
+def main() -> int:
+    if any(x in ("-h", "--help") for x in sys.argv[1:]):
+        print(__doc__)
+        return cc.EX_OK
+    p = argparse.ArgumentParser(prog="stage", add_help=False)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    for name, fn in (("check", cmd_check), ("apply", cmd_apply), ("sweep", cmd_sweep)):
+        s = sub.add_parser(name, add_help=False)
+        s.add_argument("--json", action="store_true")
+        if name != "sweep":
+            s.add_argument("dir", nargs="?", default=".")
+        if name != "check":
+            s.add_argument("--yes", action="store_true")
+        s.set_defaults(fn=fn)
+    try:
+        a = p.parse_args()
+    except SystemExit:
+        return cc.EX_USAGE
+    return a.fn(a)
+
+
+if __name__ == "__main__":
+    cc.run_main(main)

@@ -78,11 +78,13 @@ How projects made with claude-computer write and run their tests. This document 
 ## Strength
 
 1. **Mutation testing, not coverage.** No coverage thresholds anywhere.
-2. **`mutate-review` runs before a change is merged** when it touches the paths a repo lists as its core (`CORE_PATHS` in `.github/ci/config`: auth, scope, keys, payments). A script decides, not an agent's judgement. It mutates only the changed lines (`--mutate 'src/x.ts:12-40'`, from `git diff -U0`), with `--incremental` and `concurrency: 4`.
+2. **`mutate-review` runs before a change is merged** when it touches the paths a repo lists as its core (`CORE_PATHS` in `.github/ci/config`: auth, scope, keys, payments). A script decides, not an agent's judgement. It mutates only the changed lines (`--mutate 'src/x.ts:12-40'`, from `git diff -U0`), with `--incremental`, and skips whole-suite (static) mutants unless `--full` is given. The repo's stage decides whether it runs at all ([`STAGES.md`](STAGES.md)): off at prototype, internal and hobby, blocking at pilot and production; run `--full` before a production release.
 3. **Survivors are read, one by one.** `mutate-review` prints each one as `file:line mutator original → replacement`, with the tests that cover it, and lists uncovered code separately. Each survivor ends in one of two ways:
    - **A new test,** derived from the spec, not from current behaviour.
    - **`// Stryker disable next-line <mutator>: <reason>`** for an equivalent mutant. Only the main session approves a disable, never the agent that wrote the code.
 4. **Fast fixtures first, but mutation runs isolated.** Mutation reruns the covering tests once per mutant, so fixture start-up dominates. Use one miniflare per worker for the normal run: it makes a suite markedly faster. But Stryker's per-test coverage loses mutants when modules are shared across files (`isolate: false`): it can report mutants as uncovered that an isolated run kills. So `mutate-review` runs with a vitest config of its own (`vitest.mutate.config.ts`, `isolate: true`) and treats an unexpected NoCoverage as a fault in the run, not a gap in the tests.
+5. **A mutation run must not take the machine down.** Isolated, every test file loads `test/support.ts` afresh and starts its own miniflare; the scaffolds stop it after each file (`disposeShared`, called from `test/setup.ts` when `TEST_ISOLATED` is set, which `vitest.mutate.config.ts` does, with `maxWorkers: 2`). Without that, one run started hundreds of `workerd` and crashed a 16 GB Mac. `mutate-review` adds its own guards: one run per machine (a lock), concurrency from the machine's memory (`MUTATE_CONCURRENCY` overrides it), a refusal to start past 50 orphaned `workerd` or at critical memory pressure, a watchdog that stops a run whose own `workerd` pass the limit, and Stryker in its own process group, stopped with everything under it however the script ends.
+6. **The main session runs it, once, in the background.** Never a subagent, never two at once, never under `timeout`, and never killed and started again: a run can take most of an hour. If it is too slow, narrow `BASE` or `CORE_PATHS`.
 
 ## Speed and reliability
 
@@ -118,7 +120,7 @@ How projects made with claude-computer write and run their tests. This document 
 
    <!-- agent-summary:start -->
 
-   Tests: load the `testing` skill before writing or changing one. Write the test first and record its failing run. Never edit, skip, loosen or delete an existing test to get green: hand back DECISION NEEDED. No weak assertions: would it pass if the code were wrong? Mock only at the network edge. End your report with `Existing tests changed: file:line, why` or `none`.
+   Tests: load the `testing` skill before writing or changing one. Write the test first and record its failing run. Never edit, skip, loosen or delete an existing test to get green: hand back DECISION NEEDED. No weak assertions: would it pass if the code were wrong? Mock only at the network edge. End your report with `Existing tests changed: file:line, why` or `none`. Long commands (a full suite, E2E, a build, mutation testing) run in the background and you wait for them to exit: never under `timeout`, never killed and started again; if one looks stuck, hand back DECISION NEEDED with what is running. Never run `mutate-review`: the main session runs it, once.
    <!-- agent-summary:end -->
 
 3. **The `mechanic` agent gets a stricter line:** never touch a test file the brief doesn't name, and report any failing check.

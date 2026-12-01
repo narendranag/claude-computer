@@ -10,6 +10,7 @@
 
 ## Next
 
+- [ ] Node 26 in the template, from the owner's accepted decisions (2026-12-01): pin `26` in mise, not `lts`; apps built on Workers Builds stay on Node 24 until Cloudflare lists 26; check the template's CI reads the mise pin before 24 goes; move `@types/node` to the 26 line. #node
 - [x] 1.0 release, GitHub — the social preview image (the hero diagram as a 1280×640 PNG); uploading it is a web-only step, the owner's. #1.0 #release ✅ 2026-11-30
 - [x] 1.0, step 5 — words: README and site open with the story (below), then the first hour and the daily loop; product docs in a neutral voice, plus one short "why I built this" page in the author's; the first page says the assumptions (macOS, a Claude Max subscription, auto mode with ask and deny rules); one short page per principle; 1.0 released, site synced. Name and domain stay. #1.0 #docs ✅ 2026-11-30
       Done 2026-11-30 (on `upstream/1.0-words`): the README and the diagrams (`docs/diagrams/render.py`), the nine principle pages, TRUST, INSTALL and FIRST-PROMPT, `tests/docs-links.sh`. Left: `docs/WHY.md` (a placeholder; the owner writes it), the site, the release.
@@ -25,6 +26,7 @@
 
 ## Done
 
+- [x] Safe mutation runs and repo stages: disposeShared + TEST_ISOLATED in the scaffolds, mutate-review's lock, memory-based concurrency, orphan preflight, watchdog and process-group cleanup, `--full`; the `stage` tool and mutate-review's policy by stage (2026-12-01). #testing ✅ 2026-12-01
 - [x] 1.1.0 released: #85 merged, `v1.1.0` tagged, a GitHub Release marked Latest, the site synced, previewed and live on the owner's word. #release ✅ 2026-11-30
 - [x] Testing and CI standard, from the fleet study (2026-11-30), ten PRs: `docs/TESTING.md` (#74), the `testing` skill and `tests/skills.sh` (#76), the agents carry the rules (#75), `docs/CI.md` and `lib/ci/` (#77), every scaffold on `CC_CI=1` (#79), app-cloudflare's test layout, budgets and deploy-time E2E (#82), `mutate-review` and the flaky report (#83), app-native (#80), `ci-sync` with `--app-dir` and 1.0.0 workflows recognised (#81), `ci-check` (#78). Decisions: one-job CI behind a paths filter for scaffolds, `CC_CI`, a core `ci-check` (owner). #ci #testing ✅ 2026-11-30
 - [x] 1.0 release, site — sync `../claude-computer-site` (the installer serves 1.0, the front page carries the story and key ideas), preview, deploy on the owner's word. #1.0 #release #site ✅ 2026-11-30

@@ -6,6 +6,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Added
+
+- `stage` (app-cloudflare): works out each web app's stage from fixed rules and keeps it as a GitHub topic: `stage-prototype` (not deployed), `stage-internal` (deployed, sign-in limited), `stage-hobby` (a brain of kind `personal` or `family`), `stage-pilot` (open sign-up declared in the Worker vars), `stage-production` (yours alone to set). `check`, `apply --yes` and `sweep --yes`; promote only, public repos report only, every result with its evidence. `docs/STAGES.md` has the rules.
+- `mutate-review` follows the stage: off at prototype, internal and hobby, blocking at pilot and production. `MUTATE_AT_<STAGE>` in `.github/ci/config` changes one stage, `--anyway` runs an off stage as advisory, and whole-suite (static) mutants run only with `--full`, for a production release.
+
+### Fixed
+
+- A mutation run can no longer take a Mac down. Isolated, every test file started a miniflare nothing stopped; with fixed concurrency and a killed run retried, one reached 556 `workerd` and crashed a 16 GB Mac. The web and ssr scaffolds now stop each file's miniflare (`disposeShared`, a `TEST_ISOLATED` `afterAll`, `maxWorkers: 2`), and `mutate-review` holds one run per machine, sets concurrency from memory, refuses to start among orphaned `workerd` or at critical memory pressure, watches its own `workerd`, and stops its process group however it ends. Apps made earlier get the script from `ci-sync`; the test-support change is copied by hand (`docs/CI.md`, "Bringing a project up to date").
+- The testing skill, `docs/TESTING.md` and the implementer and mechanic agents say how to run long commands: in the background, never under `timeout`, never killed and started again; `mutate-review` is run by the main session, once.
+
 ## [1.1.0] — 2026-11-30
 
 The testing and CI standard: how projects made with claude-computer write, run and gate their tests, and the tools that keep older projects in step.

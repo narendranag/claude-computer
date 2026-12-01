@@ -19,6 +19,12 @@ If the project has `mutate-review`, run it. It builds line ranges from `git diff
 
 Fix a slow fixture first: Stryker reruns the covering tests once per mutant, so fixture start-up dominates.
 
+**Stop every fixture an isolated file starts.** Isolated, a module that caches one miniflare per worker (`shared ??= …`) starts one per test file instead, and nothing stops it: Stryker's runner lives for the whole run, so they pile up (one run reached 556 `workerd` and crashed a 16 GB Mac). The scaffolds export `disposeShared()` from `test/support.ts` and call it in an `afterAll` in `test/setup.ts` when `TEST_ISOLATED` is set; `vitest.mutate.config.ts` sets it, with `maxWorkers: 2`. A vitest project that is `isolate: true` in normal runs needs `env: { TEST_ISOLATED: "1" }` too.
+
+**When it runs.** The repo's stage decides (`docs/STAGES.md`): off at prototype, internal and hobby; blocking on the core paths at pilot and production; `--full` (whole-suite, static mutants) before a production release; `--anyway` runs an off stage as advisory.
+
+**Who runs it.** The main session, once, in the background, waiting for it to exit. Never a subagent or a workflow step, never two at once, never under `timeout`, never killed and started again. `mutate-review` holds a per-machine lock, sets concurrency from memory, refuses to start among orphaned `workerd`, and stops its own process group however it ends; a run that looks stuck is a decision to hand back, not to retry.
+
 ## Reading survivors
 
 Read each survivor; never score them. Each ends one of two ways:

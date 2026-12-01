@@ -42,9 +42,11 @@ pre-push:
 
 # Mutation review of the lines changed since BASE (default: the merge-base with origin/main), in the core paths listed
 # in .github/ci/config (CORE_PATHS). Read every survivor: a new test derived from the spec, or an approved
-# `// Stryker disable next-line <mutator>: <reason>`. Heavy: run it before merging a change to a core path, never on a push.
-mutate-review base="":
-    scripts/mutate-review.sh {{ base }}
+# `// Stryker disable next-line <mutator>: <reason>`. Heavy: run it once, from the main session, in
+# the background, before merging a change to a core path; never on a push. The repo's stage decides whether it runs
+# (docs/STAGES.md); --full adds whole-suite mutants (before a production release), --anyway runs an off stage as advisory.
+mutate-review *args:
+    scripts/mutate-review.sh {{ args }}
 
 # End to end in Chromium and WebKit, against the built site in workerd.
 e2e:

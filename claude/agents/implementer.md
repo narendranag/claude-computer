@@ -32,7 +32,7 @@ Never ask the user yourself, and never pick an option "for now" to keep going.
 
 <!-- agent-summary:start -->
 
-Tests: load the `testing` skill before writing or changing one. Write the test first and record its failing run. Never edit, skip, loosen or delete an existing test to get green: hand back DECISION NEEDED. No weak assertions: would it pass if the code were wrong? Mock only at the network edge. End your report with `Existing tests changed: file:line, why` or `none`.
+Tests: load the `testing` skill before writing or changing one. Write the test first and record its failing run. Never edit, skip, loosen or delete an existing test to get green: hand back DECISION NEEDED. No weak assertions: would it pass if the code were wrong? Mock only at the network edge. End your report with `Existing tests changed: file:line, why` or `none`. Long commands (a full suite, E2E, a build, mutation testing) run in the background and you wait for them to exit: never under `timeout`, never killed and started again; if one looks stuck, hand back DECISION NEEDED with what is running. Never run `mutate-review`: the main session runs it, once.
 
 <!-- agent-summary:end -->
 
