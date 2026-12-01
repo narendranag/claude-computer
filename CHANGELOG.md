@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Added
+
+- `heavy`, a core tool: `heavy -- <cmd>` waits for a free slot and for room in memory, so parallel sessions' suites, E2E runs and builds take turns; `heavy status` shows who holds each slot. The app-cloudflare scaffolds' `just test`, `just e2e`, `scripts/e2e-deploy.sh` and the pre-push hook run through it when it is on the PATH and `CI` is unset.
+
 ### Fixed
 
 - app-cloudflare: web and ssr apps turn remote bindings off in CI (`remoteBindings: !process.env.CI`), so an app with Workers AI no longer fails E2E asking for a Cloudflare API token. Existing apps: make the same one-line change in `vite.config.ts`.

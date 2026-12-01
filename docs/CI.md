@@ -70,7 +70,7 @@ A file that matches neither `CI_SKIP` nor `CI_KEEP` is code, so the safe error i
    - Markdown lint;
    - the content schema check for sites;
    - the test-change check: a commit that modifies or deletes lines in existing tests, snapshots or test config, or adds a skip, needs a `Test-change: <why>` trailer ([`TESTING.md`](TESTING.md#order-and-honesty)). `lib/ci/test-change.sh` checks each commit in the push against its own diff; a new branch is compared with its merge-base on `origin/main`.
-4. **It has a 30-second budget.** Whatever does not fit is left to CI, and the hook says so.
+4. **It has a 30-second budget.** Whatever does not fit is left to CI, and the hook says so. The recipe runs through `heavy --` when `heavy` is on the PATH and `CI` is unset ([`TESTING.md`](TESTING.md#speed-and-reliability)), so a wait for the machine counts against the budget.
 5. **A refused push is a failure to fix.** Never `--no-verify`.
 6. **Commits that do not pass through the Mac** (Dependabot merges, web edits, a Worker writing through the GitHub API, a scheduled publish) get no pre-push. A project that receives content that way keeps a small path-filtered content build on GitHub.
 

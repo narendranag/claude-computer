@@ -104,6 +104,7 @@ How projects made with claude-computer write and run their tests. This document 
    - `ci-check` reports any `flaky` issue older than a week.
    - Never raise retries to make a run green.
 3. **`just test` runs every suite** the repo has, in its projects.
+4. **Heavy runs take turns.** Several sessions or agents starting a suite, a browser run or a build at once can use up a Mac's memory. `heavy -- <command>` waits for a free slot (`HEAVY_SLOTS`, default 1) and for room in memory, says every 30 s what it waits for, then runs the command and passes on its exit code; `heavy status` shows who holds the slot. The scaffolds' `just test`, `just e2e`, `scripts/e2e-deploy.sh` and the pre-push hook call it when it is on the PATH and `CI` is unset; in CI, and inside a heavy run, a command runs at once. A wait counts against the pre-push budget, so a push that waits long leaves its checks to CI.
 
 ## Other stacks
 

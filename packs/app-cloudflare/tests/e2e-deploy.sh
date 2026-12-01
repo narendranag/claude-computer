@@ -8,6 +8,7 @@
 # arguments and E2E_DEPLOY/E2E_PORT to $PW_LOG, sleeps $PW_SLEEP and exits $PW_EXIT. TMPDIR is a folder of the test's own,
 # so the lock never touches a real suite's.
 # Cases: (1) deploy mode: E2E_DEPLOY=1, 4 workers by default, E2E_WORKERS, a stamp and a status on success ·
+# (1b) the suite runs through heavy when it is on the PATH and CI is unset ·
 # (2) the stamp: the same commit, content only since it, and --force skip or rerun; a code commit, a new Playwright
 # version, a dirty tree and a failed run don't skip · (3) the lock: a live holder makes it wait and then give up, a dead
 # holder's lock is removed, it is released after a pass and a failure, two suites never overlap and the second skips what
@@ -46,7 +47,15 @@ case "$1" in
     exit "${PW_EXIT:-0}" ;;
 esac
 EOF2
-chmod +x "$W/bin/pnpm"
+# heavy: logs that it ran the suite (arguments as they came), then runs what follows `--`.
+cat > "$W/bin/heavy" <<'EOF2'
+#!/bin/sh
+echo "heavy $*" >> "${HEAVY_LOG:-/dev/null}"
+[ "$1" != -- ] || shift
+exec "$@"
+EOF2
+chmod +x "$W/bin/pnpm" "$W/bin/heavy"
+export HEAVY_LOG="$W/heavy.log"
 
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
@@ -91,6 +100,16 @@ if [ "$(stamp)" = "$(printf 'sha=%s\nplaywright=1.99.0\nresult=passed' "$H")" ];
 fresh; E2E_WORKERS=2 E2E_PORT=4555 run
 if grep -q -- '--workers 2' "$PW_LOG"; then ok "E2E_WORKERS=2 gives 2 workers"; else bad "E2E_WORKERS=2 gives 2 workers ($(tr '\n' ' ' < "$W/log"))"; fi
 if grep -q 'E2E_PORT=4555' "$PW_LOG"; then ok "E2E_PORT reaches the suite"; else bad "E2E_PORT reaches the suite ($(tr '\n' ' ' < "$W/log"))"; fi
+
+echo "(1b) the suite takes its turn through heavy, except in CI"
+fresh; : > "$HEAVY_LOG"; (cd "$R" && env -u CLAUDECODE -u CI PATH="$W/bin:$PATH" TMPDIR="$W/tmp" scripts/e2e-deploy.sh > "$W/log" 2>&1); rc=$?
+if [ "$rc" = 0 ] && [ "$(cat "$HEAVY_LOG")" = "heavy -- pnpm exec playwright test --workers 4" ]; then ok "heavy runs the playwright suite, once"; else bad "heavy runs the suite ($(cat "$HEAVY_LOG"); $(tr '\n' ' ' < "$W/log"))"; fi
+if grep -q 'E2E_DEPLOY=1' "$PW_LOG"; then ok "and E2E_DEPLOY=1 still reaches it"; else bad "E2E_DEPLOY=1 reaches the suite ($(tr '\n' ' ' < "$W/log"))"; fi
+fresh; : > "$HEAVY_LOG"; (cd "$R" && env -u CLAUDECODE CI=1 PATH="$W/bin:$PATH" TMPDIR="$W/tmp" scripts/e2e-deploy.sh > "$W/log" 2>&1); rc=$?
+if [ "$rc" = 0 ] && [ ! -s "$HEAVY_LOG" ] && [ "$(suites)" = 1 ]; then ok "with CI set the suite runs without heavy"; else bad "CI: no heavy ($(cat "$HEAVY_LOG"); $(tr '\n' ' ' < "$W/log"))"; fi
+mkdir -p "$W/noheavy"; ln -sf "$W/bin/pnpm" "$W/noheavy/pnpm"
+fresh; : > "$HEAVY_LOG"; (cd "$R" && env -u CLAUDECODE -u CI PATH="$W/noheavy:$(dirname "$(command -v git)"):/usr/bin:/bin" TMPDIR="$W/tmp" scripts/e2e-deploy.sh > "$W/log" 2>&1); rc=$?
+if [ "$rc" = 0 ] && [ ! -s "$HEAVY_LOG" ] && [ "$(suites)" = 1 ]; then ok "without heavy on the PATH the suite runs by itself"; else bad "no heavy on the PATH ($(cat "$HEAVY_LOG"); $(tr '\n' ' ' < "$W/log"))"; fi
 
 echo "(2) the stamp"
 fresh; run; : > "$PW_LOG"; run; rc=$?

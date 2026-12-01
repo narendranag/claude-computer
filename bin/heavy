@@ -1,0 +1,250 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""heavy — run a heavy command (a test suite, an E2E run, a build) only when this machine has room for it.
+
+Heavy commands take turns per machine: `heavy -- <cmd>` waits for a free slot (HEAVY_SLOTS, default 1) and, before
+starting, for room in memory, then runs the command and passes on its exit code. macOS: the kernel's pressure level
+below critical, and at warn at least HEAVY_WARN_FREE percent (default 25) of memory free. Linux: at least
+HEAVY_MIN_FREE percent (default 10) of memory available. While it waits it says every 30 s what for, so a wait never
+looks like a hang. A slot is an flock on a file in the state folder ($CC_STATE, else
+$XDG_STATE_HOME/claude-computer: heavy.lock, heavy.lock.1, …), so the OS frees it when the holder dies: there is never
+a stale lock. Swap is no gate: macOS keeps it long after the pressure has gone, so `status` shows it and nothing waits
+on it.
+
+Several parallel sessions (agents) each starting a full suite or a browser run at once can exhaust a Mac's memory;
+this puts them in a queue instead.
+
+Usage:
+  heavy [--slots N] -- <cmd> [args…]   run <cmd> when a slot is free and memory allows
+  heavy status [--json]                who holds each slot, memory pressure and swap now
+
+  --slots N   how many runs may go at once (default $HEAVY_SLOTS, else 1)
+
+Inside a heavy run (HEAVY_HELD set) and in CI (CI set) the command runs at once: a nested call never waits on its
+own parent, and a CI runner is one job anyway. Scripts call it only when it is on the PATH and CI is unset.
+
+Exit codes: the command's own · 2 usage · 3 the command was not found · 75 a signal stopped the wait
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+import cc  # noqa: E402
+
+SAY_EVERY = float(os.environ.get("HEAVY_SAY_EVERY", "30"))
+POLL = float(os.environ.get("HEAVY_POLL", "2"))
+USAGE = "usage: heavy [--slots N] -- <cmd> [args…]  |  heavy status [--json]"
+
+
+def slot_file(i: int) -> Path:
+    return cc.STATE / ("heavy.lock" if i == 0 else f"heavy.lock.{i}")
+
+
+def say(msg: str) -> None:
+    print(f"heavy: {msg}", file=sys.stderr, flush=True)
+
+
+def swap_pct() -> float | None:
+    """Swap in use as a percentage (shown by `status` only: macOS keeps swap long after the pressure is gone, so it is no gate)."""
+    try:
+        out = subprocess.run(["sysctl", "-n", "vm.swapusage"], capture_output=True, text=True, timeout=5).stdout
+        m = re.search(r"total = ([\d.]+)M\s+used = ([\d.]+)M", out)
+        return 100 * float(m.group(2)) / float(m.group(1)) if m and float(m.group(1)) > 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def mac_verdict(level: int, free: float | None) -> str | None:
+    """macOS: wait at critical; at warn only when free memory is also under HEAVY_WARN_FREE percent (default 25) or
+    unknown. The kernel's level can sit at warn for an hour after a spike with half the memory free."""
+    if level >= 4:
+        return "memory pressure critical"
+    if level >= 2:
+        floor = float(os.environ.get("HEAVY_WARN_FREE", "25"))
+        if free is None:
+            return "memory pressure warn"
+        if free < floor:
+            return f"memory pressure warn, {free:.0f} % free (less than {floor:.0f} %)"
+    return None
+
+
+def mac_free() -> float | None:
+    """`memory_pressure`'s system-wide free percentage, or None."""
+    out = subprocess.run(["memory_pressure"], capture_output=True, text=True, timeout=10)
+    m = re.search(r"free percentage:\s*(\d+)", out.stdout)
+    return float(m.group(1)) if m else None
+
+
+def pressure() -> str | None:
+    """Why the machine has no room now, or None when it has. macOS: the kernel's memory-pressure level (1 normal, 2 warn,
+    4 critical) with the free percentage (mac_verdict). Linux: less than HEAVY_MIN_FREE percent (default 10) available.
+    Anywhere it cannot be read, there is no gate."""
+    if os.environ.get("HEAVY_FAKE_PRESSURE"):  # tests: a file holding "LEVEL [FREE%]", changed on cue
+        f = Path(os.environ["HEAVY_FAKE_PRESSURE"])
+        parts = f.read_text().split() if f.exists() else ["1"]
+        return mac_verdict(int(parts[0]), float(parts[1]) if len(parts) > 1 else None)
+    try:
+        if sys.platform == "darwin":
+            out = subprocess.run(["sysctl", "-n", "kern.memorystatus_vm_pressure_level"], capture_output=True, text=True, timeout=5)
+            level = int(out.stdout.strip())
+            return mac_verdict(level, mac_free() if level == 2 else None)
+        info = dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines() if ":" in line)
+        free = 100 * float(info["MemAvailable"].split()[0]) / float(info["MemTotal"].split()[0])
+        limit = float(os.environ.get("HEAVY_MIN_FREE", "10"))
+        return f"{free:.0f} % of memory available (less than {limit:.0f} %)" if free < limit else None
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return None
+
+
+def holders(slots: int) -> list[dict]:
+    out = []
+    for i in range(slots):
+        f = slot_file(i)
+        try:
+            fd = os.open(f, os.O_RDONLY)
+        except OSError:
+            out.append({"slot": i, "free": True})
+            continue
+        try:
+            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            out.append({"slot": i, "free": True})
+        except OSError:
+            try:
+                info = json.loads(Path(f).read_text() or "{}")
+            except (OSError, ValueError):
+                info = {}
+            out.append({"slot": i, "free": False, **info})
+        finally:
+            os.close(fd)
+    return out
+
+
+def describe(h: dict) -> str:
+    if not h.get("cmd"):
+        return "a run that holds the lock (no details)"
+    since = h.get("since", "")[11:16]
+    return f"{' '.join(h.get('cmd', []))[:60]} in {h.get('cwd', '?')} (pid {h.get('pid', '?')}, since {since})"
+
+
+def acquire(slots: int) -> int:
+    """Wait for normal memory pressure and a free slot; return the slot's open fd, held."""
+    cc.STATE.mkdir(parents=True, exist_ok=True)
+    last_say = -SAY_EVERY
+    start = time.monotonic()
+    while True:
+        why = pressure()
+        if not why:
+            for i in range(slots):
+                fd = os.open(slot_file(i), os.O_RDWR | os.O_CREAT, 0o644)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except OSError:
+                    os.close(fd)
+                    continue
+                return fd
+            busy = [describe(h) for h in holders(slots) if not h["free"]]
+            why = "every slot busy: " + "; ".join(busy) if busy else "every slot busy"
+        now = time.monotonic()
+        if now - last_say >= SAY_EVERY:
+            waited = int(now - start)
+            say(f"waiting{f' {waited} s' if waited else ''}: {why}")
+            last_say = now
+        time.sleep(POLL)
+
+
+def passthrough(cmd: list[str], held: bool = False) -> int:
+    env = dict(os.environ, HEAVY_HELD="1") if held else None
+    try:
+        child = subprocess.Popen(cmd, env=env)
+    except FileNotFoundError:
+        say(f"command not found: {cmd[0]}")
+        return cc.EX_DEPS
+
+    def forward(sig, _frame):
+        child.send_signal(sig)
+
+    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(s, forward)
+    rc = child.wait()
+    return 128 - rc if rc < 0 else rc
+
+
+def run_cmd(cmd: list[str], slots: int) -> int:
+    if os.environ.get("HEAVY_HELD") or os.environ.get("CI"):
+        return passthrough(cmd)
+    fd = acquire(slots)
+    info = {"pid": os.getpid(), "cwd": os.getcwd(), "cmd": cmd, "since": datetime.now().astimezone().isoformat(timespec="seconds")}
+    os.ftruncate(fd, 0)
+    os.write(fd, json.dumps(info).encode())
+    try:
+        return passthrough(cmd, held=True)
+    finally:
+        os.ftruncate(fd, 0)
+        fcntl.flock(fd, fcntl.LOCK_UN)
+        os.close(fd)
+
+
+def status(slots: int, as_json: bool) -> int:
+    res = {"slots": holders(slots), "pressure": pressure() or "normal", "swap_pct": swap_pct()}
+    if as_json:
+        print(json.dumps(res))
+        return cc.EX_OK
+    for h in res["slots"]:
+        print(f"slot {h['slot']}: " + ("free" if h["free"] else describe(h)))
+    print(f"memory: {res['pressure']}")
+    print(f"swap: {res['swap_pct']:.0f} % (not a gate)" if res["swap_pct"] is not None else "swap: none")
+    return cc.EX_OK
+
+
+def env_slots() -> int:
+    raw = os.environ.get("HEAVY_SLOTS", "1")
+    if not raw.isdigit() or int(raw) < 1:
+        raise cc.CCError(cc.EX_USAGE, f"HEAVY_SLOTS must be a whole number, 1 or more: {raw!r}")
+    return int(raw)
+
+
+def main() -> int:
+    args = sys.argv[1:]
+    if args and args[0] in ("-h", "--help"):
+        print(__doc__)
+        return cc.EX_OK
+    if not args:
+        print(__doc__, file=sys.stderr)
+        return cc.EX_USAGE
+    slots = env_slots()
+    if args[0] == "status":
+        if any(a != "--json" for a in args[1:]):
+            print(USAGE, file=sys.stderr)
+            return cc.EX_USAGE
+        return status(slots, "--json" in args[1:])
+    if args[0] == "--slots":
+        if len(args) < 2 or not args[1].isdigit() or int(args[1]) < 1:
+            print(USAGE, file=sys.stderr)
+            return cc.EX_USAGE
+        slots, args = int(args[1]), args[2:]
+    if len(args) < 2 or args[0] != "--":
+        print(USAGE, file=sys.stderr)
+        return cc.EX_USAGE
+    try:
+        return run_cmd(args[1:], slots)
+    except KeyboardInterrupt:
+        return cc.EX_TEMPFAIL
+
+
+if __name__ == "__main__":
+    cc.run_main(main)

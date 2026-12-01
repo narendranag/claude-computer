@@ -11,6 +11,7 @@ Every tool in the product's `bin/`, with the first line of its `--help`, then th
 - `console` — local pages over the six files (docs/CONTRACTS.md), and the buttons to act on them, on this Mac only.
 - `dashboard` — a live progress page for a long task, in the project's .dashboard/ folder.
 - `docs-build` — validate a project's docs/ and build what is generated from it.
+- `heavy` — run a heavy command (a test suite, an E2E run, a build) only when this machine has room for it.
 - `map-check` — diff what is installed on this machine against machines/\<host>.md in your instance.
 - `new-app` — scaffold a new project from templates/\<type>, init git, create a private GitHub repo.
 - `new-tool` — make a one-file Python tool with its test: bin/NAME and tests/NAME.sh.
