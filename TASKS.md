@@ -6,7 +6,7 @@
 
 ## Now
 
-- [ ] **Resume here:** 1.3.0 is out (2026-12-01): `heavy`, `activity`, the console's Sessions view (Overview, Board, Plan, Live), remoteBindings off in CI and the no-`rg` CI rule, from the 2026-12-01 fleet study. Next: the four follow-ups under Later, then the monthly fleet study. #1.0
+- [ ] **Resume here:** 1.3.0 is out (2026-12-01): `heavy`, `activity`, the console's Sessions view (Overview, Board, Plan, Live), remoteBindings off in CI and the no-`rg` CI rule, from the 2026-12-01 fleet study. Next: the four follow-ups under Later, then the monthly fleet study. #1.0 Three old local branches (`upstream/ci-base-branch`, `upstream/secrets-stale-tools`, `upstream/tasks-site-live`) are left for the owner to delete or keep.
 
 ## Next
 
