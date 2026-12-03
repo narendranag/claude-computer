@@ -68,3 +68,10 @@ Icon?
 
 # wrangler scratch
 .wrangler/
+
+# brain files, kept out of this public repo (owner, 2026-12-03)
+/TASKS.md
+/DECISIONS.md
+/work/
+/.activity/
+/.dashboard/
