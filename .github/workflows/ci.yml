@@ -16,9 +16,10 @@ jobs:
   # the nearest ancestor that already has a green run; if only notes changed since, the code jobs are
   # skipped (a skipped job leaves the run green, so lib/ci/ci-green.sh still holds) and only the docs
   # job runs. No green ancestor, HEAD already green, gh failing, a scheduled or by-hand run: everything
-  # runs. Notes are the files in CI_SKIP, except what CI_KEEP names: Markdown that a test reads, a
-  # command or a skill that ships, and the scaffolds are product, so they count as code. CHANGELOG.md
-  # is not in CI_SKIP at all: tests/release.sh reads its release headings.
+  # runs. Notes are the files in CI_SKIP (Markdown, docs/, work/ and .activity/, as in every brain's
+  # gate), except what CI_KEEP names: Markdown that a test reads, a command or a skill that ships, and
+  # the scaffolds are product, so they count as code. CHANGELOG.md is kept: tests/release.sh reads its
+  # release headings. The triggers have no paths filter, so the docs job always reports.
   changes:
     name: changes
     runs-on: ubuntu-latest
@@ -34,8 +35,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
           BASE_BRANCH: ${{ github.base_ref || github.event.repository.default_branch }}
-          CI_SKIP: "TASKS.md README.md CONTRIBUTING.md SECURITY.md docs/*"
-          CI_KEEP: ".claude/* .claude-plugin/* claude/* packs/* settings/* templates/* migrations/* tests/* lib/* bin/* docs/FIRST-PROMPT.md docs/diagrams/*"
+          CI_SKIP: "*.md docs/* work/* .activity/*"
+          CI_KEEP: "CHANGELOG.md CLAUDE.md dotfiles/* .claude/* .claude-plugin/* claude/* packs/* settings/* templates/* migrations/* tests/* lib/* bin/* docs/FIRST-PROMPT.md docs/diagrams/*"
         run: lib/ci/ci-changes.sh
 
   # The one check that always runs, including when only notes changed. The scope is the notes
