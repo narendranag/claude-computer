@@ -6,6 +6,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ## [Unreleased]
 
+### Changed
+
+- **CI:** a push that changes only Markdown, `docs/`, `work/` or `.activity/` runs no test shards: the `changes` job's `CI_SKIP` is `*.md docs/* work/* .activity/*`, and `CI_KEEP` adds `CHANGELOG.md`, `CLAUDE.md` and `dotfiles/*`, which tests read.
+
 ## [1.3.0] — 2026-12-01
 
 Heavy commands take turns, every brain keeps an activity log, and the console shows each session's Overview, Board, Plan and Live.
