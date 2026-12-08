@@ -1,0 +1,2 @@
+# The template keeps its own CI (.github/workflows/ci.yml) and opts out of fleet-ci on purpose.
+FLEET_CI=none
