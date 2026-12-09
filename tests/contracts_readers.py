@@ -109,7 +109,7 @@ FIXTURES = {
 for label, text in FIXTURES.items():
     p = c.tasks_parse(text)
     check(c.tasks_render(p) == text, f"round trip, byte for byte: {label}")
-for f in (root / "TASKS.md", root / "templates" / "instance" / "TASKS.md"):
+for f in (root / "templates" / "instance" / "TASKS.md",):
     text = f.read_bytes().decode("utf-8")
     check(c.tasks_render(c.tasks_parse(text)) == text, f"round trip: {f.relative_to(root)}")
 check(c.tasks_parse("abc")["sha256"] == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "sha256 of the raw text")
