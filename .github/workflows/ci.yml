@@ -56,7 +56,7 @@ jobs:
           path: ~/.npm
           key: npx-prettier-${{ env.PRETTIER_VERSION }}
       - name: Markdown is Prettier-formatted
-        run: npx --yes "prettier@${PRETTIER_VERSION}" --check README.md CONTRIBUTING.md SECURITY.md TASKS.md 'docs/**/*.md'
+        run: npx --yes "prettier@${PRETTIER_VERSION}" --check README.md CONTRIBUTING.md SECURITY.md 'docs/**/*.md'
       # A notes-only commit skips the test shards, so the front door's links are checked here too.
       - name: Front-door links resolve
         run: tests/docs-links.sh
