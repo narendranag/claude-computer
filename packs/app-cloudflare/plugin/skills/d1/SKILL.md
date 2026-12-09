@@ -60,5 +60,6 @@ Test the functions that use the database on a real local D1, not a mock: the `we
 | A local tool, CLI or desktop app                       | a SQLite file in WAL mode, backed up before every bulk change |
 | Small data people or agents edit (a few thousand rows) | files in git (Markdown or YAML with a schema)                 |
 | Analysis over datasets                                 | DuckDB over Parquet or CSV                                    |
-| Reached from outside Cloudflare, or past D1's size cap | Turso (libSQL)                                                |
+| Past D1's 10 GB, or data per tenant                    | split D1, or a Durable Object on SQLite per tenant            |
+| Reached from outside Cloudflare                        | the app's own Worker API                                      |
 | Outgrown SQLite                                        | Postgres, and only then                                       |
