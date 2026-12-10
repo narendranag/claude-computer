@@ -33,6 +33,9 @@ bad() { printf '    FAIL %s\n' "$*" >&2; FAIL=$((FAIL + 1)); }
 is()  { if [ "$1" = "$2" ]; then ok "$3"; else bad "$3: want '$2', got '$1'"; fi; }
 wait_for() { local i=0; while ! eval "$1" && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done; eval "$1"; }
 banner() { printf '\n%s\n' "== $1"; }
+# A holder runs until its release file appears, so no case depends on how long a heavy (uv run) takes to start.
+hold() { printf "touch '%s/%s.started'; while [ ! -e '%s/%s.go' ]; do sleep 0.05; done" "$W" "$1" "$W" "$1"; }
+release() { touch "$W/$1.go"; }
 
 banner "usage"
 out="$("$H" --help 2>&1)"; rc=$?
@@ -55,27 +58,31 @@ out="$("$H" -- sh -c 'echo "held=$HEAVY_HELD"' 2> /dev/null)"
 is "$out" "held=1" "the command runs with HEAVY_HELD=1"
 
 banner "a second run waits for the first"
-"$H" -- sh -c "touch '$W/a.started'; sleep 1.5; touch '$W/a.done'" 2> /dev/null &
+"$H" -- sh -c "$(hold a); touch '$W/a.done'" 2> /dev/null &
 wait_for "[ -e '$W/a.started' ]" || bad "the first run never started"
-"$H" -- sh -c "[ -e '$W/a.done' ] && touch '$W/b.after'" 2> "$W/b.err"
+"$H" -- sh -c "[ -e '$W/a.done' ] && touch '$W/b.after'" 2> "$W/b.err" &
+bp=$!
+wait_for "grep -q 'every slot busy' '$W/b.err'"
+release a
+wait "$bp"
 if [ -e "$W/b.after" ]; then ok "the second run started only after the first finished"; else bad "the second run did not wait for the first"; fi
 grep -q "waiting.*every slot busy: sh -c" "$W/b.err" && ok "the waiting run says what it waits for" || bad "no waiting line: $(cat "$W/b.err")"
 wait
 
 banner "nested and CI never wait"
-"$H" -- sh -c "sleep 1.5" 2> /dev/null &
-wait_for "'$H' status | grep -q 'slot 0: sh -c'" || bad "the holder never showed in status"
-start=$(date +%s)
+"$H" -- sh -c "$(hold n)" 2> /dev/null &
+wait_for "[ -e '$W/n.started' ]" || bad "the holder never started"
 HEAVY_HELD=1 "$H" -- true 2> /dev/null && CI=1 "$H" -- true 2> /dev/null
-[ $(( $(date +%s) - start )) -le 1 ] && ok "HEAVY_HELD and CI run at once while the slot is held" || bad "a nested or CI run waited"
-"$H" -- sh -c "'$H' -- true" 2> /dev/null && ok "a heavy run inside a heavy run doesn't deadlock" || bad "nested call failed"
+[ ! -e "$W/n.go" ] && ok "HEAVY_HELD and CI run at once while the slot is held" || bad "a nested or CI run waited"
+release n
 wait
+"$H" -- sh -c "'$H' -- true" 2> /dev/null && ok "a heavy run inside a heavy run doesn't deadlock" || bad "nested call failed"
 
 banner "memory pressure"
 echo 2 > "$W/pressure"
 "$H" -- touch "$W/p.ran" 2> "$W/p.err" &
 pid=$!
-sleep 0.6
+wait_for "grep -q 'waiting' '$W/p.err'"
 [ ! -e "$W/p.ran" ] && ok "pressure at warn: the run waits" || bad "pressure at warn: it ran anyway"
 grep -q "waiting.*memory pressure warn" "$W/p.err" && ok "the waiting run says memory pressure is at warn" || bad "no pressure line: $(cat "$W/p.err")"
 echo 1 > "$W/pressure"
@@ -90,7 +97,7 @@ for c in "2 10" "4 60"; do
   rm -f "$W/q.ran"
   "$H" -- touch "$W/q.ran" 2> "$W/q.err" &
   pid=$!
-  sleep 0.6
+  wait_for "grep -q 'waiting' '$W/q.err'"
   [ ! -e "$W/q.ran" ] && ok "pressure '$c': the run waits" || bad "pressure '$c': it ran anyway"
   echo 1 > "$W/pressure"
   wait "$pid"
@@ -107,20 +114,22 @@ start=$(date +%s)
 [ $(( $(date +%s) - start )) -le 1 ] && ok "a holder killed with -9 leaves no stale lock" || bad "the slot stayed taken after kill -9"
 
 banner "status"
-"$H" -- sleep 1 2> /dev/null &
+"$H" -- sleep 30 2> /dev/null &
+hp=$!
 wait_for "'$H' status --json | grep -q '\"free\": false'" && ok "status --json shows the held slot" || bad "status --json: $("$H" status --json)"
-"$H" status --json | grep -q '"pressure": "normal"' && ok "status --json shows memory pressure" || bad "status --json has no pressure"
-is "$("$H" status --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["slots"][0]["cmd"])' 2> /dev/null)" "['sleep', '1']" "status --json names the holder's command"
-wait
+"$H" status --json > "$W/status.json"
+grep -q '"pressure": "normal"' "$W/status.json" && ok "status --json shows memory pressure" || bad "status --json has no pressure"
+is "$(python3 -c 'import json, sys; print(json.load(sys.stdin)["slots"][0]["cmd"])' < "$W/status.json" 2> /dev/null)" "['sleep', '30']" "status --json names the holder's command"
+kill -TERM "$hp"; wait "$hp" 2> /dev/null
 "$H" status | grep -q "slot 0: free" && ok "status shows a free slot once the holder is gone" || bad "slot not free: $("$H" status)"
 
 banner "--slots 2"
-"$H" --slots 2 -- sh -c "touch '$W/s1'; sleep 1.5" 2> /dev/null &
-"$H" --slots 2 -- sh -c "touch '$W/s2'; sleep 1.5" 2> /dev/null &
-wait_for "[ -e '$W/s1' ] && [ -e '$W/s2' ]" && ok "two runs go at once with two slots" || bad "the second slot was not used"
-"$H" --slots 2 -- true 2> "$W/s3.err" &
-sleep 0.6
-grep -q "every slot busy" "$W/s3.err" && ok "a third run waits" || bad "no wait for a third run: $(cat "$W/s3.err")"
+"$H" --slots 2 -- sh -c "$(hold s1)" 2> /dev/null &
+"$H" --slots 2 -- sh -c "$(hold s2)" 2> /dev/null &
+wait_for "[ -e '$W/s1.started' ] && [ -e '$W/s2.started' ]" && ok "two runs go at once with two slots" || bad "the second slot was not used"
+"$H" --slots 2 -- touch "$W/s3.ran" 2> "$W/s3.err" &
+wait_for "grep -q 'every slot busy' '$W/s3.err'" && [ ! -e "$W/s3.ran" ] && ok "a third run waits" || bad "no wait for a third run: $(cat "$W/s3.err")"
+release s1; release s2
 wait
 
 banner "a TERM to heavy stops the command and frees the slot"

@@ -6,7 +6,7 @@
 # For the refs pushed, the commits not yet on the remote are checked out into a temporary
 # worktree at the last ref's tip (what is pushed, not the working tree with its uncommitted
 # edits), and on the files they change it runs:
-#   shell scripts (by shebang, as CI sorts them)  shellcheck --exclude=SC1091, bash -n
+#   shell scripts (by shebang, as CI sorts them)  shellcheck --exclude=SC1091 (CI's pin, through uvx), bash -n
 #   Python (*.py, uv-script shebangs)              uvx ruff@0.14.0 check (CI's pin)
 #   bin/<x>, tests/<x>.sh, tests/fixtures/<x>*     tests/<x>.sh, and tests/<x>-dry-run.sh
 #   install.sh, setup-tools.sh, .githooks/<x>, claude/hooks/<x>.sh
@@ -50,9 +50,19 @@ tests=""
 add_test() { [ -f "$tree/tests/$1.sh" ] && tests="$tests tests/$1.sh"; [ -f "$tree/tests/$1-dry-run.sh" ] && tests="$tests tests/$1-dry-run.sh"; return 0; }
 
 tree="$(mktemp -d "${TMPDIR:-/tmp}/pre-push.XXXXXX")"
-cleanup() { git worktree remove --force "$tree" >/dev/null 2>&1 || rm -rf "$tree"; }
+pins="$(mktemp -d "${TMPDIR:-/tmp}/pre-push-bin.XXXXXX")"
+cleanup() { git worktree remove --force "$tree" >/dev/null 2>&1 || rm -rf "$tree"; rm -rf "$pins"; }
 trap cleanup EXIT
 git worktree add --quiet --detach "$tree" "$sha"
+# CI's shellcheck, not Homebrew's: a newer one adds checks (0.12's SC2337) CI doesn't run. The shim
+# comes first on PATH, so the lint below and any test that shellchecks get the same version.
+# Keep the pin in step with .github/workflows/ci.yml.
+cat > "$pins/shellcheck" <<'SHIM'
+#!/bin/sh
+exec uvx --quiet --from 'shellcheck-py>=0.11,<0.12' shellcheck "$@"
+SHIM
+chmod +x "$pins/shellcheck"
+PATH="$pins:$PATH"
 
 shell="" python="" all=0 settings=0
 while IFS= read -r f; do

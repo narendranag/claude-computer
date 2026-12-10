@@ -8,6 +8,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ### Changed
 
+- **The pre-push hook runs CI's shellcheck** (`shellcheck-py>=0.11,<0.12`, through `uvx`), not whatever the Mac has: Homebrew's 0.12 adds SC2337, which CI doesn't check. The pin is on `PATH` for the tests the hook runs too, and `tests/pre-push.sh` checks it matches CI's.
+- **Tests:** `tests/heavy.sh` no longer races its own startup: each holder runs until the test releases it, and each "it waits" case waits for the waiting line instead of sleeping. `tests/first-hour.sh` turns off git's background maintenance in its source repo, whose repack after a commit could delete objects `claude-computer install` was mirroring.
 - **Tests:** pruned about 1,100 lines of wording, usage and duplicate checks; `agents-testing.sh` removed, `design.sh` keeps only the contrast check.
 - **CI:** a push that changes only Markdown, `docs/`, `work/` or `.activity/` runs no test shards: the `changes` job's `CI_SKIP` is `*.md docs/* work/* .activity/*`, and `CI_KEEP` adds `CHANGELOG.md`, `CLAUDE.md` and `dotfiles/*`, which tests read.
 - **CI:** `.github/ci/config` says `FLEET_CI=none`: the template keeps its own CI and opts out of fleet-ci on purpose. `lib/ci/ci-lib.sh` ignores the variable, so `CI_SKIP` and `CI_KEEP` keep their defaults.
