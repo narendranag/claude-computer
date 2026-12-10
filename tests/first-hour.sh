@@ -186,6 +186,10 @@ mkdir -p "$SRC"
 git ls-files -z -c -o --exclude-standard | while IFS= read -r -d '' f; do [ -e "$f" ] && printf '%s\0' "$f"; done > "$WORK/files.lst"
 tar --null -T "$WORK/files.lst" -cf - | tar -C "$SRC" -xf -
 git -C "$SRC" init -q -b main
+# No background maintenance: git 2.5x starts `maintenance run --auto --detach` after a commit, and a
+# repack that lands while `claude-computer install` mirrors this repo deletes the loose objects it copies.
+git -C "$SRC" config maintenance.auto false
+git -C "$SRC" config gc.auto 0
 release() { # release <tag> <changelog> — the version everywhere plugin-layout.sh checks, a CHANGELOG, a tag
   local v="${1#v}"
   jq --arg v "$v" '.version = $v' "$SRC/claude/.claude-plugin/plugin.json" > "$WORK/pj" && cp "$WORK/pj" "$SRC/claude/.claude-plugin/plugin.json"

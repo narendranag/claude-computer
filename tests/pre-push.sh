@@ -97,6 +97,11 @@ change 'echo "# touched" >> bin/a'
 push "refs/heads/main $(head_sha) refs/heads/main $BASE"
 expect_rc 0 "a clean bin/a passes"
 expect_log "shellcheck --exclude=SC1091 -- bin/a"
+expect_log "uvx --quiet --from shellcheck-py>=0.11,<0.12 shellcheck"
+pin="$(sed -n "s/.*--from '\\(shellcheck-py[^']*\\)'.*/\\1/p" "$HOOK")"
+if [ -n "$pin" ] && grep -qF "pipx install '$pin'" "$(dirname "$HOOK")/../.github/workflows/ci.yml"; then
+  ok "the hook's shellcheck pin ($pin) is CI's"
+else bad "the hook's shellcheck pin ('$pin') is not the one CI installs"; fi
 expect_log "ran a"
 expect_no_log "ran b"
 
