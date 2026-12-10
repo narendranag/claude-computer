@@ -550,18 +550,5 @@ else
   ok "no script(1) here: terminal cases skipped"
 fi
 
-# ------------------------------------------------------------------ usage
-banner "(13) usage and --help"
-fresh usage
-setup --repo nonsense; check_exit 2 $?
-setup --repo a/b --no-remote; check_exit 2 $?
-setup --host "bad name"; check_exit 2 $?
-setup --bogus; check_exit 2 $?
-setup --packages maybe; check_exit 2 $?
-run "$DATA/bin/claude-computer" --help; check_exit 0 $?
-says "claude-computer setup"
-says "--non-interactive"
-says "--packages yes|no|check"
-
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

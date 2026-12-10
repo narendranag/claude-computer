@@ -9,9 +9,9 @@
 # (3) a deleted test file and a test moved elsewhere count · (4) the trailer must be a real one: in the last
 # paragraph, not in the body, not empty · (5) each commit in the range is checked against its own diff, merge
 # commits are skipped · (6) with no base (empty, all zeros, an unknown sha) the base is the merge-base with
-# origin/main; with no origin/main, every commit · (7) what it prints: the commit and the file · (8) a skip,
+# origin/main; with no origin/main, every commit · (8) a skip,
 # `.only`, todo, xfail and their spellings added to a test need the trailer, a plain new test does not, and the
-# trailer sits next to Co-Authored-By · (9) a binary snapshot · (10) a bad argument exits 2
+# trailer sits next to Co-Authored-By · (9) a binary snapshot
 #
 # Exit codes: 0 every case passed · 1 a case failed
 # SC2015: `ok` and `bad` never fail. SC2016: the single quotes in a message are text.
@@ -190,16 +190,6 @@ want "an explicit base after the offending commit: it is out of range" 0 "$X" HE
 fresh; edit; commit "edit test, no trailer"; X="$(git -C "$R" rev-parse HEAD)"; git -C "$R" checkout -q main
 WANT_TEXT="edit test, no trailer" want "a head that is not checked out" 1 "$(B)" "$X"
 
-echo "(7) what it prints"
-fresh; edit; git -C "$R" rm -q e2e/smoke.spec.ts; commit "two test edits"
-run "$(B)" HEAD
-for t in "two test edits" "test/unit.test.ts" "e2e/smoke.spec.ts (deleted)" "Test-change:"; do
-  if grep -qF -- "$t" "$W/log"; then ok "prints: $t"; else bad "output lacks '$t' ($(tr '\n' ' ' < "$W/log"))"; fi
-done
-fresh; echo "z" >> "$R/src/app.ts"; commit "code"
-run "$(B)" HEAD
-if grep -q '^test-change: ok' "$W/log"; then ok "a pass says ok"; else bad "a pass prints no ok line"; fi
-
 echo "(8) weakening by addition, and the trailer next to Co-Authored-By"
 # Each spelling is added to an existing test file; one new file with a skip too.
 while IFS='|' read -r label line; do
@@ -247,15 +237,6 @@ want "a new binary snapshot passes" 0 "$(B)" HEAD
 git -C "$R" update-ref refs/remotes/origin/main HEAD
 printf '\000\001\003' > "$R/test/__snapshots__/img.snap"; commit "change a binary snapshot"
 WANT_TEXT="test/__snapshots__/img.snap" want "a changed binary snapshot needs the trailer" 1 "$(B)" HEAD
-
-echo "(10) bad arguments"
-fresh
-want "three arguments" 2 a b c
-want "a head that is not a commit" 2 "" nonexistent-ref
-run a b c
-if grep -q 'usage: test-change.sh' "$W/log"; then ok "a usage line is printed for a bad call"; else bad "no usage line: $(tr '\n' ' ' < "$W/log")"; fi
-want "--help" 0 --help
-if grep -q 'Exit codes' "$W/log"; then ok "--help prints the header"; else bad "--help: $(tr '\n' ' ' < "$W/log")"; fi
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

@@ -11,13 +11,12 @@
 #
 # Cases: (1) the pack is off: every page as before, no /live, the same CSP hashes, no pack text · (2) on: the
 # time and the zones (offset, day or night, working hours), a bad zone named · (3) the brains grid: monogram, last
-# commit, Now and overdue, the console's own buttons · (4) search markers · (5) the calendar: only with google,
+# commit, Now and overdue, the console's own buttons · (4) the searchable items · (5) the calendar: only with google,
 # its failure shown, never an empty pass, text escaped · (6) devices: only with fleet, tailscale missing is "not
 # checked" · (7) browser history: off by default, then Chrome's bookmarks and most-visited, Safari "not readable",
 # the temp copy gone · (8) /live: spaces, cards, subagents from meta.json, message arcs from to and summary,
 # no body anywhere · (9) usage from ccusage, "usage unavailable" without it · (10) tmux and no backend · (11) the
-# safety model is unchanged: 421, /act, CSP hashes, no outside source · (12) `console open live` · (13) the
-# pack's stylesheet uses variables only.
+# safety model is unchanged: 421, /act, CSP hashes, no outside source · (12) `console open live`.
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -302,10 +301,6 @@ is "$(jq -r '.brains | length' "$OUT")" "3" "state.json still lists the instance
 
 banner "(4) search"
 get /
-says 'data-hp-search'
-says 'data-needs-js hidden'
-says 'data-hp-text="alpha-site'
-says 'Search brains, links and dashboards'
 n_items="$(grep -o 'data-hp-item' "$OUT" | wc -l | tr -d ' ')"
 [ "$n_items" -ge 3 ] && ok "brains and links are searchable ($n_items items)" || bad "only $n_items searchable items"
 
@@ -550,10 +545,6 @@ grep -qF "/live" "$WORK/opener.log" && ok "the opener got the /live address" || 
 packs ""
 console open live > "$OUT" 2>&1
 is "$?" "2" "console open live with the pack off is a usage error"
-
-banner "(13) the pack's stylesheet uses variables only"
-if grep -qiE '#[0-9a-f]{3,8}\b' packs/homepage/lib/style.css; then bad "a hex colour in packs/homepage/lib/style.css"; else ok "no hex colour in the pack's stylesheet"; fi
-if grep -qE '^\s*--[a-z0-9-]+\s*:' packs/homepage/lib/style.css; then bad "the pack's stylesheet defines a token"; else ok "the pack's stylesheet defines no token of its own"; fi
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

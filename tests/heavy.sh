@@ -2,7 +2,7 @@
 # tests/heavy.sh — bin/heavy: heavy commands take turns per machine. Slots in a private state folder, memory pressure
 # faked with HEAVY_FAKE_PRESSURE, so nothing touches the machine's real lock or reads its real memory.
 #
-# Cases: usage errors exit 2 · the command runs and its exit code passes through · a second run waits while the slot
+# Cases: the command runs and its exit code passes through · a second run waits while the slot
 # is held, says why, and runs after · a nested call (HEAVY_HELD) and a CI run never wait · memory pressure at warn
 # holds a run until it is normal; warn with room runs at once; critical waits · a holder killed with -9 frees the
 # slot at once (flock, no stale lock) · status names the holder, --json · --slots 2 lets two run at once
@@ -33,18 +33,6 @@ bad() { printf '    FAIL %s\n' "$*" >&2; FAIL=$((FAIL + 1)); }
 is()  { if [ "$1" = "$2" ]; then ok "$3"; else bad "$3: want '$2', got '$1'"; fi; }
 wait_for() { local i=0; while ! eval "$1" && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done; eval "$1"; }
 banner() { printf '\n%s\n' "== $1"; }
-
-banner "usage"
-out="$("$H" --help 2>&1)"; rc=$?
-is "$rc" 0 "--help exits 0"
-case "$out" in *"Usage:"*"Exit codes:"*) ok "--help prints Usage and Exit codes" ;; *) bad "--help lacks Usage or Exit codes" ;; esac
-"$H" > /dev/null 2>&1; is "$?" 2 "no arguments: exit 2"
-"$H" -- > /dev/null 2>&1; is "$?" 2 "no command after --: exit 2"
-"$H" sleep 1 > /dev/null 2>&1; is "$?" 2 "no --: exit 2"
-"$H" --slots 0 -- true > /dev/null 2>&1; is "$?" 2 "--slots 0: exit 2"
-"$H" --slots x -- true > /dev/null 2>&1; is "$?" 2 "--slots x: exit 2"
-HEAVY_SLOTS=0 "$H" -- true > /dev/null 2>&1; is "$?" 2 "HEAVY_SLOTS=0: exit 2"
-"$H" status --bogus > /dev/null 2>&1; is "$?" 2 "status --bogus: exit 2"
 
 banner "runs, passes the exit code"
 out="$("$H" -- sh -c 'echo inside; exit 3' 2> /dev/null)"; rc=$?

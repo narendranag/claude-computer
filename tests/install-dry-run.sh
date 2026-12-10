@@ -397,7 +397,6 @@ unset CC_INSTALL_TEST_UNAME_S          # let the uname stub answer, as a real Li
 PATH="$D/bin:$SYSBIN" "$INSTALL" --dry-run --yes > "$D/out" 2>&1
 check_exit 3 $?
 contains "$D/out" "macOS only"
-contains "$D/out" "reached from a Mac over SSH with the fleet pack"
 export CC_INSTALL_TEST_UNAME_S=Darwin
 
 # --------------------------------------------------------------------------

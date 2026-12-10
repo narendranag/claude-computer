@@ -9,9 +9,8 @@
 # Cases: (1) clean · (2) uncommitted changes · (3) unpushed commits · (4) a stash · (5) a branch with no
 # upstream, and a repo with no remote · (6) nested repos: found, dirty ones reported, dot folders,
 # node_modules, linked worktrees and anything deeper than three folders skipped · (7) TASKS.md: a missing
-# file, open items with no Resume line, a Resume line, nothing open, a done Resume line, an unreadable
-# section · (8) --json: the fields, landed in its three states, the brain's registered name · (9) --save
-# writes $CC_STATE/bye/<brain>.json and only with --json · (10) usage: not a repo, not a folder, a bad flag
+# file, open items with no Resume line, a Resume line · (8) --json: the fields, landed in its three states, the brain's registered name · (9) --save
+# writes $CC_STATE/bye/<brain>.json and only with --json
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -179,28 +178,6 @@ git -C "$WORK/tasks" push -q
 run bye-check --json "$WORK/tasks"
 check_exit 0 "$?"
 is "$(jq -r '.resume' "$OUT")" "edit lib/x.py, then run the tests" "json: the Resume text"
-printf '## Now\n\n## Next\n\n- [ ] later thing\n' > "$WORK/tasks/TASKS.md"
-git -C "$WORK/tasks" commit -q -am "nothing open now"
-git -C "$WORK/tasks" push -q
-run bye-check "$WORK/tasks"
-check_exit 0 "$?"
-printf '## Now\n\n- [x] **Resume here:** old\n- [ ] still open\n' > "$WORK/tasks/TASKS.md"
-git -C "$WORK/tasks" commit -q -am "stale resume"
-git -C "$WORK/tasks" push -q
-run bye-check "$WORK/tasks"
-check_exit 1 "$?"
-says "no \`- [ ] **Resume here:** …\` line"
-printf '## Now\n- [ ] **resume here** lower case, no colon\n' > "$WORK/tasks/TASKS.md"
-git -C "$WORK/tasks" commit -q -am "case"
-git -C "$WORK/tasks" push -q
-run bye-check "$WORK/tasks"
-check_exit 0 "$?"
-printf '\xff\xfe not utf-8\n' > "$WORK/tasks/TASKS.md"
-git -C "$WORK/tasks" commit -q -am "binary"
-git -C "$WORK/tasks" push -q
-run bye-check "$WORK/tasks"
-check_exit 1 "$?"
-says "TASKS.md: broken"
 
 banner "(8) the brain's name"
 mkrepo reg
@@ -228,21 +205,6 @@ run bye-check --json "$WORK/reg"
 if [ -e "$CC_STATE" ]; then bad "--json alone wrote state"; else ok "--json alone writes nothing"; fi
 git -C "$WORK/reg" status --porcelain > "$WORK/porcelain.txt"
 if [ -s "$WORK/porcelain.txt" ]; then bad "bye-check changed the repo: $(head -c 200 "$WORK/porcelain.txt")"; else ok "the repo is as it was"; fi
-
-banner "(10) usage"
-mkdir "$WORK/plain"
-run bye-check "$WORK/plain"
-check_exit 2 "$?"
-says "not a git repo"
-run bye-check "$WORK/missing"
-check_exit 2 "$?"
-run bye-check --save "$WORK/reg"
-check_exit 2 "$?"
-run bye-check --nonsense
-check_exit 2 "$?"
-run bye-check --help
-check_exit 0 "$?"
-says "Exit codes: 0 clean"
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

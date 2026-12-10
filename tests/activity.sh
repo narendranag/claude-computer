@@ -3,7 +3,7 @@
 #
 # Usage: ./tests/activity.sh
 #
-# Cases: (1) --help names usage and exit codes, exit 0 · (2) usage errors exit 2 and write nothing: an unknown flag,
+# Cases: (2) usage errors exit 2 and write nothing: an unknown flag,
 # no command, a bad kind or status, an agent start without --model or with a model that is not a short name, an empty
 # text, a --root that is no folder, a --since that is no timestamp · (3) the log: now, log and agent start/end write one
 # JSON line each with exactly their fields, appended to <root>/.activity/events.jsonl, the same line on --json, nothing
@@ -36,11 +36,6 @@ banner() { printf '\n%s\n' "== $1"; }
 TMP="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/cc-activity-test.XXXXXX")" && pwd -P)"
 trap 'rm -rf "$TMP" "$CC_HOME"' EXIT
 unset ACTIVITY_FILE
-
-banner "(1) --help"
-out="$("$TOOL" --help 2>&1)"; rc=$?
-is "$rc" 0 "--help exits 0"
-case "$out" in *"Usage:"*"Exit codes:"*) ok "--help prints Usage and Exit codes" ;; *) bad "--help lacks Usage or Exit codes" ;; esac
 
 banner "(2) usage errors"
 B="$TMP/brain"

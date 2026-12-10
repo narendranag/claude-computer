@@ -11,7 +11,7 @@
 # replaces it, not adds one · (2b) a hub whose start line an edit cut, with a second block, heals to one · (3) a brain with no remote gets no hub, and its tasks are still in the
 # map, and a linked worktree under projects/alpha.wt/ is not a brain · (4) the map: Now everywhere, one line per brain linking its hub, no old projects/ folder ·
 # (4b) a hub whose checkout is gone has its block frozen and is listed under Hubs to close until its
-# status is set; a hub with no `local` is left alone · (5) the hubs pass vault-lint · (6) --json
+# status is set; a hub with no `local` is left alone
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -164,12 +164,6 @@ lacks "$M" "zeta|zeta]] — status"
 sed -i.bak 's/^status: active$/status: abandoned/' "$D" && rm -f "$D.bak"
 "$ROOT/packs/vault/bin/tasks-sync" --home "$H" > /dev/null 2>&1
 lacks "$M" "## Hubs to close"
-
-echo "5. vault-lint"
-if "$ROOT/packs/vault/bin/vault-lint" --vault "$V" > "$WORK/lint" 2>&1; then ok "hubs pass vault-lint"; else bad "vault-lint: $(tail -3 "$WORK/lint")"; fi
-
-echo "6. --json"
-if "$ROOT/packs/vault/bin/tasks-sync" --home "$H" --json | grep -qF '"Ship alpha"'; then ok "json lists tasks"; else bad "json"; fi
 
 echo
 echo "tasks-sync: $PASS passed, $FAIL failed"

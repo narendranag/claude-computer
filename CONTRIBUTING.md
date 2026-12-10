@@ -30,15 +30,14 @@ bash -n <each of those>
 ./tests/ci-green.sh                 # lib/ci/ci-green.sh: the deploy gate, on a bare origin and stubbed gh
 ./tests/ci-sync.sh                  # bin/ci-sync and lib/ci/compose.sh: a project brought to the current CI version, its config kept, an app in a subfolder
 ./tests/test-change.sh              # lib/ci/test-change.sh: the Test-change: trailer, per commit
-./tests/ci-shard.sh                 # lib/ci/shard.sh: every test in exactly one of CI's shards, a new one picked up
+./tests/ci-shard.sh                 # lib/ci/shard.sh: every test in exactly one of CI's shards, the weights file naming only real files, the workflow's matrix agreeing with it
 ./tests/skills.sh                   # every plugin and pack skill: valid front matter, and in step with the document it is built from
-./tests/agents-testing.sh           # the implementer agent's testing block matches docs/TESTING.md word for word
 ./tests/scaffold-pre-push.sh        # a scaffold's .githooks/pre-push on a throwaway repo, stubbed tools
-./tests/scaffold-cli-budget.sh      # the cli scaffold's per-file test budget over pytest's junit, and a real pytest run
+./tests/scaffold-cli-budget.sh      # the cli scaffold's per-file test budget over hand-written pytest junit files
 ./tests/ci-check.sh                 # bin/ci-check on a stubbed gh and local health URLs
 for t in packs/*/tests/*.sh; do "$t"; done  # each pack's own tests (packs/<name>/tests/), offline
-./tests/design.sh                   # claude/DESIGN.md and the dashboard's stylesheet: same tokens, text at 4.5:1
-./tests/docs-links.sh              # README, the principle pages, TRUST, INSTALL and FIRST-PROMPT: every link, image and anchor resolves, the story is word for word
+./tests/design.sh                   # the text pairs claude/DESIGN.md names are at least 4.5:1, in both themes
+./tests/docs-links.sh              # README, the principle pages, TRUST, INSTALL and FIRST-PROMPT: every link, image and anchor resolves
 ./tests/paths.sh                    # CC_PRODUCT and CC_HOME: found through symlinks, overridable, no script finding a root itself
 ./tests/claude-computer.sh          # bin/claude-computer: install, update, rollback, doctor on a throwaway data folder and a stub claude
 ./tests/setup.sh                    # claude-computer setup: instance, remote, secrets, dotfiles, brains; throwaway HOME, stub gh and claude, real age and sops

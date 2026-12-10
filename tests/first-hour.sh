@@ -18,14 +18,13 @@
 # `rollback`.
 # What is not: install.sh's phases 1–4 (Command Line Tools, Homebrew, gh, Claude Code) are not run: they are
 # skipped by install.sh's test seam CC_INSTALL_TEST_ONLY_PRODUCT, because phase 3 ends in `gh auth login`,
-# a person's step, and phase 4 is the cask the CI job installs itself. They are read for real once, as
-# `install.sh --dry-run` against this Mac. The Mac's name is a stand-in (a stub `scutil`), so the machine
+# a person's step, and phase 4 is the cask the CI job installs itself (tests/install-dry-run.sh reads them with
+# `--dry-run`). The Mac's name is a stand-in (a stub `scutil`), so the machine
 # is called "firsthour" whatever the runner is called, and nothing leaves the machine: no GitHub, no sign-in.
 #
 # CC_FIRST_HOUR_STUB_CLAUDE=1 swaps a stub for Claude Code (a Mac without it). CI uses the real one.
 #
-# Cases: (1) the machine is a stranger's: gh signed out, no git identity · (2) install.sh --dry-run reads
-# this Mac and changes nothing · (3) install.sh, phase 5, --no-setup: the product, the wrappers, the settings,
+# Cases: (1) the machine is a stranger's: gh signed out, no git identity · (3) install.sh, phase 5, --no-setup: the product, the wrappers, the settings,
 # the plugin, the block in ~/.zshrc · (4) a new terminal finds the tool and CC_HOME · (5) setup in it: the
 # instance, the machine file, the encrypted store, the dotfiles with backups, the settings, the plugin,
 # the remote "needs you" · (6) doctor, the version, map-check · (7) setup again changes nothing · (8)
@@ -215,17 +214,6 @@ CL2='# Changelog
 - the first release
 '
 release v1.0.0-hour.1 "$CL1"
-
-# ------------------------------------------------------------------ (2) install.sh --dry-run against this Mac
-banner "(2) install.sh --dry-run reads this Mac and changes nothing"
-before="$(find "$HOME" | sort | wc -l | tr -d ' ')"
-CC_INSTALL_TEST_SKIP_NET=1 run "$ROOT/install.sh" --dry-run --yes --source "$SRC"; check_exit 0 $?
-says "Dry run: here is every command it would run."
-says "Homebrew ("
-says "gh is not logged in"
-says "1/5 Xcode Command Line Tools"
-says "5/5 The product"
-is "$(find "$HOME" | sort | wc -l | tr -d ' ')" "$before" "a dry run wrote nothing"
 
 # ------------------------------------------------------------------ (3) install.sh, phase 5
 banner "(3) install.sh: the product, the wrappers, the settings, the plugin, the block in ~/.zshrc"

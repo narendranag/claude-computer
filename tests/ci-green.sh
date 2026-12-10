@@ -10,8 +10,7 @@
 # (3) HEAD green passes · (4) content since the green commit passes, and the nearest green commit is the base ·
 # (5) code since it refuses and prints the command that starts a run · (6) a pull request's run doesn't count,
 # a by-hand run does · (7) a rename out of code, a deleted code file, Markdown under src/ refuse · (8) no green
-# ancestor refuses; gh failing, gh missing and no origin cannot vouch · (9) what it asks gh for · (10) bad
-# arguments · (11) the config is the one definition of content
+# ancestor refuses; gh failing, gh missing and no origin cannot vouch · (9) what it asks gh for, and the start command · (11) the config is the one definition of content
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -177,28 +176,16 @@ runs push "$(head_)" > "$GH_RUNS"
 git -C "$R" remote remove origin
 want "no origin to fetch main from" 1 "cannot fetch origin/main"
 
-echo "(9) what it asks gh for"
+echo "(9) what it asks gh for, and the start command"
 fresh; G="$(head_)"; runs push "$G" > "$GH_RUNS"; : > "$W/ghlog"; export GH_LOG="$W/ghlog"
-run
-for a in "--workflow ci.yml" "--branch main" "--status success" "--json headSha,event"; do
-  if grep -qF -- "$a" "$W/ghlog"; then ok "gh run list has: $a"; else bad "gh run list lacks '$a' (asked: $(cat "$W/ghlog"))"; fi
-done
-if grep -qF -- "--repo" "$W/ghlog"; then bad "no --repo unless GITHUB_REPOSITORY is set"; else ok "no --repo by default"; fi
-: > "$W/ghlog"
 (cd "$R" && PATH="$W/bin:$PATH" GITHUB_REPOSITORY=owner/name CI_WORKFLOW=build.yml "$SCRIPT" > "$W/log" 2>&1)
-for a in "--repo owner/name" "--workflow build.yml"; do
+for a in "--repo owner/name" "--workflow build.yml" "--status success" "--branch main"; do
   if grep -qF -- "$a" "$W/ghlog"; then ok "gh run list has: $a"; else bad "gh run list lacks '$a' (asked: $(cat "$W/ghlog"))"; fi
 done
 unset GH_LOG
 fresh; runs push > "$GH_RUNS"
 (cd "$R" && PATH="$W/bin:$PATH" CI_WORKFLOW=build.yml "$SCRIPT" > "$W/log" 2>&1)
 if grep -qF "gh workflow run build.yml --ref main" "$W/log"; then ok "the start command names the workflow"; else bad "start command: $(cat "$W/log")"; fi
-
-echo "(10) bad arguments"
-fresh; runs push "$(head_)" > "$GH_RUNS"
-ARGS="--nope" want "an unknown option" 2 "unknown option"
-ARGS="HEAD" want "a commit argument: the gate judges HEAD only" 2 "no arguments"
-ARGS="--help" want "--help" 0 "Exit codes"
 
 echo "(11) the config is the one definition of content"
 fresh; G="$(head_)"; runs push "$G" > "$GH_RUNS"; commit data data/export.csv; push

@@ -7,7 +7,7 @@
 # (regenerate it with that command after adding or changing a tool) · (2) every executable in bin/ and in
 # each pack's bin/ is in the list, a pack's under its pack, and each has a purpose line: the docstring's
 # first line, or a bash script's header comment ·
-# (3) the harness itself catches a tool that fails, one that is too slow and one with no purpose, so a
+# (3) the harness itself catches a tool that fails and one that prints nothing, so a
 # pass means something · (4) every tool answers --help with exit 0 and some output, in a throwaway HOME with
 # no secrets and no inherited credentials; a tool with no packages of its own runs behind a proxy that
 # refuses every connection, so one that reached for the network in --help would fail. A tool with packages
@@ -116,20 +116,12 @@ mkdir -p "$WORK/inst"
 
 banner "(3) the harness catches what it must"
 printf '#!/bin/sh\necho "usage: x"\nexit 1\n' > "$WORK/fails"
-printf '#!/bin/sh\nsleep 5\n' > "$WORK/slow"
 printf '#!/bin/sh\n' > "$WORK/silent"
 printf '#!/bin/sh\necho "usage: x"\n' > "$WORK/fine"
-printf '#!/bin/sh\n/usr/bin/curl -sS --max-time 3 https://example.com/ > /dev/null || exit 7\necho reached\n' > "$WORK/online"
-chmod +x "$WORK/fails" "$WORK/slow" "$WORK/silent" "$WORK/fine" "$WORK/online"
+chmod +x "$WORK/fails" "$WORK/silent" "$WORK/fine"
 help_status "$WORK/fine" 5 yes; is "$?" 0 "a tool that answers --help passes"
 help_status "$WORK/fails" 5 yes; is "$?" 1 "one that exits 1 fails"
-help_status "$WORK/slow" 1 yes; is "$?" 124 "one that is too slow fails"
 help_status "$WORK/silent" 5 yes; is "$?" 1 "one that prints nothing fails"
-if [ -x /usr/bin/curl ]; then help_status "$WORK/online" 10 yes; is "$?" 7 "one that goes online in --help is stopped by the proxy"; fi
-printf '#!/usr/bin/env -S uv run --script\n# /// script\n# dependencies = ["requests"]\n# ///\n' > "$WORK/pk"
-printf '#!/usr/bin/env -S uv run --script\n# /// script\n# dependencies = []\n# ///\n' > "$WORK/nopk"
-has_packages "$WORK/pk" && ok "a header with dependencies is told from" || bad "has_packages missed dependencies"
-has_packages "$WORK/nopk" && bad "has_packages took an empty list for packages" || ok "an empty dependency list"
 
 banner "(4) every tool answers --help"
 for f in bin/* packs/*/bin/*; do

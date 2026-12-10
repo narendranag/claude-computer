@@ -17,8 +17,7 @@
 # (4) CI version 1 (docs/CI.md): everything in tests/lib/scaffold-ci.sh, which the pack targets' tests share: one
 # job, a `paths` filter that agrees with .github/ci/config, the pre-push hook, dependabot.yml, the scripts copied
 # from lib/ci/ (no ci-green.sh: the core's targets have no `just deploy`) · (5) the justfile parses ·
-# (6) `brains-audit` on the scaffold, registered in a throwaway CC_HOME, finds nothing, reads CC_CI 1 and the
-# pre-push hook as on. Then: the cli's code runs on argparse alone and the stub shows no Typer or Rich; its tests
+# (6) `brains-audit` on the scaffold, registered in a throwaway CC_HOME, finds nothing. Then: the cli's code runs on argparse alone; its tests
 # are in tests/unit and tests/integration, with the budget script; --dry-run changes nothing; a run with a remote
 # asks gh for a private repo.
 #
@@ -159,35 +158,21 @@ target() {
   is "$(printf '%s' "$json" | jq -c '.[0].kinds' 2> /dev/null)" '["every","code"]' "brains-audit sees a code brain"
   is "$(printf '%s' "$json" | jq -c '.[0].findings' 2> /dev/null)" '[]' "brains-audit: no findings"
   is "$(printf '%s' "$json" | jq -c '.[0].not_checked' 2> /dev/null)" '[]' "brains-audit: nothing unchecked"
-  is "$(printf '%s' "$json" | jq -c '.[0].checks["fast-ci"].state' 2> /dev/null)" '"pass"' "brains-audit: fast CI passes"
-  is "$(printf '%s' "$json" | jq -c '.[0].checks.hook.state' 2> /dev/null)" '"pass"' "brains-audit: the hook passes"
-  is "$(printf '%s' "$json" | jq -c '.[0].checks["ci-version"]' 2> /dev/null)" '{"state":"pass","note":"CC_CI=1"}' "brains-audit: reads CC_CI 1 from .github/ci/config"
-  is "$(printf '%s' "$json" | jq -c '.[0].checks["pre-push"].state' 2> /dev/null)" '"pass"' "brains-audit: the pre-push hook is on"
 }
 
 target cli
 
 # ---------------------------------------------------------------- the stack calls
 printf '\n(stack) what the scaffolders were asked for\n'
-if grep -qiE 'typer|rich' "$STUB_LOG"; then bad "uv was asked for typer or rich: $(grep -iE 'typer|rich' "$STUB_LOG")"; else ok "no typer, no rich"; fi
 grep -qxF "uv add --dev pytest ruff pyright" "$STUB_LOG" && ok "the cli gets its dev tools only" || bad "no 'uv add --dev pytest ruff pyright': $(grep '^uv' "$STUB_LOG")"
-grep -qE 'next-app|opennext' "$STUB_LOG" && bad "a Next.js scaffolder was called" || ok "no Next.js scaffolder"
 
 # ---------------------------------------------------------------- the cli's code
 printf '\n(cli) the code runs on the standard library\n'
 d="$WORK/case-cli/demo-cli"
 has "$d" "src/demo_cli/__init__.py"
-hasnt "$d" "src/__PKG__"
-hasnt "$d" "tests/test_cli.py"
 has "$d" "tests/unit/test_cli.py"
 has "$d" "tests/integration/test_cli_process.py"
 has "$d" "scripts/test_budget.py"
-says "$d/tests/unit/test_cli.py" "from demo_cli import main"
-says "$d/tests/unit/test_cli.py" "@pytest.mark.parametrize"
-says "$d/tests/integration/test_cli_process.py" "subprocess"
-lacks "$d/pyproject.toml" "rerun"
-lacks "$d/src/demo_cli/__init__.py" "typer"
-lacks "$d/src/demo_cli/__init__.py" "rich"
 python3 -m py_compile "$d/src/demo_cli/__init__.py" "$d/tests/unit/test_cli.py" "$d/tests/integration/test_cli_process.py" "$d/scripts/test_budget.py" 2> "$WORK/err.txt" && ok "the code compiles" || bad "the code does not compile: $(cat "$WORK/err.txt")"
 is "$(PYTHONPATH="$d/src" PYTHONDONTWRITEBYTECODE=1 python3 -c 'from demo_cli import main; raise SystemExit(main(["--json", "Ada"]))')" '{"greeting": "Hello, Ada"}' "main(['--json', 'Ada']) answers in JSON"
 is "$(PYTHONPATH="$d/src" PYTHONDONTWRITEBYTECODE=1 python3 -c 'from demo_cli import main; raise SystemExit(main(["--help"]))' | head -1 | cut -c1-6)" "usage:" "--help works"

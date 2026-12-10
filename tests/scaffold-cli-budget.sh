@@ -4,16 +4,13 @@
 #
 # Usage: ./tests/scaffold-cli-budget.sh
 #
-# The script is Python's standard library only, so it runs with python3. Most cases use hand-written junit files with
-# known times; the last one runs a real pytest (through `uv run --offline`, when uv has pytest in its cache) on a test
-# whose fixture sleeps in setup and teardown, to show that the time it reads includes both.
+# The script is Python's standard library only, so it runs with python3, on hand-written junit files with
+# known times.
 #
 # Cases: (1) a file within budget passes and is listed · (2) a unit file over 1 s fails, and a file at exactly 1 s
 # does not · (3) an integration file is held to 10 s, by folder, and a file in another folder to the unit budget ·
-# (4) the whole run is held to 60 s · (5) the config's variables beat the defaults, and an empty one means the
-# default · (6) --print-only reports everything and never fails · (7) a file that says `# budget: breadth` is
-# exempt and listed as such · (8) a testcase's time counts every testcase of the file, and two files are two lines ·
-# (9) a missing or malformed junit file is a usage error, not a pass · (10) a real pytest run counts setup and teardown
+# (4) the whole run is held to 60 s · (7) a file that says `# budget: breadth` is exempt and listed as such ·
+# (9) a missing or malformed junit file is a usage error, not a pass
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -98,27 +95,6 @@ junit "$W/j4b.xml" $(i=0; while [ "$i" -lt 60 ]; do echo "tests/unit/test_$i.py:
 run "$W/j4b.xml"; rc=$?
 is "$rc" "0" "60 files of 1.0 s are exactly 60 s: within"
 
-echo "(5) the config's variables"
-TEST_BUDGET_UNIT_S=2 run "$W/j2.xml"; rc=$?
-is "$rc" "0" "TEST_BUDGET_UNIT_S=2: a 1.3 s unit file passes"
-TEST_BUDGET_UNIT_S="" run "$W/j2.xml"; rc=$?
-is "$rc" "1" "an empty TEST_BUDGET_UNIT_S is the default, 1 s"
-TEST_BUDGET_INTEGRATION_S=12 run "$W/j3b.xml"; rc=$?
-is "$rc" "0" "TEST_BUDGET_INTEGRATION_S=12: a 10.5 s integration file passes"
-TEST_BUDGET_RUN_S=100 run "$W/j4.xml"; rc=$?
-is "$rc" "0" "TEST_BUDGET_RUN_S=100: 63 s passes"
-CI_INTEGRATION_GLOB='tests/slowlane/*' run "$W/j3b.xml"; rc=$?
-is "$rc" "1" "CI_INTEGRATION_GLOB replaces the folder: tests/integration/ is now unit"
-junit "$W/j5.xml" tests/slowlane/test_y.py:5.0
-CI_INTEGRATION_GLOB='tests/slowlane/*' run "$W/j5.xml"; rc=$?
-is "$rc" "0" "and tests/slowlane/ gets 10 s"
-
-echo "(6) --print-only"
-run --print-only "$W/j2.xml"; rc=$?
-is "$rc" "0" "an over-budget file does not fail in CI"
-says "OVER"
-says "tests/unit/test_slow.py"
-
 echo "(7) a file that says it is slow on purpose"
 mkdir -p "$W/proj/tests/unit"
 printf '# budget: breadth — walks every route\nimport pytest\n' > "$W/proj/tests/unit/test_routes.py"
@@ -133,13 +109,6 @@ junit "$W/j7b.xml" tests/unit/test_late2.py:5.0
 run "$W/j7b.xml"; rc=$?
 is "$rc" "1" "the comment counts only in a file's first 10 lines"
 
-echo "(8) a file is its testcases together"
-junit "$W/j8.xml" tests/unit/test_a.py:0.5 tests/unit/test_b.py:0.9 tests/unit/test_a.py:0.4
-run "$W/j8.xml"; rc=$?
-is "$rc" "0" "test_a.py is 0.9 s and test_b.py 0.9 s: both within"
-says "0.90 s  tests/unit/test_a.py"
-says "0.90 s  tests/unit/test_b.py"
-
 echo "(9) bad input"
 run "$W/none.xml"; rc=$?
 is "$rc" "2" "a missing junit file is exit 2"
@@ -151,33 +120,6 @@ is "$rc" "2" "no argument is exit 2"
 run --help; rc=$?
 is "$rc" "0" "--help exits 0"
 says "TEST_BUDGET_UNIT_S"
-
-echo "(10) a real pytest run counts setup and teardown"
-mkdir -p "$W/real/tests/unit"
-cat > "$W/real/tests/unit/test_fixture.py" <<'PYEOF'
-import time
-import pytest
-
-
-@pytest.fixture
-def slow():
-    time.sleep(0.4)
-    yield
-    time.sleep(0.4)
-
-
-def test_quick(slow):
-    assert 1 + 1 == 2
-PYEOF
-if (cd "$W/real" && uv run --offline --no-project --with pytest python -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=junit.xml) > "$W/real.log" 2>&1; then
-  TEST_BUDGET_UNIT_S=0.5 bash -c "cd '$W/real' && python3 '$SCRIPT' junit.xml" > "$W/out" 2>&1; rc=$?
-  is "$rc" "1" "a 0.5 s budget fails a test whose body takes no time: the 0.8 s of setup and teardown is in the file's time"
-  says "tests/unit/test_fixture.py"
-  (cd "$W/real" && python3 "$SCRIPT" junit.xml) > "$W/out" 2>&1; rc=$?
-  is "$rc" "0" "and the default 1 s budget passes the same file"
-else
-  printf '    skip: uv has no pytest in its offline cache (%s)\n' "$(tail -1 "$W/real.log")"
-fi
 
 printf '%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

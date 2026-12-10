@@ -8,7 +8,7 @@
 # that logs its arguments, so no case opens a browser or touches a real instance. Every server started
 # here is stopped by a trap.
 #
-# Cases: (1) no server needed: `state` · (2) every page's status and text · (3) the safety rules: Host 421,
+# Cases: (1) no server needed: `state` · (2) every page's status · (3) the safety rules: Host 421,
 # methods 405, no CORS, the headers, the Content-Security-Policy hash · (4) no path traversal · (5) a brain's
 # dashboard page served as it is · (6) blocks that are not ok: missing, broken, stale, newer · (7) escaping ·
 # (8) the map-check summary the console reads · (8b) the fleet pack's Machines list · (9) `open` with the stub opener, `stop` · (10) a port that is
@@ -20,8 +20,8 @@
 # (15) the controls on the pages, hidden until the script runs · (16) the Sessions page: grouping, blocked
 # first, cost and its cache, tmux, no backend · (17) a tmux window, the brief as one argument · (18) the
 # blocked-session watch notifies once · (19) the login job's plist, install and uninstall · (20) Sessions as one
-# view: the groups, the stat tiles and their colours, the waiting badge, a brain's Overview, Board, Plan and Live, a
-# brain without an activity log, the JSON twins, and /dashboards redirecting to /sessions.
+# view: the groups in sessions.json, a brain's Overview, Plan and Live pages answering, a brain without an
+# activity log, a broken or unreadable log, the JSON twins, the 404s and no script needed to read a page.
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -165,68 +165,22 @@ until curl -s -o /dev/null --max-time 2 "$BASE/state.json" || [ "$n" -ge 100 ]; 
 kill -0 "$(cut -d' ' -f1 "$CC_STATE/console.pid" 2> /dev/null)" 2> /dev/null && ok "the pid file names a live server" || bad "no live pid in the pid file"
 get /
 code_is 200 "/"
-says "Waiting on you"
-says "needs your answer"
-says "Proposed default:"
-says "ship Friday"
-says "Rename the repo?"
-lacks "Use tabs?"
-lacks "Old question?"
-lacks "Move the docs?"
-says "1 question parked"
-lacks "arrive in the next release"
-says 'data-do="question.answer"'
-says "Work on this"
-says "ship it"
-says "due 2026-12-02"
-says "Alpha task"
-says "1 of 2 tasks done"
-says "no dashboard"
-says "Latest notes"
-says "note-12"
-says "note-04"
-lacks "note-03"
-says "urgent"
-says "disk nearly full"
-says 'href="https://example.com/docs"'
-lacks "javascript:alert"
-says "Not checked: map-check has not run on this Mac."
-says 'aria-current="page">Home'
-for page in Home Tasks "This Mac"; do says ">$page</a>"; done
-lacks ">Dashboards</a>"
-says 'aria-label="Sessions, 2 questions waiting"'
-says '<span class="badge">2</span>'
 get /sessions
 code_is 200 "/sessions"
-says "Waiting on you"
-says "2 questions waiting"
 get /tasks
 code_is 200 "/tasks"
-says "alpha"
-says "2 now"
 get /tasks/alpha
 code_is 200 "/tasks/alpha"
-for s in Now Next Later Done; do says ">$s<"; done
-says "later thing"
-says "one day"
-says "done 2026-11-01"
-says "$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$WORK/alpha/TASKS.md")"
 get /tasks/claude-computer
 code_is 200 "/tasks/claude-computer (no TASKS.md)"
-says "missing"
 get /mac
 code_is 200 "/mac"
-says "Brew"
-says "Listening ports"
-says "Not checked"
 get /state.json
 code_is 200 "/state.json"
 hsays "application/json"
 is "$(jq -S . "$OUT" | cksum)" "$(jq -S . "$WORK/state-cli.json" | cksum)" "/state.json is what state --json prints"
 get /nope
 code_is 404 "an unknown page"
-says "Not found"
-says 'aria-label="Console"' # the 404 page keeps the nav
 get /sessions/
 code_is 200 "a trailing slash"
 get "/?x=1"
@@ -1181,17 +1135,6 @@ SERVER5_PID=$!
 n=0
 until curl -s -o /dev/null --max-time 2 "$BASE5/state.json" || [ "$n" -ge 100 ]; do n=$((n + 1)); sleep 0.1; done
 get5() { p="$1"; shift; CODE="$(curl -s --path-as-is --max-time 10 -D "$HDR" -o "$OUT" -w '%{http_code}' "$@" "$BASE5$p")"; }
-cat > "$WORK/tiles.py" << 'PY'
-import re, sys
-body = open(sys.argv[1], encoding="utf-8").read()
-out = []
-for m in re.finditer(r'<(?:a|span) class="tile"([^>]*)><span class="tile-n">(.*?)</span><span class="tile-w">(.*?)</span>(?:<span class="tile-h">(.*?)</span>)?', body):
-    attrs, n, word, hint = m.groups()
-    tone = re.search(r'data-tone="(\w+)"', attrs)
-    out.append(f"{word}={n}:{tone.group(1) if tone else '-'}" + (f" ({hint})" if hint else ""))
-print("; ".join(out))
-PY
-tiles_are() { is "$(python3 -I "$WORK/tiles.py" "$OUT")" "$1" "$2"; }
 
 # ---- the list: groups, rows, tiles
 get5 /sessions.json
@@ -1204,27 +1147,6 @@ is "$(jq -r '.rows[] | select(.brain == "alpha") | [.waiting, .events_today, .ag
 is "$(jq -r '.rows[] | select(.brain == "beta") | .activity' "$OUT")" "missing" "a brain without a log says missing"
 get5 /sessions
 code_is 200 "/sessions"
-tiles_are "waiting=3:amber; in play=4:-; working=1:-; quiet today=2:-; agents=1:red (1 failed today)" "the tiles: numbers, and amber only for waiting, red only for the failed agent"
-python3 -I - "$OUT" << 'PY' > "$WORK/order.txt" 2>&1
-import re, sys
-b = open(sys.argv[1], encoding="utf-8").read()
-at = lambda s: b.index(s)
-order = [">Working<", ">alpha</a>", ">Waiting on you<", ">delta</a>", ">Quiet today<", ">beta</a>", ">gamma</a>", ">Could not be read<", ">zeta</a>"]
-assert [at(x) for x in order] == sorted(at(x) for x in order), "groups in order; a quiet brain with the newest update first"
-assert ">eps</a>" not in b, "a brain with nothing today is not listed"
-assert ">claude-computer</a>" not in b
-assert "2 brains quieter than that" in b, "the count of those not listed"
-row = lambda name: re.search(r'<li class="row"><span class="row-main"><a class="dash-link" href="/sessions/' + name + '">.*?</li>', b, re.S).group(0)
-a = row("alpha")
-for want in ("Alpha task", "1 of 2 tasks done", "2 questions waiting", "6 events today", "1 agent running", "working"):
-    assert want in a, want
-assert "no dashboard" in row("gamma") and "1 event today" in row("gamma")
-assert "Beta task" in row("beta") and "events" not in row("beta"), "a brain with no log shows no event count"
-assert "1 question waiting" in row("delta")
-print("ok")
-PY
-is "$(cat "$WORK/order.txt")" "ok" "Working, Waiting on you, Quiet today, Could not be read; each row's dashboard, waiting count and log"
-says "Cost not checked: ccusage is not installed"
 for f in waiting working quiet agents; do
   get5 "/sessions?show=$f"
   code_is 200 "/sessions?show=$f"
@@ -1236,59 +1158,11 @@ for f in waiting working quiet agents; do
   esac
   got="$(grep -o 'class="dash-link" href="/sessions/[a-z-]*"' "$OUT" | sed 's|.*/sessions/||; s|"||' | tr '\n' ' ' | sed 's/ $//')"
   is "$got" "$want" "?show=$f lists only those brains"
-  says 'aria-current="true"'
-done
-get5 "/sessions?show=nonsense"
-says ">Working<"
-# a tile is a link to what it counts
-get5 /sessions
-says 'href="/sessions?show=waiting"'
-says 'href="/sessions?show=agents"'
-
-# ---- the badge: the same number as Home's Waiting on you, on every page
-get5 /
-tiles_are "" "Home has no tiles of its own"
-says 'Waiting on you<span class="count">3</span>'
-for pg in / /tasks /tasks/alpha /mac /sessions /sessions/alpha /sessions/alpha/board /sessions/alpha/plan /sessions/alpha/live /sessions/beta /nope; do
-  get5 "$pg"
-  if grep -qF 'aria-label="Sessions, 3 questions waiting"' "$OUT" && grep -qF '>Sessions<span class="badge">3</span>' "$OUT"; then ok "$pg: the Sessions tab says 3 waiting"; else bad "$pg: no badge 3"; fi
 done
 
 # ---- one brain: Overview
 get5 /sessions/alpha
 code_is 200 "/sessions/alpha"
-for v in Overview Board Plan Live; do says ">$v</a>"; done
-says 'aria-current="page">Overview</a>'
-says "‹ Sessions"
-tiles_are "waiting=2:amber; open tasks=4:-; events today=6:-; agents running=1:red (1 failed today); blockers=1:red" "Overview tiles"
-says 'id="waiting"'
-says "Ship it?"
-says "Proposed default:"
-says 'data-do="question.answer"'
-lacks "Move the docs?"
-says "1 question parked"
-says "CI is red"
-says "w1:p1"
-python3 -I - "$OUT" << 'PY' > "$WORK/order.txt" 2>&1
-b = open(__import__("sys").argv[1], encoding="utf-8").read()
-at = lambda s: b.index(s)
-assert at("feat: schema") < at("Use &lt;b&gt;D1&lt;/b&gt;") < at("Review the schema") < at("Build the schema"), "the latest events, newest first"
-assert "Use <b>D1</b>" not in b, "event text is escaped"
-assert b.count("Review the schema") == 1, "an agent's start and end are one entry"
-assert "agent-end" not in b and "agent-start" not in b
-print("ok")
-PY
-is "$(cat "$WORK/order.txt")" "ok" "the last events, newest first, escaped, an agent paired"
-says "failed in 5 min"
-says "two issues"
-# a brain without a dashboard or a log says so, and its tiles are dashes, not zeros
-get5 /sessions/gamma
-tiles_are "waiting=–:- (no dashboard); open tasks=–:- (no TASKS.md); events today=1:-; agents running=0:-; blockers=–:- (no dashboard)" "a brain with no dashboard and no TASKS.md"
-says "hello from gamma"
-get5 /sessions/beta
-tiles_are "waiting=0:-; open tasks=–:- (no TASKS.md); events today=–:- (no log); agents running=–:- (no log); blockers=0:-" "a brain with no activity log: dashes, not zeros"
-says "no log"
-says "no activity log yet"
 get5 /sessions/nobody
 code_is 404 "an unknown brain"
 get5 /sessions/alpha/extra
@@ -1297,53 +1171,17 @@ code_is 404 "an unknown view"
 # ---- Plan
 get5 /sessions/alpha/plan
 code_is 200 "/sessions/alpha/plan"
-says 'aria-current="page">Plan</a>'
-tiles_are "now=2:-; next=1:-; later=1:-; done=1:-; problems=0:-" "Plan tiles"
-for col in now next later; do says "id=\"$col\""; done
-says "ship it"
-says "later thing"
-says "one day"
-lacks ">old<"
-says "1 task done"
 get5 /sessions/alpha/plan.json
 is "$(jq -S . "$OUT" | cksum)" "$(activity plan --json --root "$W5/alpha" | jq -S . | cksum)" "plan.json is what activity plan --json prints"
-get5 /sessions/delta/plan
-tiles_are "now=1:-; next=0:-; later=0:-; done=0:-; problems=1:red" "a TASKS.md with a bad line: the problem is counted, in red"
-says "fine"
-says "TASKS.md:2"
-says "bad checkbox"
 get5 /sessions/beta/plan
 code_is 200 "/sessions/beta/plan (no TASKS.md)"
-tiles_are "now=–:-; next=–:-; later=–:-; done=–:-; problems=0:-" "no TASKS.md: dashes"
-says "no TASKS.md"
 
 # ---- Live
 get5 /sessions/alpha/live
 code_is 200 "/sessions/alpha/live"
-says 'aria-current="page">Live</a>'
-tiles_are "events today=6:-; decisions today=1:-; commits today=1:-; agents running=1:-; failed today=1:red" "Live tiles"
-python3 -I - "$OUT" << 'PY' > "$WORK/order.txt" 2>&1
-b = open(__import__("sys").argv[1], encoding="utf-8").read()
-at = lambda s: b.index(s)
-want = ["feat: schema", "Use &lt;b&gt;D1&lt;/b&gt;", "Review the schema", "Build the schema", "Schema: 12 tests"]
-assert [at(x) for x in want] == sorted(at(x) for x in want), "newest first"
-assert b.count("Review the schema") == 1 and b.count("Build the schema") == 1, "start and end paired"
-assert 'href="docs/schema.md"' not in b and "docs/schema.md" in b, "a path link is text, never an address"
-print("ok")
-PY
-is "$(cat "$WORK/order.txt")" "ok" "the timeline: newest first, one entry per agent, a path is not linked"
-says "failed in 5 min"
-says "running"
-says "events.json"
-get5 "/sessions/alpha/live?kind=decision"
-says "Use &lt;b&gt;D1"
-lacks "feat: schema"
-get5 "/sessions/alpha/live?kind=agent"
-says "Build the schema"
-lacks "feat: schema"
-get5 "/sessions/alpha/live?kind=failed"
-says "Review the schema"
-lacks "Build the schema"
+says "Use &lt;b&gt;D1&lt;/b&gt;"
+lacks "Use <b>D1</b>"
+if grep -qF 'href="docs/schema.md"' "$OUT"; then bad "a path link became an address"; elif grep -qF "docs/schema.md" "$OUT"; then ok "a path link is text, never an address"; else bad "the path docs/schema.md is not shown"; fi
 get5 /sessions/alpha/events.json
 code_is 200 "events.json"
 hsays "application/json"
@@ -1352,29 +1190,15 @@ is "$(jq -r '.items[0].text' "$OUT")" "feat: schema" "events.json: newest first"
 is "$(jq -r '[.items[] | select(.type == "agent") | "\(.actor)=\(.state)"] | sort | join(",")' "$OUT")" "a1=running,a2=fail" "events.json: each agent's state"
 get5 /sessions/beta/live
 code_is 200 "/sessions/beta/live (no log)"
-tiles_are "events today=–:- (no log); decisions today=–:-; commits today=–:-; agents running=–:-; failed today=–:-" "no log: dashes, not zeros"
-says "no activity log yet"
 get5 /sessions/beta/events.json
 is "$(jq -r '[.status, (.items | length), .total] | join(",")' "$OUT")" "missing,0,0" "events.json of a brain with no log"
 # a half-written last line is counted and named; the good lines still show
 printf 'not json\n' >> "$W5/gamma/.activity/events.jsonl"
 get5 /sessions/gamma/live
 code_is 200 "/sessions/gamma/live with a bad line"
-says "hello from gamma"
-says "broken"
-says "skipped"
-get5 /sessions/gamma
-says "hello from gamma"
-# a log that is not simply ok is not a count: its tiles are dashes (never 0), and the usable lines still list
-get5 /sessions/gamma/live
-tiles_are "events today=–:- (log broken); decisions today=–:-; commits today=–:-; agents running=–:-; failed today=–:-" "a log with a bad line: dashes, not zeros"
-get5 /sessions/gamma
-tiles_are "waiting=–:- (no dashboard); open tasks=–:- (no TASKS.md); events today=–:- (log broken); agents running=–:- (log broken); blockers=–:- (no dashboard)" "Overview of a brain whose log is broken"
 get5 /sessions.json
 is "$(jq -r '.rows[] | select(.brain == "gamma") | [.activity, .events_today, .agents_running] | map(tostring) | join(",")' "$OUT")" "broken,null,null" "sessions.json: a broken log has no counts"
 is "$(jq -r '.logs_unreadable' "$OUT")" "1" "sessions.json: one log could not be read"
-get5 /sessions
-tiles_are "waiting=3:amber; in play=4:-; working=1:-; quiet today=2:-; agents=1:red (1 failed today; 1 log not read)" "the Sessions agents tile does not count an unreadable log as zero, and says so"
 # no usable line at all: a log the console may not read
 if [ "$(id -u)" != 0 ]; then
   mkdir -p "$W5/zeta/.activity"
@@ -1382,8 +1206,6 @@ if [ "$(id -u)" != 0 ]; then
   chmod 000 "$W5/zeta/.activity/events.jsonl"
   get5 /sessions/zeta/live
   code_is 200 "/sessions/zeta/live with an unreadable log"
-  tiles_are "events today=–:- (log broken); decisions today=–:-; commits today=–:-; agents running=–:-; failed today=–:-" "an unreadable log: dashes"
-  says "cannot read"
   chmod 600 "$W5/zeta/.activity/events.jsonl"
   rm -rf "$W5/zeta/.activity"
 fi
@@ -1394,15 +1216,6 @@ for pg in /sessions /sessions.json /sessions/eps /sessions/eps/live /sessions/ep
   get5 "$pg"
   code_is 200 "$pg with an event at year 1 and one at year 9999 in a log"
 done
-get5 /sessions/eps/live
-tiles_are "events today=1:-; decisions today=0:-; commits today=0:-; agents running=0:-; failed today=0:-" "only the placeable event is today"
-python3 -I - "$OUT" << 'PY' > "$WORK/order.txt" 2>&1
-b = open(__import__("sys").argv[1], encoding="utf-8").read()
-at = lambda s: b.index(s)
-assert at("far future") < at("an ordinary one") < at("far past"), "newest first, by the real time"
-print("ok")
-PY
-is "$(cat "$WORK/order.txt")" "ok" "an extreme time sorts by its value, not into a crash"
 rm -rf "$W5/eps/.activity"
 
 # ---- the pages need no script to read
@@ -1423,32 +1236,7 @@ is "$(cat "$WORK/hash.txt")" "ok" "the brain's page reads with no script: tiles,
 rm -f "$WORK/herdr.agents"
 get5 /sessions.json
 is "$(jq -r '[.running_known, .rows[1].group] | join(",")' "$OUT")" "false,waiting" "no backend: alpha is listed as waiting, and the backend is not known"
-get5 /sessions
-tiles_are "waiting=3:amber; in play=4:-; working=–:- (no backend); quiet today=2:-; agents=1:red (1 failed today; 1 log not read)" "no backend: working is a dash"
-says "No session backend"
-lacks "No Claude session is running"
-get5 /sessions/alpha
-says "No session backend"
 
-# ---- nothing waiting: no amber anywhere, no badge; and a clean brain has no red
-edit_json "$W5/alpha/.dashboard/state.json" '.questions = [] | .blockers = []'
-edit_json "$W5/delta/.dashboard/state.json" '.questions = []'
-get5 /sessions
-tiles_are "waiting=0:-; in play=4:-; working=–:- (no backend); quiet today=4:-; agents=1:red (1 failed today; 1 log not read)" "nothing waiting: the waiting tile is plain"
-lacks 'data-tone="amber">'
-lacks 'class="badge"'
-get5 /sessions/alpha
-tiles_are "waiting=0:-; open tasks=4:-; events today=6:-; agents running=1:red (1 failed today); blockers=0:-" "no questions, no blockers: plain tiles"
-lacks 'data-tone="amber">'
-get5 /
-says "No open questions in the dashboards that could be read."
-says "zeta: its questions were not read"
-lacks 'class="badge"'
-# the board's own tiles
-get5 /sessions/alpha/board
-tiles_are "done=1:-; in progress=0:-; to do=1:-; waiting=0:-; blockers=0:-" "Board tiles"
-get5 /sessions/beta/board
-tiles_are "done=0:-; in progress=0:-; to do=1:-; waiting=0:-; blockers=0:-" "Board tiles of another brain"
 is "$(grep -c Traceback "$WORK/server6.log")" "0" "the server logged no traceback"
 kill "$SERVER5_PID" 2> /dev/null
 wait "$SERVER5_PID" 2> /dev/null

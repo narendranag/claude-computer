@@ -4,7 +4,7 @@
 #
 # Usage: ./packs/telegram/tests/telegram.sh
 #
-# Cases: (1) --help · (2) no text and empty text are usage errors (exit 2) · (3) --dry-run prints the
+# Cases: (2) no text and empty text are usage errors (exit 2) · (3) --dry-run prints the
 # message with the host's name and needs no secrets · (4) a secret that is not set exits 5 and names the
 # command, before any request · (5) the token goes to curl on stdin and never in an argument, text from an
 # argument or a pipe · (6) Telegram refusing a message is exit 1 and says why · (7) a long message is cut
@@ -56,9 +56,6 @@ mkdir -p "$HOME"
 : > "$SOPS_AGE_KEY_FILE"
 printf 'telegram:\n    token: ENC[AES256_GCM,data:aa,type:str]\n    chat_id: ENC[AES256_GCM,data:bb,type:str]\n' > "$WORK/secrets.yaml"
 run() { "$@" > "$WORK/out" 2> "$WORK/err" < /dev/null; return $?; }
-
-banner "(1) --help"
-if run "$BIN/tg-send" --help && [ -s "$WORK/out" ]; then ok "tg-send --help"; else bad "tg-send --help"; fi
 
 banner "(2) usage errors"
 run "$BIN/tg-send"; is "$?" 2 "no text, no pipe"

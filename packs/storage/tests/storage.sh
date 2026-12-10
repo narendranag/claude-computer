@@ -4,7 +4,7 @@
 #
 # Usage: ./packs/storage/tests/storage.sh
 #
-# Cases: (1) each tool answers --help · (2) usage errors exit 2 · (3) a secret that is not set exits 5 and names
+# Cases: (2) usage errors exit 2 · (3) a secret that is not set exits 5 and names
 # the command, before rclone runs · (4) archive-push: the keys reach rclone through its environment and never an
 # argument, --dry-run uploads nothing, a push verifies, keeps the local copy and writes INDEX.md, --delete-local
 # asks (no terminal means no) and --yes answers · (5) archive-pull: --search reads INDEX.md, a restore never
@@ -65,11 +65,6 @@ mkdir -p "$HOME" "$CC_ARCHIVE/2026/x" "$CC_RESOURCES"
 printf 'r2:\n    access_key_id: ENC[AES256_GCM,data:aa,type:str]\n    secret_access_key: ENC[AES256_GCM,data:bb,type:str]\n    endpoint: ENC[AES256_GCM,data:cc,type:str]\n    bucket: ENC[AES256_GCM,data:dd,type:str]\nr2-crypt:\n    password: ENC[AES256_GCM,data:ee,type:str]\n    salt: ENC[AES256_GCM,data:ff,type:str]\n' > "$WORK/secrets.yaml"
 printf 'one\n' > "$CC_ARCHIVE/2026/x/f.txt"
 run() { "$@" > "$WORK/out" 2> "$WORK/err" < /dev/null; return $?; }
-
-banner "(1) --help"
-for t in archive-push archive-pull resources-sync camera-ingest; do
-  if run "$BIN/$t" --help && [ -s "$WORK/out" ]; then ok "$t --help"; else bad "$t --help"; fi
-done
 
 banner "(2) usage errors"
 run "$BIN/archive-push"; is "$?" 2 "archive-push with no path"

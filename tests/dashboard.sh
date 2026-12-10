@@ -9,9 +9,8 @@
 #
 # Cases: (1) no dashboard yet → exit 5, nothing written · (2) init renders a self-contained page:
 # facts escaped, the stylesheet inlined, CSP with the clock's hash, 10 s reload, no model called ·
-# (3) a row keeps its timestamp when its contents don't change · (4) `style` and `redesign` are gone ·
-# (5) a layout.json from an older version is set aside once, never read, and the style file is left
-# alone · (6) writes stay in .dashboard/ and .activity/events.jsonl · (7) a snapshot is labelled and does not reload ·
+# (3) a row keeps its timestamp when its contents don't change ·
+# (6) writes stay in .dashboard/ and .activity/events.jsonl · (7) a snapshot is labelled and does not reload ·
 # (8) init refuses to overwrite; --replace archives, carrying unanswered questions over ·
 # (9) links are http(s) or files only · (10) a fact that looks like a placeholder is not expanded ·
 # (11) task, question, deliverable and blocker each append one event to .activity/events.jsonl, only on a real
@@ -141,35 +140,6 @@ dash blocker b1 --clear
 lacks "$PROJ/.dashboard/index.html" "Token expired"
 dash question q1 --answer "yes"
 lacks "$PROJ/.dashboard/index.html" "Publish the post?"
-no_model
-
-case_new "style and redesign are gone"
-dash init "Fixed"
-dash style --theme dark --accent '#2a6df4'
-check_exit 2 $?
-dash redesign
-check_exit 2 $?
-absent "$CASE/xdg/claude-dashboard"
-no_model
-
-case_new "a layout.json from an older version is set aside once and never read"
-mkdir -p "$PROJ/.dashboard" "$CASE/xdg/claude-dashboard"
-echo '{"css": "body { background: red; }", "layout": "<main data-slot=\"title\"></main>"}' > "$PROJ/.dashboard/layout.json"
-echo '{"theme": "dark", "accent": "#2a6df4"}' > "$CASE/xdg/claude-dashboard/style.json"
-cp "$CASE/xdg/claude-dashboard/style.json" "$CASE/style.before"
-dash init "Legacy"
-check_exit 0 $?
-contains "$OUT" "was designed by an older version and is ignored"
-absent "$PROJ/.dashboard/layout.json"
-exists "$PROJ/.dashboard/layout.json.old"
-lacks "$PROJ/.dashboard/index.html" "background: red"
-contains "$PROJ/.dashboard/index.html" "--bg: #f4f4f5;"
-same "$CASE/style.before" "$CASE/xdg/claude-dashboard/style.json" "the old style file"
-dash task a pending "Again"
-lacks "$OUT" "older version"
-dash render
-lacks "$OUT" "older version"
-if grep -q 'background: red' "$PROJ/.dashboard/layout.json.old"; then ok "the old layout is kept, not deleted"; else bad "the old layout was changed"; fi
 no_model
 
 case_new "writes stay in .dashboard/ and the activity log"

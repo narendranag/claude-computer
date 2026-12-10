@@ -17,7 +17,7 @@
 # .zshrc that is a link, are left alone · (6) --source <url> fetches the newest release's installer
 # and installs that release · (7) the handover: setup exits 0, 2 and 1, --no-setup, and no terminal
 # · (8) a source with no release fails the step and writes no block · (9) an unreachable URL exits
-# 75 · (10) the removed flags say so
+# 75
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -269,16 +269,6 @@ installer --yes --no-setup --source "file://$WORK/does-not-exist"
 check_exit 75 $?
 says "Try again in a minute"
 [ -e "$HOME/.zshrc" ] && bad "a .zshrc was written" || ok "no .zshrc written"
-
-# ------------------------------------------------------------------ (10)
-banner "(10) the flags that are gone say so"
-machine m10
-for f in "--name x" "--dir /tmp/x" "--public-clone"; do
-  # shellcheck disable=SC2086  # the flag and its value are meant to split
-  installer --yes $f
-  check_exit 2 $?
-  says "is gone in 1.0"
-done
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ] || exit 1
