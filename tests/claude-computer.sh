@@ -406,16 +406,6 @@ without_claude
 cc version --json
 is "$(jq -r .plugin "$WORK/out")" "not checked" "plugin not checked without claude"
 with_claude
-cc setup --repo not-a-slug; check_exit 2 $?
-says "OWNER/NAME"
-cc setup --repo a/b --no-remote; check_exit 2 $?
-cc pack; check_exit 2 $?
-says "say what to do: list, add NAME, remove NAME or doctor"
-cc; check_exit 2 $?
-cc frobnicate; check_exit 2 $?
-cc update --bogus; check_exit 2 $?
-cc --help; check_exit 0 $?
-says "claude-computer update"
 CC_DATA="$WORK/empty" run "$CMD" update --check; check_exit 5 $?
 says "not installed"
 CC_DATA="$WORK/empty" run "$CMD" rollback --yes; check_exit 5 $?

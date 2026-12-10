@@ -8,8 +8,8 @@
 # tool finds the product's lib through CC_PRODUCT, a wrapper `claude-computer install` would write, a link
 # to the command, and says so (exit 5) when it can find none · (4) refused, exit 2, nothing written: bad
 # names, a tool or test that exists, a product tool's name, a folder that is not there · (5) --repo at a
-# product checkout: the tool loads the lib beside it, its test passes, the workflow is left alone and the
-# message says the shards pick the test up, --dry-run writes nothing · (6) --json.
+# product checkout: the tool loads the lib beside it, its test passes, the workflow is left alone,
+# --dry-run writes nothing.
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -119,7 +119,6 @@ printf 'jobs:\n  shard:\n    steps:\n      - run: echo hi\n' > "$FAKE/.github/wo
 before="$(cat "$FAKE/.github/workflows/ci.yml")"
 out="$("$NT" demo-prod --repo "$FAKE" 2>&1)"; rc=$?
 is "$rc" 0 "exit 0"
-case "$out" in *"CI: the shards pick up tests/demo-prod.sh on their own (lib/ci/shard.sh)"*"claude-computer tools --markdown --product-only"*) ok "it says CI needs no step, and to regenerate docs/TOOLS.md" ;; *) bad "output: $out" ;; esac
 is "$(cat "$FAKE/.github/workflows/ci.yml")" "$before" "the workflow is untouched"
 grep -q '^sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))$' "$FAKE/bin/demo-prod" && ok "the tool loads the lib beside it, the product's own line" || bad "wrong bootstrap"
 ! grep -q 'CC_PRODUCT' "$FAKE/bin/demo-prod" && ok "and does not look for another product" || bad "the product tool looks for a product"
@@ -134,10 +133,5 @@ is "$(find "$FAKE/bin" -name "demo-two-prod*" | wc -l | tr -d " ")" 0 "--dry-run
 is "$(cat "$FAKE/.github/workflows/ci.yml")" "$before" "and leaves the workflow alone"
 rm "$FAKE/.github/workflows/ci.yml"
 "$NT" demo-none --repo "$FAKE" > /dev/null 2>&1; is "$?" 0 "no workflow at all: still exit 0"
-
-banner "(6) --json"
-out="$("$NT" demo-json --json 2>&1)"
-is "$(printf '%s' "$out" | jq -r '[.name, .product, .dry_run, (.written | length), .ci] | join(",")')" "demo-json,false,false,2,not the product" "name, product, dry_run, files, ci"
-
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

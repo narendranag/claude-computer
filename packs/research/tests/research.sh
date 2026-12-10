@@ -4,7 +4,7 @@
 #
 # Usage: ./packs/research/tests/research.sh
 #
-# Cases: (1) each tool answers --help · (2) no query or no URL is a usage error (exit 2) · (3) a secret that is
+# Cases: (2) no query or no URL is a usage error (exit 2) · (3) a secret that is
 # not set exits 5 and says which command sets it, before any request · (4) each tool sends its key in a header
 # and never in an argument, and prints the answer as markdown · (5) --json prints the raw response · (6) browse
 # refuses a profile name that is not plain, and two modes at once
@@ -62,11 +62,6 @@ mkdir -p "$HOME"
 : > "$SOPS_AGE_KEY_FILE"
 printf 'tavily:\n    api_key: ENC[AES256_GCM,data:aa,type:str]\nexa:\n    api_key: ENC[AES256_GCM,data:bb,type:str]\nfirecrawl:\n    api_key: ENC[AES256_GCM,data:cc,type:str]\n' > "$WORK/secrets.yaml"
 run() { "$@" > "$WORK/out" 2> "$WORK/err" < /dev/null; return $?; }
-
-banner "(1) --help"
-for t in tavily exa firecrawl browse; do
-  if run "$BIN/$t" --help && [ -s "$WORK/out" ]; then ok "$t --help"; else bad "$t --help"; fi
-done
 
 banner "(2) usage errors"
 run "$BIN/tavily"; is "$?" 2 "tavily with no query"

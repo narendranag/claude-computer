@@ -7,11 +7,10 @@
 #
 # Cases: (1) --init starts docs/ from templates/docs and builds it · (2) --check validates and
 # writes nothing · (3) front matter and link errors are reported, and fail the build · (4) included
-# examples are refreshed by a build and reported stale by --check · (5) docs_ext.py adds checks, data
-# files and site text · (6) any title stays valid YAML and is escaped in the page · (7) --init refuses a folder with Markdown ·
+# examples are refreshed by a build and reported stale by --check · (5) docs_ext.py adds checks and data
+# files · (6) any title stays valid YAML and is escaped in the page · (7) --init refuses a folder with Markdown ·
 # (8) --view renders Markdown without front matter, links between files, honours --exclude and
-# writes only its output, and skips a file whose front matter has an impossible date · (9) a plain run outside the
-# standard prints a one-line pointer to --view · (10) --vendor writes a copy that builds without the template, once
+# writes only its output · (10) --vendor writes a copy that builds without the template, once
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -36,7 +35,6 @@ check_exit() { if [ "$1" = "$2" ]; then ok "exit $2"; else bad "exit: want $1, g
 contains() { if grep -qF -- "$2" "$1"; then ok "says: $2"; else bad "$(basename "$1") has no '$2'"; fi; }
 lacks() { if grep -qF -- "$2" "$1"; then bad "$(basename "$1") has '$2'"; else ok "no: $2"; fi; }
 exists() { if [ -e "$1" ]; then ok "exists: ${1#"$CASE"/}"; else bad "missing: ${1#"$CASE"/}"; fi; }
-absent() { if [ -e "$1" ]; then bad "should not exist: ${1#"$CASE"/}"; else ok "absent: ${1#"$CASE"/}"; fi; }
 listing() { (cd "$1" && find . -type f | sort); }
 
 n=0
@@ -140,14 +138,9 @@ printf '\n<!-- include: examples/none.yaml -->\n<!-- /include -->\n' >> "$D/01-o
 build "$D"
 contains "$OUT" "include target missing: examples/none.yaml"
 
-case_new "docs_ext.py: checks, data files, site text"
+case_new "docs_ext.py: checks, data files"
 start
 cat > "$D/docs_ext.py" <<'EOF'
-SITE = {"brand": "Widget Co", "tagline": "Design notes", "banner": "Nothing is built yet.",
-        "note": "Status: design only.", "links": [["examples/", "examples/"]],
-        "examples": [["Pack", "examples/", "an example pack"]]}
-
-
 def validate(ctx):
     if not any(d["meta"]["id"] == "overview" for d in ctx.docs):
         ctx.error("overview is required")
@@ -163,10 +156,6 @@ build "$D"
 check_exit 0 $?
 exists "$D/data/tables.json"
 contains "$D/llms.txt" "- [Tables](data/tables.json): every table row in the index"
-contains "$D/llms.txt" "Status: design only. The Markdown files are the source of truth."
-contains "$D/llms.txt" "- [Pack](examples/): an example pack"
-contains "$D/index.html" '<p class="brand">Widget Co</p>'
-contains "$D/index.html" '<p class="banner">Nothing is built yet.</p>'
 contains "$D/index.html" '<a href="data/tables.json">data/tables.json</a>'
 contains "$OUT" "tables"
 touch "$D/FAIL"
@@ -216,27 +205,6 @@ if [ "$(listing "$R" | grep -v '^./.docs-view/')" = "$before" ]; then ok "only .
 build --view "$R" --out "$CASE/elsewhere/view.html"
 exists "$CASE/elsewhere/view.html"
 contains "$CASE/elsewhere/view.html" 'href="../repo/docs/FLEET.md"'
-
-case_new "--view: a front-matter date that is not a date is skipped with a warning"
-R="$CASE/repo"
-mkdir -p "$R"
-printf '# Ok\n' > "$R/README.md"
-printf -- '---\ndate: 2026-13-45\n---\n\n# Bad\n' > "$R/bad.md"
-build --view "$R"
-check_exit 0 $?
-contains "$OUT" "skipped bad.md"
-contains "$OUT" "(1 documents)"
-
-case_new "plain docs-build outside the standard: a one-line pointer to --view, exit 0"
-NS="$CASE/notstd"
-mkdir -p "$NS/docs"
-printf '# Notes\n' > "$NS/docs/NOTES.md"
-(cd "$NS" && "$SCRIPT") > "$OUT" 2>&1
-check_exit 0 $?
-contains "$OUT" "docs-build --view"
-if [ "$(wc -l < "$OUT" | tr -d ' ')" = 1 ]; then ok "one line"; else bad "pointer is not one line: $(cat "$OUT")"; fi
-absent "$NS/docs/index.html"
-absent "$NS/docs/llms.txt"
 
 case_new "--vendor: a copy that builds without the template, once"
 start

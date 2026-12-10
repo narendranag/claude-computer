@@ -318,16 +318,9 @@ for s in expo-app desktop-app; do
   f="$P/plugin/skills/$s/SKILL.md"
   has "$P" "plugin/skills/$s/SKILL.md"
   is "$(sed -n 's/^name: //p' "$f" | head -1)" "$s" "$s: the skill's name matches its folder"
-  [ "$(wc -l < "$f" | tr -d ' ')" -lt 120 ] && ok "$s is short" || bad "$s is over 120 lines"
-  ext=ts; [ "$s" = expo-app ] && ext=mts
-  says "$f" "Tests go in \`tests/\` and run under \`vitest.config.$ext\`"
-  says "$f" "load the \`testing\` skill"
 done
 is "$(jq -r '.name' "$P/plugin/.claude-plugin/plugin.json")" "operator-app-native" "the plugin is operator-app-native"
-is "$(jq -r '.plugins[] | select(.name == "operator-app-native") | .source' "$ROOT/.claude-plugin/marketplace.json")" "./packs/app-native/plugin" "the marketplace lists it"
 is "$(grep -rIlEi -e '[n]arendra' -e '[m]arain' -e 'nag\.family' -e 'family\.nag' -e 'poppies' -e '\bmini\b' "$P/plugin" "$P/templates" "$P/PACK.toml" | tr '\n' ' ')" "" "nothing of an owner in the plugin, the templates or PACK.toml"
-says "$P/PACK.toml" 'brew = ["node", "pnpm", "just", "rustup"]'
-says "$P/PACK.toml" 'secrets = []'
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

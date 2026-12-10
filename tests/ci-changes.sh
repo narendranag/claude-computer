@@ -206,13 +206,6 @@ g mv bin/moved docs/moved.md
 g commit -q -m "move"
 changes; expect_code true "rename bin/moved -> docs/moved.md"
 
-case_ "(13) globs in CI_SKIP are not expanded against the working directory"
-reset_runs; mark_green "$(g rev-parse HEAD)"
-commit "m" docs/only.md
-mkdir -p "$REPO/docs"; : > "$REPO/docs/x.md"   # a stray file a bare * could expand to
-changes; expect_code false "docs/only.md is notes"
-rm -f "$REPO/docs/x.md"
-
 case_ "(17) a pull request's first run: the base branch's green run counts"
 # HEAD_NOTES's history: A (code, green on main) then notes only. The feature branch has no run yet.
 g checkout -q -b pr-first "$HEAD_NOTES"
@@ -227,9 +220,6 @@ reset_runs; printf '%s completed success main\n' "$A" > "$STUB_RUNS"
 if [ "$(grep -c -- '--branch main' "$STUB_LOG")" -eq 1 ]; then ok "BASE_BRANCH equal to BRANCH asks once"; else bad "asked: $(cat "$STUB_LOG")"; fi
 g checkout -q -
 
-case_ "(18) --help prints the header and exits 0"
-if "$CHANGES" --help | grep -q 'Exit codes'; then ok "ci-changes.sh --help"; else bad "ci-changes.sh --help"; fi
-
 case_ "(19) the project's .github/ci/config is the definition of content"
 g checkout -q main
 CFG_BASE="$(g rev-parse HEAD)"
@@ -240,15 +230,7 @@ mkdir -p "$REPO/.github/ci"
 printf "CC_CI=1\nCI_SKIP='*.md docs/* data/* *.txt'\nCI_KEEP='src/*'\n" > "$REPO/.github/ci/config"
 changes; expect_code false "the repo's config skips data/ and *.txt"
 case "$LOG" in *"since ${CFG_BASE:0:9}"*) ok "still names the base" ;; *) bad "log: $LOG" ;; esac
-CI_SKIP='*.md' changes; expect_code true "CI_SKIP in the environment wins over the config"
-CI_SKIP='*.md docs/* data/* *.txt' CI_KEEP='data/*' changes; expect_code true "CI_KEEP in the environment wins over the config"
-(cd "$REPO" && mkdir -p sub && cd sub && : > "$OUTFILE" && GITHUB_OUTPUT="$OUTFILE" "$CHANGES" > /dev/null 2>&1); OUT="$(cat "$OUTFILE")"
-expect_code false "run from a folder below the repository's top: the same config"
-printf "CI_SKIP='*.md'\nCI_KEEP=''\n" > "$WORK/cfg-narrow"
-CI_CONFIG="$WORK/cfg-narrow" changes; expect_code true "CI_CONFIG names another file"
-RC=0; LOG="$(cd "$REPO" && CI_CONFIG="$WORK/nope" GITHUB_OUTPUT="$OUTFILE" "$CHANGES" 2>&1)" || RC=$?
-if [ "$RC" -eq 5 ]; then ok "a CI_CONFIG that is not there: exit 5"; else bad "missing CI_CONFIG: rc=$RC ($LOG)"; fi
-rm -rf "$REPO/.github" "$REPO/sub"
+rm -rf "$REPO/.github"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

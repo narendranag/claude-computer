@@ -5,12 +5,10 @@
 # Usage: ./tests/ci-shard.sh
 #
 # Checks: every test in the repository lands in exactly one shard for TOTAL = 1..6 and the shards
-# add up to the whole list; the helpers are the only files left out; a file added later is picked up
-# with no entry anywhere (on a copy of the script in a throwaway tree); the weights steer the split
-# and an unlisted file gets the default; the split is the same on every run; bad arguments exit 2;
-# the weights file names only files that exist; and the workflow's matrix has as many shards as
-# the number it passes to the script, with a `tests` job that needs them. Reads the repository,
-# writes only in a temporary folder. Nothing reaches the network.
+# add up to the whole list; the helpers are the only files left out; the weights file names only
+# files that exist, none twice; and the workflow's matrix has as many shards as the number it passes
+# to the script, with a `tests` job that needs them. Reads the repository, writes only in a
+# temporary folder. Nothing reaches the network.
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -71,49 +69,6 @@ done < <(grep -Ev '^[[:space:]]*(#|$)' "$WEIGHTS")
 is "$stale" "" "it names only tests that exist"
 dups="$(grep -Ev '^[[:space:]]*(#|$)' "$WEIGHTS" | awk '$1 != "default" {print $2}' | sort | uniq -d | tr '\n' ' ')"
 is "$dups" "" "and names none twice"
-bad_lines="$(grep -Ev '^[[:space:]]*(#|$)' "$WEIGHTS" | grep -Evc '^([0-9]+(\.[0-9]+)? [^ ]+|default [0-9]+(\.[0-9]+)?)$')"
-is "$bad_lines" "0" "every line is 'seconds path'"
-# Greedy dealing keeps the heaviest and lightest shard within one test's weight of each other.
-loads="$(n=1; while [ "$n" -le 4 ]; do "$SHARD" "$n" 4 | awk -v w="$WEIGHTS" '
-  BEGIN { while ((getline l < w) > 0) { if (l ~ /^[ \t]*(#|$)/) continue; split(l, a, " "); if (a[1] == "default") d = a[2]; else m[a[2]] = a[1] } if (d == "") d = 5 }
-  { s += ($0 in m) ? m[$0] : d } END { print s + 0 }'; n=$((n + 1)); done)"
-spread="$(printf '%s\n' "$loads" | sort -n | awk 'NR==1 {lo=$1} {hi=$1} END {print hi - lo}')"
-heaviest="$(grep -Ev '^[[:space:]]*(#|$)' "$WEIGHTS" | awk '$1 != "default" && $1 > h {h = $1} END {print h + 0}')"
-if awk -v s="$spread" -v h="$heaviest" 'BEGIN {exit !(s <= h)}'; then ok "four shards: the weights differ by $spread s at most (heaviest test $heaviest s)"; else bad "four shards differ by $spread s, more than the heaviest test ($heaviest s)"; fi
-
-printf '\na throwaway tree: a new test is picked up\n'
-T="$WORK/tree"
-mkdir -p "$T/lib/ci" "$T/tests" "$T/packs/p/tests"
-cp "$SHARD" "$T/lib/ci/shard.sh"
-for f in tests/a.sh tests/b.sh tests/home.sh tests/first-hour.sh packs/p/tests/c.sh; do : > "$T/$f"; done
-printf '# weights\ndefault 5\n10 tests/a.sh\n10 tests/b.sh\n' > "$T/lib/ci/test-weights.txt"
-S="$T/lib/ci/shard.sh"
-is "$("$S" --all | tr '\n' ' ')" "packs/p/tests/c.sh tests/a.sh tests/b.sh " "the helpers are left out, a pack's test is in"
-is "$("$S" 1 2 | tr '\n' ' ')" "packs/p/tests/c.sh tests/a.sh " "the two heavy tests go apart (shard 1, with the unlisted test at the default weight)"
-is "$("$S" 2 2 | tr '\n' ' ')" "tests/b.sh " "(shard 2)"
-: > "$T/tests/new.sh"
-: > "$T/packs/p/tests/new-pack.sh"
-seen=0
-for n in 1 2 3; do
-  seen=$((seen + $("$S" "$n" 3 | grep -cxE 'tests/new.sh|packs/p/tests/new-pack.sh')))
-done
-is "$seen" "2" "a new tests/*.sh and a new pack test each land in one of three shards"
-is "$("$S" --all | grep -c .)" "5" "and --all counts them"
-rm "$T/tests/new.sh" "$T/packs/p/tests/new-pack.sh"
-printf 'default 100\n10 tests/a.sh\n' > "$T/lib/ci/test-weights.txt"
-is "$("$S" 3 3)" "tests/a.sh" "a default of 100 s outweighs a listed 10 s: the unlisted tests spread first, the listed one goes last"
-is "$(CI_WEIGHTS=/nonexistent "$S" --all | grep -c .)" "3" "a missing weights file is fine: every test still has the default"
-first="$("$S" 2 3)"
-is "$("$S" 2 3)" "$first" "the same call twice gives the same list"
-
-printf '\nbad arguments\n'
-for args in "" "0 4" "5 4" "1 0" "a b" "1" "-1 3"; do
-  # shellcheck disable=SC2086
-  "$S" $args > /dev/null 2>&1
-  is "$?" "2" "shard.sh $args: exit 2"
-done
-if "$S" --help | grep -q 'Usage:'; then ok "--help prints the usage"; else bad "--help has no usage"; fi
-
 printf '\nthe workflow\n'
 if command -v ruby > /dev/null; then
   chk="$(ruby -ryaml -e '

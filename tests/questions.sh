@@ -12,7 +12,7 @@
 # (5) reopen, and its refusal once the session has acknowledged · (6) inbox, --ack and --hook ·
 # (7) unknown keys kept, no temp files left, the page redrawn, a failed render only a warning ·
 # (8) `dashboard question --answer` and `init --replace` follow the same rule ·
-# (9) usage and unknown names · (10) the SessionStart hook says nothing when there is nothing to report
+# (10) the SessionStart hook says nothing when there is nothing to report
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -282,21 +282,6 @@ is "$(jq -r '[.questions[].id] | sort | join(",")' "$S")" "p1,p2,q3" "open, park
 is "$(field "$SITE" p1 .resolution)" "parked" "a carried question keeps its resolution"
 run dashboard --dir "$SITE" show
 says "? p1 (parked)"
-
-printf '\n(9) usage\n'
-run questions
-check_exit 2 $?
-run questions answer site p2
-check_exit 2 $?
-run questions answer ghost p2 "x"
-check_exit 5 $?
-run questions accept ghost
-check_exit 5 $?
-run questions reopen site nope
-check_exit 5 $?
-run questions --help
-check_exit 0 $?
-says "Exit codes"
 
 printf '\n(10) the SessionStart hook\n'
 # A minimal product (questions, dashboard and the libs), a throwaway HOME and an instance that is a git

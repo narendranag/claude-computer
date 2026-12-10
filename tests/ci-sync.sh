@@ -4,7 +4,7 @@
 #
 # Usage: ./tests/ci-sync.sh
 #
-# Cases: (1) --help · (2) a fresh cli repo gets every shared file, the config with CC_CI set, and tells how to turn
+# Cases: (2) a fresh cli repo gets every shared file, the config with CC_CI set, and tells how to turn
 # the hook on · (3) a second run changes nothing · (4) an older layout (a `changes` job and a nightly run) is not
 # overwritten: ci.yml.cc-ci-new, the old limits carried into the config, ci-changes.sh named, never deleted · (5) a
 # custom workflow is not overwritten; one ci-sync wrote is replaced, until its marker is taken out · (6) an existing
@@ -114,18 +114,6 @@ web_repo() {
 }
 enable_packs() { printf 'enabled = ["app-cloudflare", "app-native"]\n' > "$CC_HOME/packs.toml"; }
 disable_packs() { rm -f "$CC_HOME/packs.toml"; }
-
-# ---------------------------------------------------------------- (1)
-echo "(1) --help"
-"$TOOL" --help > "$WORK/help.txt" 2>&1; rc=$?
-is "$rc" "0" "--help exits 0"
-contains "$WORK/help.txt" "ci-sync — "
-contains "$WORK/help.txt" "Usage:"
-contains "$WORK/help.txt" "Exit codes:"
-contains "$WORK/help.txt" "--app-dir"
-contains "$WORK/help.txt" "CI_APP_DIR"
-contains "$WORK/help.txt" ".cc-ci-new"
-contains "$WORK/help.txt" "never overwrites .github/ci/config"
 
 # ---------------------------------------------------------------- (2)
 echo "(2) a fresh cli repo"
@@ -674,11 +662,6 @@ line "$OUT" "^Undo: nothing was changed"
 
 # ---------------------------------------------------------------- (15)
 echo "(15) lib/ci/compose.sh"
-"$COMPOSE" --help > "$WORK/c-help.txt" 2>&1; rc=$?
-is "$rc" "0" "--help exits 0"
-contains "$WORK/c-help.txt" "Usage:"
-"$COMPOSE" > "$OUT" 2>&1; rc=$?
-is "$rc" "2" "no command: exit 2"
 "$COMPOSE" workflow ruby --skip '*.md' --keep 'src/*' > "$OUT" 2>&1; rc=$?
 is "$rc" "2" "an unknown stack: exit 2"
 "$COMPOSE" workflow cli --keep 'src/*' > "$OUT" 2>&1; rc=$?

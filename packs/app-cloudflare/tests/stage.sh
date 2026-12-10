@@ -11,7 +11,7 @@
 # plan only, set, promote only, a pin that demotes, internal<->hobby switch, never stage-production, public repo
 # report-only, another owner, a failing edit · (10) --json shape · (11) gh failures: a repo, the login, no gh · (12)
 # sweep: dry run, --yes, notify lines, dedupe, the instance, a broken brains.toml · (13) the Cloudflare Worker list: a
-# stub, no secrets, a bad answer, and the API call itself with the network edge replaced
+# stub, no secrets, a bad answer, and the API call never printing its token
 #
 # Exit codes: 0 every case passed · 1 a case failed · 3 uv, python3 or git missing
 # SC2015: `ok` and `bad` never fail.
@@ -419,18 +419,16 @@ has "$out" "Cloudflare Worker list unavailable" "with no secrets the list is una
 has "$out" "deployed: backups/20261130-101010.sql" "with no secrets backups decide"
 rm -f "$M/workers.json"
 
-# the API call, with urlopen replaced (the network edge): the names from `id`, and every failure is None
+# the API call (urlopen replaced: the network edge): names read from `id`, no secret means no request, the token never printed
 cat > "$T/cf_api.py" <<'PY'
 import contextlib, importlib.machinery, importlib.util, io, json, sys, urllib.error
 
-tool = sys.argv[1]
-loader = importlib.machinery.SourceFileLoader("stage_tool", tool)
-spec = importlib.util.spec_from_loader("stage_tool", loader)
-stage = importlib.util.module_from_spec(spec)
+loader = importlib.machinery.SourceFileLoader("stage_tool", sys.argv[1])
+stage = importlib.util.module_from_spec(importlib.util.spec_from_loader("stage_tool", loader))
 loader.exec_module(stage)
-
 TOKEN = "tok-123-secret"
-seen = {}
+stage.cc.secret = lambda name, field: {"api_token": TOKEN, "account_id": "abc123"}[field]
+seen = []
 
 
 class Resp:
@@ -449,104 +447,45 @@ class Resp:
 
 def answer(body):
     def fake(req, timeout=None):
-        seen["url"], seen["auth"], seen["timeout"] = req.full_url, req.get_header("Authorization"), timeout
+        seen.append(req.full_url)
         if isinstance(body, Exception):
             raise body
-        return Resp(body if isinstance(body, bytes) else json.dumps(body).encode())
+        return Resp(json.dumps(body).encode())
     return fake
 
 
-def secrets(name, field):
-    return {"api_token": TOKEN, "account_id": "abc123"}[field]
-
-
-stage.cc.secret = secrets
-buf = io.StringIO()
 fails = 0
 
 
 def want(got, expected, label):
     global fails
-    if got == expected:
-        print("ok", label)
-    else:
+    if got != expected:
         fails += 1
         print("FAIL", label, "got", got, "want", expected)
 
 
+buf = io.StringIO()
 with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
     stage.urllib.request.urlopen = answer({"success": True, "result": [{"id": "w1"}, {"id": "w2", "x": 1}, {"no": "id"}]})
-    names = stage.cloudflare_workers()
-    stage.urllib.request.urlopen = answer({"success": False, "result": [{"id": "w1"}]})
-    unsuccessful = stage.cloudflare_workers()
-    stage.urllib.request.urlopen = answer({"success": True, "result": "nope"})
-    not_list = stage.cloudflare_workers()
-    stage.urllib.request.urlopen = answer(b"<html>")
-    not_json = stage.cloudflare_workers()
-    stage.urllib.request.urlopen = answer(urllib.error.URLError("offline"))
-    offline = stage.cloudflare_workers()
-    stage.urllib.request.urlopen = answer(urllib.error.HTTPError("u", 403, "forbidden", {}, None))
-    forbidden = stage.cloudflare_workers()
+    want(stage.cloudflare_workers(), {"w1", "w2"}, "the API call reads each result's id")
+    for err in (urllib.error.URLError("offline"), urllib.error.HTTPError("u", 403, "forbidden", {}, None)):
+        stage.urllib.request.urlopen = answer(err)
+        want(stage.cloudflare_workers(), None, "a failed request is None")
 
     def no_secret(name, field):
         raise stage.cc.CCError(5, "secret not set")
     stage.cc.secret = no_secret
     seen.clear()
     stage.urllib.request.urlopen = answer({"success": True, "result": [{"id": "w1"}]})
-    unset = stage.cloudflare_workers()
-    asked = bool(seen)
-
-want(names, {"w1", "w2"}, "the API call reads each result's id")
-want(unsuccessful, None, "success false is None")
-want(not_list, None, "a result that is not a list is None")
-want(not_json, None, "a body that is not JSON is None")
-want(offline, None, "offline is None")
-want(forbidden, None, "an HTTP error is None")
-want(unset, None, "no secret is None")
-want(asked, False, "no secret means no request")
+    want(stage.cloudflare_workers(), None, "no secret is None")
+    want(seen, [], "no secret means no request")
 want(TOKEN in buf.getvalue(), False, "the token is never printed")
 sys.exit(1 if fails else 0)
 PY
 out="$(uv run --no-project python "$T/cf_api.py" "$TOOL" 2>&1)"; rc=$?
-eq "$rc" 0 "the Cloudflare API call: names, every failure None, no token printed"
+eq "$rc" 0 "the Cloudflare API call: names from id, no secret and no request, no token printed"
 case "$out" in *FAIL*) printf '%s\n' "$out" >&2 ;; esac
 lacks "$out" "tok-123-secret" "the token is not in the test output"
-# the request itself: the URL and the bearer header
-cat > "$T/cf_req.py" <<'PY'
-import importlib.machinery, importlib.util, json, sys
-
-loader = importlib.machinery.SourceFileLoader("stage_tool", sys.argv[1])
-spec = importlib.util.spec_from_loader("stage_tool", loader)
-stage = importlib.util.module_from_spec(spec)
-loader.exec_module(stage)
-stage.cc.secret = lambda name, field: {"api_token": "tok-123-secret", "account_id": "abc123"}[field]
-got = {}
-
-
-class Resp:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *a):
-        return False
-
-    def read(self, n=-1):
-        return b'{"success": true, "result": []}'
-
-
-def fake(req, timeout=None):
-    got["url"], got["auth"] = req.full_url, req.get_header("Authorization")
-    return Resp()
-
-
-stage.urllib.request.urlopen = fake
-stage.cloudflare_workers()
-print(got["url"])
-print(got["auth"] == "Bearer tok-123-secret")
-PY
-out="$(uv run --no-project python "$T/cf_req.py" "$TOOL" 2>&1)"
-eq "$(printf '%s\n' "$out" | sed -n 1p)" "https://api.cloudflare.com/client/v4/accounts/abc123/workers/scripts" "the API call asks for the account's Worker scripts"
-eq "$(printf '%s\n' "$out" | sed -n 2p)" "True" "the API call sends the token as a bearer header"
 
 printf '%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

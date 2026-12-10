@@ -8,7 +8,7 @@
 # probe or runs the probe locally with `sh -s`, as a far machine would. Every case below uses it, so a test can
 # say exactly what was sent over ssh.
 #
-# Cases: (1) --help, and usage errors (exit 2): no command, no --role, a bad host, an alias with user@, a flag as a
+# Cases: (1) usage errors (exit 2): no command, no --role, a bad host, an alias with user@, a flag as a
 # host · (2) the probe: its sections parse, `###END` closes it, it writes nothing (no redirect but /dev/null) ·
 # (3) `add`: FLEET.md is made from the template, the row and the record are written, the record is one `contracts`
 # reads as ok, dated, with (checked) jobs and ports · (4) nothing is ever written to a remote: each ssh call has
@@ -77,12 +77,7 @@ r = contracts.read_machine(cc.machine_file(sys.argv[2]))
 print(r.status, (r.data or {}).get("frontmatter", {}).get("host", ""), "|".join(sorted((r.data or {}).get("checked", {}))))' "$ROOT/lib" "$1"
 }
 
-banner "(1) --help and usage errors"
-run "$BIN/fleet" --help; is "$?" 0 "fleet --help"
-has "Usage:" "$OUT" "fleet --help has Usage"
-run "$BIN/fleet" add --help; is "$?" 0 "fleet add --help"
-run "$BIN/fleet-probe" --help; is "$?" 0 "fleet-probe --help"
-has "Exit codes:" "$OUT" "fleet-probe --help has Exit codes"
+banner "(1) usage errors"
 run "$BIN/fleet"; is "$?" 2 "no command"
 run "$BIN/fleet" add box1; is "$?" 2 "add without --role"
 run "$BIN/fleet" add 'bad host' --role x; is "$?" 2 "a host with a space"

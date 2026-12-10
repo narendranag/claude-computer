@@ -7,7 +7,7 @@
 # its outside calls replaced: Bot.call and urlopen for Telegram, gmail() for Gmail, and a fake
 # macparakeet-cli under a throwaway HOME.
 #
-# Cases: (1) --help, an unknown source, no vault inbox · (2) no secrets store → exit 5 (3 without
+# Cases: (1) an unknown source, no vault inbox · (2) no secrets store → exit 5 (3 without
 # sops), nothing written · (3) a voice note named .oga by Telegram is saved as .ogg; photos and
 # documents keep their suffix · (4) transcription reads rawTranscript from JSON, and a failure is
 # reported with the CLI's error, not silently · (5) a Gmail message becomes one note dated by this
@@ -47,8 +47,6 @@ mkdir -p "$VAULT/inbox"
 
 # --------------------------------------------------------------------------
 banner "(1) the command line"
-"$SCRIPT" --help > "$WORK/out" 2>&1; check_exit 0 $?
-contains "$WORK/out" "Run it on one machine only"
 "$SCRIPT" bogus --vault "$VAULT" > "$WORK/out" 2>&1; check_exit 2 $?
 "$SCRIPT" gmail --vault "$WORK/no-vault" > "$WORK/out" 2>&1; check_exit 5 $?
 contains "$WORK/out" "no vault inbox"

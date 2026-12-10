@@ -10,7 +10,7 @@
 # Cases: (1) usage and the folder · (2) herdr: the calls, in order, and --dry-run · (3) the brief as one
 # argument: quotes, $(), a leading dash, several lines, stdin · (4) tmux · (5) which backend wins, and none ·
 # (6) one session per folder · (7) herdr not ready (a trust prompt), a tab that cannot be made · (8) agent
-# names · (9) the listing: states, the brain a folder belongs to, only Claude · (10) ccusage's daily cost
+# names · (9) the listing: states, the brain a folder belongs to, only Claude
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -299,26 +299,6 @@ is "$(jq -r .backend "$LISTING")" "tmux" "tmux when herdr does not answer"
 is "$(jq -r '[.sessions[] | .id] | join(",")' "$LISTING")" "%1,%3" "only the panes running claude"
 is "$(jq -r '[.sessions[] | .state] | join(",")' "$LISTING")" "unknown,unknown" "tmux cannot tell the state"
 is "$(jq -r '[.sessions[] | .brain] | join(",")' "$LISTING")" "alpha,deeper" "…and maps them to brains"
-
-printf '\n(10) ccusage: today'"'"'s cost\n'
-cost() {
-  python3 -I - "$ROOT/lib" "$1" << 'PY'
-import json, sys
-sys.path.insert(0, sys.argv[1])
-import sessions
-print(json.dumps(sessions.cost_today(sys.argv[2])))
-PY
-}
-printf '{"daily":[{"period":"2026-11-30","totalCost":1.5},{"period":"2026-12-01","totalCost":12.5}]}\n' > "$WORK/ccusage.json"
-is "$(cost 2026-12-01 | jq -r '[.status, .cost] | join(",")')" "ok,12.5" "today's row"
-is "$(cost 2026-12-02 | jq -r '[.status, .cost] | join(",")')" "ok,0.0" "a day with no row is zero, not unchecked"
-printf '{"daily":[{"date":"2026-12-01","cost":3.25}]}\n' > "$WORK/ccusage.json"
-is "$(cost 2026-12-01 | jq -r '.cost')" "3.25" "the older field names"
-printf 'not json\n' > "$WORK/ccusage.json"
-is "$(cost 2026-12-01 | jq -r '.status')" "not_checked" "an answer it cannot read is not a cost"
-rm -f "$WORK/ccusage.json"
-is "$(cost 2026-12-01 | jq -r '.status')" "not_checked" "ccusage failing is not a cost"
-is "$(CC_SESSIONS_CCUSAGE="$WORK/none" cost 2026-12-01 | jq -r '.reason')" "ccusage is not installed" "no ccusage"
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

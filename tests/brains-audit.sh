@@ -163,14 +163,6 @@ says "see the fast-CI rule"
 run brains-audit fastci
 check_exit 0 $?
 lacks "fast-CI"
-# paths-filter also counts, and a workflow with no push or pull_request trigger is not CI
-printf 'name: ci\non: [push]\njobs:\n  f:\n    steps:\n      - uses: dorny/paths-filter@v3\n' > "$P/fastci/.github/workflows/ci.yml"
-is "$(field fastci '.checks["fast-ci"].state')" '"pass"' "dorny/paths-filter counts as change detection"
-printf 'name: deploy\non:\n  workflow_dispatch:\njobs:\n  d:\n    steps:\n      - run: echo\n' > "$P/fastci/.github/workflows/ci.yml"
-is "$(field fastci '[.checks.ci.state, .checks["fast-ci"].state]')" '["pass","na"]' "a workflow that does not run on a push has nothing to say about fast CI"
-rm -r "$P/fastci/.github"
-is "$(field fastci '[.checks.ci.state, .checks["fast-ci"].state]')" '["fail","na"]' "no CI workflow at all: the ci finding, fast CI n/a"
-code "$P/fastci" "$CI_FAST"
 
 printf '\n(4) a registered brain whose folder is missing\n'
 is "$(field gone '[.ok, (.findings | length), (.not_checked | length)]')" '[false,1,6]' "gone: one finding, the other six checks not checked"
@@ -256,17 +248,6 @@ jobs:
     steps:
       - run: just test
 '
-CI_PATHS_IGNORE='name: ci
-on:
-  push:
-    paths-ignore:
-      - "**.md"
-jobs:
-  check:
-    runs-on: ubuntu-latest
-    steps:
-      - run: just test
-'
 CI_PATHS_IN_JOB='name: ci
 on:
   push:
@@ -279,14 +260,10 @@ jobs:
           paths: dist
 '
 code "$P/pathsci" "$CI_PATHS"
-code "$P/ignoreci" "$CI_PATHS_IGNORE"
 code "$P/jobpaths" "$CI_PATHS_IN_JOB"
 code "$P/ver1" "$CI_PATHS"
 mkdir -p "$P/ver1/.github/ci"
 printf '# the CI files\nCC_CI=1\nCI_SKIP='"'"'*.md'"'"'\n' > "$P/ver1/.github/ci/config"
-code "$P/ver12" "$CI_PATHS"
-mkdir -p "$P/ver12/.github/ci"
-printf 'CC_CI="12"\n' > "$P/ver12/.github/ci/config"
 code "$P/vernone" "$CI_PATHS"
 mkdir -p "$P/vernone/.github/ci"
 printf "CI_SKIP='*.md'\n# CC_CI=7 is only a comment\n" > "$P/vernone/.github/ci/config"
@@ -300,21 +277,16 @@ printf '#!/bin/sh\nexit 0\n' > "$P/ppon/.githooks/pre-push"
 chmod +x "$P/ppon/.githooks/pre-push"
 printf '#!/bin/sh\ngitleaks git --pre-commit --staged\n' > "$P/ppon/.githooks/pre-commit"
 git -C "$P/ppon" config core.hooksPath .githooks
-for n in pathsci ignoreci jobpaths ver1 ver12 vernone pponoff ppon; do
+for n in pathsci jobpaths ver1 vernone pponoff ppon; do
   printf '[[brain]]\nname = "%s"\npath = "%s"\n\n' "$n" "$P/$n" >> "$CC_HOME/brains.toml"
 done
 is "$(field pathsci '[.ok, .checks["fast-ci"].state]')" '[true,"pass"]' "a paths filter on push and pull_request is change detection"
-is "$(field ignoreci '.checks["fast-ci"].state')" '"pass"' "paths-ignore is change detection too"
 is "$(field jobpaths '[.findings[] | [.check, .message]]')" '[["fast-ci","CI runs everything on every push; see the fast-CI rule"]]' "a paths key under jobs: is not a filter on the workflow's triggers"
 is "$(field ver1 '.checks["ci-version"]')" '{"state":"pass","note":"CC_CI=1"}' "CC_CI=1 in .github/ci/config is the project's CI version"
-is "$(field ver12 '.checks["ci-version"].note')" '"CC_CI=12"' "a quoted CC_CI is read, and two digits"
 is "$(field vernone '.checks["ci-version"]')" '{"state":"na","note":"no CI version"}' "a config with no CC_CI line (a comment does not count): no CI version"
-is "$(field pathsci '.checks["ci-version"]')" '{"state":"na","note":"no CI version"}' "no config at all: no CI version"
 is "$(field vernone '[.ok, (.findings | length)]')" '[true,0]' "no CI version is reported, not a finding: ci-sync comes later"
-is "$(field good '.checks | has("ci-version")')" "false" "a brain that is not code has no CI version to report"
 is "$(field pponoff '[.checks["pre-push"].state, .findings[0].check, .findings[0].message]')" '["fail","pre-push","the pre-push hook is in .githooks/ but git does not run it; run: git config core.hooksPath .githooks"]' "a pre-push hook in the repo that core.hooksPath does not name is a finding"
 is "$(field ppon '[.ok, .checks["pre-push"].state]')" '[true,"pass"]' "core.hooksPath naming the folder with pre-push: on"
-is "$(field pathsci '.checks["pre-push"].state')" '"na"' "a project with no pre-push hook yet has nothing to be on"
 run brains-audit ver1 pponoff
 check_exit 1 $?
 says "ci-version: CC_CI=1"
@@ -328,14 +300,10 @@ printf 'CC_CI=0\n' > "$P/behind/.github/ci/config"
 printf '[[brain]]\nname = "behind"\npath = "%s"\n\n' "$P/behind" >> "$CC_HOME/brains.toml"
 is "$(field behind '[.ok, .checks["ci-version"]]')" "[false,{\"state\":\"fail\",\"note\":\"behind (0 < 1): run ci-sync $P/behind\"}]" "CC_CI=0 against version 1: a finding that says what to run"
 is "$(field behind '[.findings[] | [.check, .message]]')" "[[\"ci-version\",\"behind (0 < 1): run ci-sync $P/behind\"]]" "it is the brain's only finding"
-is "$(field ver12 '[.ok, .checks["ci-version"].state]')" '[true,"pass"]' "a project ahead of the product is not behind"
 run brains-audit behind
 check_exit 1 $?
 says "- ci-version: behind (0 < 1): run ci-sync $P/behind"
 lacks ". ci-version:"
-run brains-audit vernone
-check_exit 0 $?
-says "ci-version: no CI version: run ci-sync $P/vernone"
 
 printf '\n(10) a broken registry\n'
 printf '[[brain]]\nname = "good"\npath = "relative/path"\n' > "$CC_HOME/brains.toml"

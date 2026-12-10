@@ -98,12 +98,12 @@ printf -- '---\nname: packbad\n---\n' > "$T/t/packs/p/plugin/skills/packbad/SKIL
 err="$(check_tree "$T/t" 2>&1 > /dev/null)"; rc=$?
 [ "$rc" = 1 ] && ok "a bad tree fails" || bad "a bad tree passed"
 case "$err" in *"rebuild the stale skill from docs/DOC.md and update built_from_sha256"*) ok "a stale hash says to rebuild the skill and update the hash" ;; *) bad "stale message missing: $err" ;; esac
-case "$err" in *"nodesc/SKILL.md: front matter has no description"*) ok "an empty description is named" ;; *) bad "missing-description message: $err" ;; esac
-case "$err" in *"noname/SKILL.md: front matter has no name"*) ok "a missing name is named" ;; *) bad "missing-name message: $err" ;; esac
-case "$err" in *"wrongname/SKILL.md: name 'other' is not its folder 'wrongname'"*) ok "a name that is not the folder is named" ;; *) bad "wrong-name message: $err" ;; esac
+case "$err" in *"nodesc/SKILL.md"*) ok "an empty description is flagged" ;; *) bad "empty description not flagged: $err" ;; esac
+case "$err" in *"noname/SKILL.md"*) ok "a missing name is flagged" ;; *) bad "missing name not flagged: $err" ;; esac
+case "$err" in *"wrongname/SKILL.md"*) ok "a name that is not the folder is flagged" ;; *) bad "wrong name not flagged: $err" ;; esac
+case "$err" in *"packbad/SKILL.md"*) ok "a pack's skill is checked too" ;; *) bad "pack skill not checked: $err" ;; esac
 case "$err" in *"nodoc/SKILL.md: built_from docs/GONE.md does not exist"*) ok "a missing document is named" ;; *) bad "missing-document message: $err" ;; esac
 case "$err" in *"nohash/SKILL.md: built_from without built_from_sha256"*) ok "a missing hash is named" ;; *) bad "missing-hash message: $err" ;; esac
-case "$err" in *"packbad/SKILL.md: front matter has no description"*) ok "a pack's skill is checked too" ;; *) bad "pack skill not checked: $err" ;; esac
 case "$err" in *"claude/skills/good/"* | *"packgood"* | *"the good skill"*) bad "a good skill was flagged: $err" ;; *) ok "a fresh skill and a plain pack skill are not flagged" ;; esac
 
 printf '%s passed, %s failed\n' "$PASS" "$FAIL"

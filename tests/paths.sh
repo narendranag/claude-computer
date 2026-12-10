@@ -5,8 +5,7 @@
 #
 # Cases: CC_PRODUCT is found from the lib's own location, through a symlinked folder and a symlinked
 # file, in bash and in Python · CC_PRODUCT can be overridden for development · CC_HOME defaults to
-# ~/claude-computer and follows the env · the path helpers · CC_ROOT is gone from every script, test,
-# hook and doc that is not a record of the past · no script in bin/ computes a root of its own.
+# ~/claude-computer and follows the env · the path helpers · no script in bin/ computes a root of its own.
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -93,13 +92,6 @@ for old in docs/machines secrets settings/overlay.example.json analytics.default
   [ -e "$old" ] && bad "$old is still in the product" || ok "no $old in the product"
 done
 
-banner "(6) CC_ROOT is gone"
-# What may still say the word: this test and its helper, the changelog and the decision log (records
-# of the past).
-hits="$(grep -rIn 'CC_ROOT' . --exclude-dir=.git --exclude-dir=node_modules \
-  --exclude=CHANGELOG.md --exclude=TEMPLATE-DECISIONS.md --exclude=paths.sh --exclude=home.sh || true)"
-if [ -z "$hits" ]; then ok "no CC_ROOT"; else bad "CC_ROOT is still used:"; printf '%s\n' "$hits" | sed 's/^/         | /' >&2; fi
-
 banner "(7) no script computes a root of its own"
 # Allowed in bin/: the two bootstrap lines that load the lib. docs-build is the exception on purpose:
 # it vendors itself into repos that have neither lib/ nor an instance; new-tool holds the text of the
@@ -138,8 +130,6 @@ if [ -z "$hits" ]; then ok "only the two libs look at their own location"; else 
 # is piped to a box over SSH and sources nothing.
 hits="$(grep -rInE '(\$HOME|~)/claude-computer' bin packs --exclude-dir=__pycache__ | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' | grep -vE '^bin/(security-check|schedule|docs-build):' || true)"
 if [ -z "$hits" ]; then ok "no script in bin/ hard-codes the instance's folder"; else bad "hard-coded instance folder: $hits"; fi
-hits="$(grep -rInE 'docs/machines' bin lib claude/hooks --exclude-dir=__pycache__ | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true)"
-if [ -z "$hits" ]; then ok "nothing reads docs/machines"; else bad "docs/machines is still read: $hits"; fi
 
 # Tests start from the resolved repo root: tools print resolved paths, and on macOS a checkout under
 # /var (the pre-push gate makes one) is really /private/var.

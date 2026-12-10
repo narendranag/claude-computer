@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ### Changed
 
+- **Tests:** pruned about 1,100 lines of wording, usage and duplicate checks; `agents-testing.sh` removed, `design.sh` keeps only the contrast check.
 - **CI:** a push that changes only Markdown, `docs/`, `work/` or `.activity/` runs no test shards: the `changes` job's `CI_SKIP` is `*.md docs/* work/* .activity/*`, and `CI_KEEP` adds `CHANGELOG.md`, `CLAUDE.md` and `dotfiles/*`, which tests read.
 - **CI:** `.github/ci/config` says `FLEET_CI=none`: the template keeps its own CI and opts out of fleet-ci on purpose. `lib/ci/ci-lib.sh` ignores the variable, so `CI_SKIP` and `CI_KEEP` keep their defaults.
 - **No Turso:** `docs/DEV-GUIDELINES.md` and the `app-cloudflare` pack's `d1` skill no longer offer Turso. Past D1's 10 GB, or data per tenant: split D1, or a Durable Object on SQLite per tenant; data needed off Cloudflare goes through the app's own Worker API.

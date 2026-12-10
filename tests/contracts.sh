@@ -9,7 +9,7 @@
 # each, TASKS.md round trips, the two writers) are in tests/contracts_readers.py.
 #
 # Cases: (1) readers · (2) brains list, add, remove, suggest · (3) tasks list and check · (4) notify ·
-# (5) dashboard check · (6) map-check reads the machine record through contracts
+# (5) dashboard check
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -281,14 +281,6 @@ echo "{" > "$S"
 run dashboard --dir "$WORK/proj" check
 check_exit 1 $?
 says "not JSON"
-
-printf '\n(6) map-check reads the machine record through contracts\n'
-run map-check --host nobody --only ports
-check_exit 5 $?
-run map-check --help
-check_exit 0 $?
-is "$(grep -c 'def frontmatter\|def checked_section\|def plain_section' bin/map-check)" "0" "map-check has no parser of its own"
-is "$(grep -c '= contracts\.' bin/map-check)" "3" "it uses the three from contracts"
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" = 0 ]

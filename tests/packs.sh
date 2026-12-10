@@ -473,7 +473,6 @@ is "$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1] + "/lib"); import c
 banner "(12) the vault pack: tools, jobs, a plugin with its own hook"
 cc pack add vault --yes; check_exit 0 $?
 grep -q '^install obsidian$' "$STUB_LOG.brew" && ok "brew install obsidian (a stub)" || bad "brew log: $(cat "$STUB_LOG.brew")"
-says "optionally, a private GitHub repository for the vault"
 silent "secrets set"
 is "$(enabled)" "vault" "packs.toml: vault is on; it needs no other pack"
 for t in vault-setup vault-nightly vault-lint capture transcripts-sync tasks-sync commitments; do [ -x "$DATA/bin/$t" ] && ok "wrapper: $t" || bad "no wrapper for $t"; done
@@ -488,7 +487,6 @@ P="$HOME/Library/LaunchAgents/local.claude-computer.daily-note.plist"
 grep -qF "<integer>6</integer>" "$P" && grep -qF "Bash(commitments brief:*)" "$P" && ok "daily-note: 06:30, and the fence names commitments by name" || bad "plist: $(cat "$P")"
 "$DATA/bin/schedule" list > "$WORK/out" 2> "$WORK/err"; check_exit 0 $?
 says "vault-nightly"
-says "a pack's"
 cc pack doctor vault --json; check_exit 0 $?
 is "$(check_row vault/job)" "ok,ok,ok,ok,ok" "doctor: five jobs loaded"
 is "$(check_row vault/brew)" "ok" "doctor: obsidian is installed"
@@ -504,8 +502,6 @@ PATH="$WORK/hookstub:$PATH" run "$HOOK"; check_exit 0 $?
 is "$(cat "$WORK/out")" "tasks-sync ran" "a vault: the hook runs tasks-sync"
 grep -q "tasks-sync\|transcripts-sync" "$DATA/current/claude/hooks/session-start.sh" && bad "the core's SessionStart hook still calls the vault's tools" || ok "the core's SessionStart hook no longer calls the vault's tools"
 cc pack remove vault; check_exit 0 $?
-says "removed capture"
-says "removed transcripts-sync"
 [ ! -e "$DATA/bin/vault-lint" ] && ok "vault-lint lost its wrapper" || bad "vault-lint is still wrapped"
 [ ! -f "$HOME/Library/LaunchAgents/local.claude-computer.vault-nightly.plist" ] && ok "the jobs' plists are gone" || bad "a plist is still there"
 is "$(settings '.enabledPlugins["operator-vault@operator"]')" "null" "settings: the pack's plugin is no longer enabled"
@@ -517,10 +513,8 @@ banner "(13) the storage pack: tools that source the pack's own lib, a job, two 
 cc pack add storage --yes; check_exit 0 $?
 grep -q '^install rclone exiftool$' "$STUB_LOG.brew" && ok "brew install rclone exiftool (a stub)" || bad "brew log: $(cat "$STUB_LOG.brew")"
 for s in r2.access_key_id r2.secret_access_key r2.endpoint r2.bucket r2-crypt.password r2-crypt.salt; do says "secrets set $s"; done
-says "not checked: you need A Cloudflare account with R2 turned on"
 for t in archive-push archive-pull camera-ingest resources-sync; do [ -x "$DATA/bin/$t" ] && ok "wrapper: $t" || bad "no wrapper for $t"; done
 archive-push --help > "$WORK/out" 2> "$WORK/err"; check_exit 0 $?
-says "archive-push"
 is "$(settings '.enabledPlugins["operator-storage@operator"]')" "true" "settings: operator-storage@operator enabled"
 [ -f "$HOME/Library/LaunchAgents/local.claude-computer.resources-sync.plist" ] && ok "job plist: resources-sync" || bad "no plist for resources-sync"
 cc pack doctor storage --json
@@ -528,7 +522,6 @@ is "$(check_row storage/secret)" "problem,problem,problem,problem,problem,proble
 is "$(check_row storage/brew)" "ok,ok" "doctor: rclone and exiftool installed"
 is "$(check_row storage/job)" "ok" "doctor: the job is loaded"
 cc pack remove storage; check_exit 0 $?
-says "removed resources-sync"
 [ ! -e "$DATA/bin/archive-push" ] && ok "archive-push lost its wrapper" || bad "archive-push is still wrapped"
 is "$(enabled)" "" "packs.toml: nothing on"
 

@@ -6,8 +6,7 @@
 # Cases: (1) no account: google.token and SCOPES · (2) --account NAME: google.token_acct_NAME, the same
 # SCOPES, plus that account's ACCOUNT_SCOPES and nobody else's · (3) a bad account name is a usage error
 # · (4) credentials() reads and writes the account's own token, asks for the account's scopes, and makes
-# Google ask which account to sign in as — all on fake Google libraries and a fake secrets store ·
-# (5) gcal, gmail, gdrive and gtasks each take --account, document it and hand it to use_account()
+# Google ask which account to sign in as — all on fake Google libraries and a fake secrets store
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -168,13 +167,6 @@ done
 PASS=$((PASS + $(printf '%s\n' "$out" | grep -c '^ok')))
 FAIL=$((FAIL + $(printf '%s\n' "$out" | grep -vc '^ok\|^$')))
 [ "$rc" -eq 0 ] || { bad "the Python checks crashed (rc $rc): $(tail -5 "$ERR")"; }
-
-printf '\nthe wrappers\n'
-for w in gcal gmail gdrive gtasks; do
-  if grep -q 'ap.add_argument("--account")' "packs/google/bin/$w"; then ok "$w takes --account"; else bad "$w has no --account"; fi
-  if grep -q 'google_auth.use_account(a.account)' "packs/google/bin/$w"; then ok "$w hands it to use_account()"; else bad "$w never calls use_account()"; fi
-  if grep -q -- "--account NAME  act as a second Google account" "packs/google/bin/$w"; then ok "$w documents --account"; else bad "$w does not document --account"; fi
-done
 
 printf '\n%s passed, %s failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

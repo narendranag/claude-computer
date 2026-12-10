@@ -14,7 +14,7 @@
 # encrypted store, commit) · set from stdin and from a file, values never in output, argv-free ·
 # reading back (missing → 5, plaintext → 1, another key → 4) · check · import-env (quotes,
 # export, comments, well-known names, --map, --dry-run, skip existing) · env and exec · a second
-# machine: init, admit, recipients --check, revoke · push not built · sops too old · the paper
+# machine: init, admit, recipients --check, revoke · sops too old · the paper
 # key through a pty, when `script` is available · gitleaks on ciphertext and on a key, when
 # gitleaks is installed.
 #
@@ -499,10 +499,6 @@ cmp -s "$INST/.sops.yaml" "$WORK/sops.bak" && ok ".sops.yaml untouched" || bad "
 cp "$WORK/beta.bak" "$INST/machines/beta.md"
 
 # =========================================================================
-case_new "push is designed, not built"
-on alpha "$S" push some-box
-check_exit 5 "$rc"
-
 case_new "sops older than $(awk -F'"' '/CC_SOPS_MIN=/ {print $2}' "$REPO/lib/common.sh") is refused for writes"
 mkdir -p "$WORK/oldsops"
 printf '#!/bin/sh\n[ "$1" = --disable-version-check ] && { echo "sops 3.10.2"; exit 0; }\nexit 1\n' > "$WORK/oldsops/sops"

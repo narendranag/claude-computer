@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
-# tests/docs-links.sh — the front-door docs: every link and image resolves, every anchor exists, the story
-# is word for word, and every principle has a page and a line in both indexes.
+# tests/docs-links.sh — the front-door docs: every link and image resolves and every anchor exists.
 #
 # Usage: ./tests/docs-links.sh
 #
 # (1) the checker catches what it is for: a missing file, a missing anchor, a missing image · (2) in README.md,
 # docs/principles/*.md, docs/TRUST.md, docs/FIRST-PROMPT.md, docs/INSTALL.md, docs/WHY.md and SECURITY.md,
 # every relative link and every src or srcset names a file or folder that exists, and a #fragment names a
-# heading in it (GitHub's slugs) · (3) README.md holds the story as the owner wrote it · (4) each page in
-# docs/principles/ is linked from README.md and from docs/principles/README.md, and the other way round.
+# heading in it (GitHub's slugs).
 #
 # Exit codes: 0 every check passed · 1 a check failed
 #
@@ -108,41 +106,6 @@ if got:
         bad(g)
 else:
     ok(f"{len(files)} files, every link, image and anchor resolves")
-
-print("\n== 3. the story is as the owner wrote it")
-STORY = (
-    'This template set out to be "a Claude-first Mac setup for a solo developer". Over 1,000+ commits it learned '
-    "a way of working with Claude across many projects — Claude knows the machine(s) and every project, it gives "
-    "you easy to read browser-based surfaces coupled with a powerful terminal interface, you keep the decisions, "
-    "and nothing is lost between sessions. The core has everything a solo dev on one Mac needs in the first hour, "
-    "and everything else is in opt-in packs."
-)
-readme = open("README.md", encoding="utf-8").read() if os.path.exists("README.md") else ""
-if STORY in readme:
-    ok("README.md holds the story word for word")
-else:
-    bad("README.md does not hold the story word for word")
-why = open("docs/WHY.md", encoding="utf-8").read() if os.path.exists("docs/WHY.md") else ""
-if why.startswith("# Why I built this\n") and len(why.split()) > 200:
-    ok("docs/WHY.md is there, with its title and the author's page")
-else:
-    bad("docs/WHY.md is missing, has lost its title, or is only a placeholder")
-
-print("\n== 4. every principle is in both indexes")
-pages = sorted(os.path.basename(p) for p in glob.glob("docs/principles/*.md") if not p.endswith("README.md"))
-index = open("docs/principles/README.md", encoding="utf-8").read() if os.path.exists("docs/principles/README.md") else ""
-if not pages:
-    bad("docs/principles/ has no pages")
-for p in pages:
-    if f"docs/principles/{p}" not in readme:
-        bad(f"README.md does not link docs/principles/{p}")
-    elif f"]({p})" not in index:
-        bad(f"docs/principles/README.md does not link {p}")
-    else:
-        ok(f"{p} is linked from README.md and the index")
-for t in re.findall(r"\(docs/principles/([^)#]+)", readme):
-    if t not in pages:
-        bad(f"README.md links docs/principles/{t}, which is not a page")
 
 print(f"\n{'FAIL' if fails else 'pass'}: {fails} failed")
 sys.exit(1 if fails else 0)

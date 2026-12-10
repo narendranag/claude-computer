@@ -11,19 +11,17 @@
 # Cases: (1) with the pack off, each target exits 5 and says `claude-computer pack add app-cloudflare`, and makes
 # nothing · (2) with it on, per target: the files, no placeholder, no Next.js or OpenNext, package.json (Biome and
 # wrangler installed, `lint` calls Biome, Playwright pinned to setup-tools.sh), wrangler.jsonc parses and has its
-# bindings, the health route's source names the bindings and secrets it requires, errors are off without
-# SENTRY_DSN, the justfile has dev/test/lint/deploy/smoke and `deploy` starts with the CI gate · (3) `deploy`
+# bindings, the justfile has dev/test/lint/deploy/smoke and `deploy` starts with the CI gate · (3) `deploy`
 # refuses when the gate fails, before any build or wrangler call · (4) CI version 1: one job, a paths filter that agrees
 # with .github/ci/config, the hook, dependabot.yml (tests/lib/scaffold-ci.sh) · (5) brains-audit finds nothing · (6) Biome passes on the scaffold, when biome is installed · (7) the
 # health logic, run by node itself, names what is missing and answers 503, and says `e2e: skipped` after a skipped suite ·
 # (8) https-check's usage. Per target, also (docs/TESTING.md, docs/CI.md): the unit and integration projects and their
 # config values, the test and E2E files, the two scripts (the pack's, executable), `just deploy` in order (CI gate, full
 # suite, build, deploy) and on stand-ins (a failing suite stops it, E2E_STATUS reaches wrangler), the workflow's
-# @critical lane, browser cache, evidence upload and 15-minute timeout; the pack's skills name all of it. The
-# scripts' own behaviour is in test-budget.sh and e2e-deploy.sh beside this file.
-# Also per target: mutate-review.sh and flaky-report.sh (the pack's, executable), vitest.mutate.config.ts, stryker.config.json,
-# the pinned Stryker packages, `just mutate-review`, the ignored Stryker folders, the JSON report and the workflow's flaky
-# step (after the E2E step, always, with the one write permission); their behaviour is in mutate-review.sh and flaky-report.sh.
+# 15-minute timeout and its flaky-report write permission. The scripts' own behaviour is in test-budget.sh and
+# e2e-deploy.sh beside this file.
+# Also per target: mutate-review.sh and flaky-report.sh (the pack's, executable), vitest.mutate.config.ts, stryker.config.json
+# and the pinned Stryker packages; their behaviour is in mutate-review.sh and flaky-report.sh.
 #
 # Exit codes: 0 every case passed · 1 a case failed
 #
@@ -64,7 +62,6 @@ is() { if [ "$1" = "$2" ]; then ok "$3"; else bad "$3: want '$2', got '$1'"; fi;
 has() { if [ -e "$1/$2" ]; then ok "has $2"; else bad "missing $2"; fi; }
 hasnt() { if [ -e "$1/$2" ]; then bad "should not have $2"; else ok "no $2"; fi; }
 says() { if grep -qF -- "$2" "$1"; then ok "$(basename "$1") says: $2"; else bad "$(basename "$1") has no '$2'"; fi; }
-lacks() { if grep -qF -- "$2" "$1"; then bad "$(basename "$1") has '$2'"; else ok "$(basename "$1") lacks: $2"; fi; }
 banner() { printf '\n%s\n' "== $1"; }
 
 # ---------------------------------------------------------------- stand-ins
@@ -150,35 +147,14 @@ target() {
       is "$(printf '%s' "$wj" | jq -r '.assets.binding' 2> /dev/null)" "ASSETS" "wrangler.jsonc has the assets binding" ;;
   esac
 
-  # the health route's source names what it requires; errors are off without a DSN
-  case "$t" in
-    web) hf="$d/src/worker/health.ts"; sf="$d/src/worker/sentry.ts"; route="$d/src/worker/index.ts"; path="/api/health" ;;
-    ssr) hf="$d/src/health.ts"; sf="$d/src/sentry.ts"; route="$d/src/server.ts"; path="/api/health" ;;
-    site) hf="$d/src/lib/health.ts"; sf="$d/src/lib/report.ts"; route="$d/src/pages/health.ts"; path="health" ;;
-  esac
-  says "$hf" "REQUIRED_BINDINGS"
-  says "$hf" "REQUIRED_SECRETS"
-  says "$hf" "missing"
-  says "$hf" "503"
-  [ "$t" = site ] || says "$hf" 'REQUIRED_BINDINGS: readonly string[] = ["DB"]'
-  if [ "$t" = site ]; then says "$route" "health"; else says "$route" "$path"; fi
-  says "$sf" "SENTRY_DSN"
-  says "$d/CLAUDE.md" "SENTRY_DSN"
-
   # the optional mail helper (web and ssr): off until the send_email binding is configured, so wrangler.jsonc
   # only mentions it in a comment and the health route requires nothing for it
   if [ "$t" != site ]; then
-    case "$t" in web) mf="$d/src/worker/mail.ts" ;; ssr) mf="$d/src/mail.ts" ;; esac
     has "$d" "test/mail.test.ts"
-    says "$mf" "send_email"
-    says "$d/CLAUDE.md" "send_email"
-    says "$d/wrangler.jsonc" '//   "send_email"'
-    lacks "$hf" "EMAIL"
     is "$(sed 's#^[[:space:]]*//.*##' "$d/wrangler.jsonc" | grep -c 'send_email')" "0" "$t: the send_email binding is commented out until you opt in"
   fi
 
   # the justfile
-  lacks "$d/justfile" "ci-green.sh --clean --skip"
   is "$(awk '/^deploy( [^:]*)?:/ {getline; sub(/^ +/, ""); print; exit}' "$d/justfile")" ".github/ci/ci-green.sh --clean" "just deploy starts with the CI gate"
   grep -q 'wrangler deploy' "$d/justfile" && ok "just deploy runs wrangler deploy" || bad "no wrangler deploy in the justfile"
   is "$(awk '/^deploy( [^:]*)?:/ {f=1; next} f && /^[^ \t]/ {exit} f && NF {l=$0} END {sub(/^ +/, "", l); print l}' "$d/justfile")" "just smoke" "just deploy ends with smoke"
@@ -212,27 +188,10 @@ target() {
       test/integration/health.test.ts drizzle/0000_init.sql drizzle/meta/_journal.json; do
       has "$d" "$f"
     done
-    says "$d/test/support.ts" "export function readOnly"
-    says "$d/test/support.ts" "not SELECT or WITH"
-    says "$d/test/support.ts" "getPlatformProxy"
-    says "$d/vitest.config.ts" 'name: "integration", include: ["test/integration/**/*.test.ts"]'
-    says "$d/vitest.config.ts" "isolate: false"
-    says "$d/vitest.config.ts" 'forceRerunTriggers'
-    says "$d/vitest.config.ts" 'drizzle/**/*.sql'
     is "$(grep -c 'CREATE TABLE `notes`' "$d/drizzle/0000_init.sql")" "1" "$t: the first migration creates the notes table"
-    says "$d/justfile" "pnpm vitest related --run --passWithNoTests --project integration"
   fi
-  says "$d/vitest.config.ts" 'name: "unit", include: ["test/*.test.ts"]'
-  for kv in 'retry: 0' 'hookTimeout: 30_000' 'maxWorkers: 4' 'allowOnly: false' 'restoreMocks: true' 'unstubGlobals: true'; do
-    says "$d/vitest.config.ts" "$kv"
-  done
-  for kv in 'forbidOnly: true' 'retries: 1' 'trace: "retain-on-failure"' 'screenshot: "only-on-failure"' 'video: "retain-on-failure"' \
-    'E2E_DEPLOY' 'reuseExistingServer: !process.env.CI && !deploy' 'name: "chromium"' 'name: "webkit"' 'E2E_WORKERS'; do
-    says "$d/playwright.config.ts" "$kv"
-  done
   case "$t" in web) want=3 ;; *) want=2 ;; esac
   is "$(grep -c '{ tag: "@critical" }' "$d/e2e/critical.spec.ts" | tr -d ' ')" "$want" "$t: the critical spec has its $want @critical tests"
-  says "$d/e2e/critical.spec.ts" "@axe-core/playwright"
   is "$(jq -r '.devDependencies["@axe-core/playwright"] != null' "$d/package.json")" "true" "package.json: @axe-core/playwright is a dev dependency"
   is "$(jq -r '.scripts.test' "$d/package.json")" "vitest run" "package.json: test is vitest run, with no --passWithNoTests to hide an empty suite"
   for s in test-budget.mjs e2e-deploy.sh; do
@@ -240,16 +199,9 @@ target() {
     if [ -x "$d/scripts/$s" ]; then ok "scripts/$s is executable"; else bad "scripts/$s is not executable"; fi
   done
   bash -n "$d/scripts/e2e-deploy.sh" && ok "e2e-deploy.sh parses" || bad "e2e-deploy.sh does not parse"
-  says "$d/justfile" "node scripts/test-budget.mjs"
   # docs/TESTING.md, "Taking turns": the suites go through heavy when it is on the PATH, never in CI
-  says "$d/justfile" '${h[@]+"${h[@]}"} pnpm test --reporter=default'
-  says "$d/justfile" '${h[@]+"${h[@]}"} pnpm e2e'
   is "$(grep -cF 'if command -v heavy >/dev/null 2>&1 && [ -z "${CI:-}" ]; then h=(heavy --); fi' "$d/justfile")" "2" "$t: test and e2e each look for heavy, and not in CI"
-  says "$d/scripts/e2e-deploy.sh" '${h[@]+"${h[@]}"} pnpm exec playwright test'
-  says "$d/scripts/e2e-deploy.sh" 'if command -v heavy >/dev/null 2>&1 && [ -z "${CI:-}" ]; then h=(heavy --); fi'
   is "$(awk '/^e2e:/ {getline; sub(/^ +/, ""); print; exit}' "$d/justfile")" "#!/usr/bin/env bash" "$t: the e2e recipe is a bash script, for the heavy array"
-  says "$d/justfile" "scripts/e2e-deploy.sh --force"
-  says "$d/justfile" '--var "E2E_STATUS:$(cat "$(git rev-parse --git-path e2e-status)")"'
   # docs/TESTING.md, "Strength" and "Speed and reliability": mutation review of the core paths, and the flaky report
   for s in mutate-review.sh flaky-report.sh; do
     if cmp -s "$d/scripts/$s" "$ROOT/packs/app-cloudflare/templates/scripts/$s"; then ok "scripts/$s is the pack's"; else bad "scripts/$s differs from the pack's or is missing"; fi
@@ -258,28 +210,7 @@ target() {
   done
   has "$d" "vitest.mutate.config.ts"
   has "$d" "stryker.config.json"
-  says "$d/vitest.mutate.config.ts" 'from "./vitest.config"'
-  says "$d/vitest.mutate.config.ts" "isolate: true"
-  says "$d/vitest.mutate.config.ts" "maxWorkers: 2"
-  says "$d/vitest.mutate.config.ts" 'TEST_ISOLATED: "1"'
-  # An isolated run stops each file's miniflare (a run that didn't once crashed a 16 GB Mac); a site has none.
-  if [ "$t" != site ]; then
-    says "$d/test/support.ts" "export async function disposeShared()"
-    says "$d/test/setup.ts" "process.env.TEST_ISOLATED"
-    says "$d/test/setup.ts" 'await import("./support")'
-  fi
-  for kv in '"testRunner": "vitest"' '"configFile": "vitest.mutate.config.ts"' '"coverageAnalysis": "perTest"' '"@stryker-mutator/vitest-runner"' \
-    '"fileName": "reports/mutation/mutation.json"' '".stryker-tmp"'; do
-    says "$d/stryker.config.json" "$kv"
-  done
   is "$(jq -r '.devDependencies["@stryker-mutator/core"] + " " + .devDependencies["@stryker-mutator/vitest-runner"]' "$d/package.json")" "10.1.1 10.1.1" "package.json: Stryker core and the vitest runner, pinned"
-  says "$d/justfile" "mutate-review *args:"
-  says "$d/justfile" "scripts/mutate-review.sh {{ args }}"
-  says "$d/.gitignore" ".stryker-tmp/"
-  says "$d/.gitignore" "reports/"
-  says "$d/CLAUDE.md" "just mutate-review"
-  says "$d/CLAUDE.md" "flaky"
-  says "$d/playwright.config.ts" '["json", { outputFile: "playwright-report/results.json" }]'
   # the script as shipped, run in the scaffold: no CORE_PATHS yet, so nothing to review
   (cd "$d" && scripts/mutate-review.sh HEAD > "$OUT" 2> "$ERR"); rc=$?
   is "$rc" "0" "$t: mutate-review with no CORE_PATHS exits 0"
@@ -291,10 +222,6 @@ target() {
   if [ "$t" != site ]; then
     is "$(awk '/^deploy( [^:]*)?:/ {f=1; next} f && /^[^ \t]/ {exit} f && NF {sub(/^ +/, ""); print}' "$d/justfile" | sed -n 2p | cut -c1-12)" "@if grep -q " "$t: the placeholder check comes before the long suite"
   fi
-  says "$hf" 'E2E_STATUS === "skipped"'
-  says "$d/CLAUDE.md" "--skip-e2e"
-  says "$d/CLAUDE.md" "testing"
-  says "$d/CLAUDE.md" "@critical"
 
   if [ "$HAVE_JUST" -eq 1 ]; then
     for r in e2e-full pre-push test; do just --justfile "$d/justfile" --summary 2> /dev/null | tr ' ' '\n' | grep -qx "$r" && ok "just $r" || bad "no just $r recipe"; done
@@ -332,39 +259,11 @@ target() {
 
   # the workflow
   ci="$d/.github/workflows/ci.yml"
-  says "$ci" "workflow_dispatch:"
-  says "$ci" "pnpm lint"
-  says "$ci" "pnpm test"
-  says "$ci" "pnpm build"
-  says "$ci" "playwright test"
-  # docs/CI.md rules 7, 8 and 9: the @critical lane, cached browsers, only the needed system libraries, evidence on failure
-  says "$ci" "playwright test --grep @critical"
-  says "$ci" "refs/heads/main"
-  says "$ci" "--project chromium"
-  says "$ci" "playwright install --with-deps"
-  says "$ci" "playwright install-deps"
-  says "$ci" ".cache/ms-playwright"
-  says "$ci" "steps.pw.outputs.version"
-  says "$ci" "pnpm store path"
-  says "$ci" "E2E_PREBUILT"
-  says "$ci" "node scripts/test-budget.mjs --junit"
-  says "$ci" "if: failure()"
-  says "$ci" "actions/upload-artifact@v4"
-  says "$ci" "playwright-report/"
-  says "$ci" "test-results/"
-  says "$ci" "retention-days: 7"
-  lacks "$ci" "--enforce"
   # a test that passed only on retry becomes a `flaky` issue: after the E2E step, always, never failing the run, with the
   # one write permission (docs/TESTING.md, "Speed and reliability" 2)
-  says "$ci" "run: scripts/flaky-report.sh"
-  says "$ci" "if: always()"
-  says "$ci" "continue-on-error: true"
-  says "$ci" 'GH_TOKEN: ${{ github.token }}'
-  says "$ci" 'RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}'
   is "$(grep -v '^[[:space:]]*#' "$ci" | grep -c 'issues: write' | tr -d ' ')" "1" "$t: issues: write appears once in the workflow"
   is "$(grep -vn '^[[:space:]]*#' "$ci" | grep 'issues: write' | head -1 | cut -d: -f1 | awk -v t="$(grep -n '^jobs:' "$ci" | head -1 | cut -d: -f1)" '{print ($1 > t) ? "in the job" : "workflow-wide"}')" "in the job" "$t: and it is the job's, not the whole workflow's"
   is "$(grep -n 'playwright test' "$ci" | head -1 | cut -d: -f1 | awk -v f="$(grep -n 'scripts/flaky-report.sh' "$ci" | head -1 | cut -d: -f1)" '{print ($1 < f) ? "after" : "before"}')" "after" "$t: the flaky report comes after the E2E step"
-  if [ "$t" = web ]; then says "$ci" "pnpm typecheck"; else lacks "$ci" "pnpm typecheck"; fi
   is "$(grep -n 'pnpm build' "$ci" | head -1 | cut -d: -f1 | awk -v t="$(grep -n 'playwright test' "$ci" | head -1 | cut -d: -f1)" '{print ($1 < t) ? "before" : "after"}')" "before" "$t: the build comes before the browsers start"
   # CI version 1: one job, the paths filter and the config in agreement, the config, the hook, dependabot.yml
   scaffold_ci "$d" "$t"
@@ -461,12 +360,7 @@ fi
 # ---------------------------------------------------------------- (skills) what the pack's skills tell Claude
 banner "(skills) the deploy-time suite and the D1 fixtures"
 SK="$ROOT/packs/app-cloudflare/plugin/skills"
-says "$SK/cloudflare-app/SKILL.md" "scripts/e2e-deploy.sh"
-says "$SK/cloudflare-app/SKILL.md" "Never pass \`--skip-e2e\`"
-says "$SK/cloudflare-app/SKILL.md" "e2e-full"
-says "$SK/d1/SKILL.md" "references/d1-fixtures.md"
 has "$SK/d1" "references/d1-fixtures.md"
-for w in "readOnly" "One miniflare per worker" "hookTimeout: 30_000" "One seed is one file" "isolate: false"; do says "$SK/d1/references/d1-fixtures.md" "$w"; done
 
 # ---------------------------------------------------------------- (8) https-check
 banner "(https-check) usage"

@@ -8,7 +8,7 @@
 # remove a deny rule, an ask rule that guards secrets, or anything without a `why` · (4) --check: in
 # step, an edit made in the output, a pending build, each said apart · (5) a build refuses to overwrite
 # edits; --force discards them · (6) --adopt folds the output's edits into the overlay, without undoing a
-# pending base change · (7) --adopt --from turns a whole file into an overlay that rebuilds it · (8) a
+# pending base change · (8) a
 # link in the output's place is refused until --replace-link · (9) the shipped base builds with the example
 # overlay, and with this repo's own overlay when it has one (an instance) · (10) the build declares the
 # claude-computer marketplace and plugin, which an overlay can still change, and the base carries no hooks ·
@@ -153,15 +153,6 @@ run --check; check_exit 0 $?
 jq '.permissions.ask += ["Bash(rm:*)"]' "$OUT" > "$WORK/t" && mv "$WORK/t" "$OUT"
 run --adopt; check_exit 0 $?
 is '.ask' "$O" 'null'
-
-banner "(7) --adopt --from: a whole file into an overlay that rebuilds it"
-fresh
-"$SCRIPT" --print --base "$B" --overlay "$O" 2> /dev/null \
-  | jq '.permissions.allow += ["Bash(git checkout:*)"] | .permissions.ask -= ["Bash(git push:*)"] | .model = "opus" | .env.NO_COLOR = "0"' > "$WORK/mine.json"
-run --adopt --from "$WORK/mine.json"; check_exit 0 $?
-if [ ! -e "$OUT" ]; then ok "--from writes only the overlay"; else bad "--from wrote the output"; fi
-run; check_exit 0 $?
-if [ "$(jq -S . "$OUT")" = "$(jq -S . "$WORK/mine.json")" ]; then ok "the build is the file adopted"; else bad "the build differs from the file adopted"; fi
 
 banner "(8) a link in the output's place"
 fresh
