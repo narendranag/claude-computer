@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versioning: [S
 
 ### Changed
 
+- **Node 26:** `setup-tools.sh` installs `node@26` with mise, not `node@lts`. The `web`, `ssr`, `site`, `mobile` and `desktop` scaffolds carry a `mise.toml` that pins Node 26, and their CI reads it (`actions/setup-node@v7`, `node-version-file: mise.toml`) instead of a hard-coded 22, so the Mac and CI run the same Node. `ci-sync` adds the file to an app that has none and never changes one that is there. The `ssr` scaffold's `@types/node` moves to `^26`. A Mac already set up keeps its Node until you run `mise use --global node@26`.
 - **The pre-push hook runs CI's shellcheck** (`shellcheck-py>=0.11,<0.12`, through `uvx`), not whatever the Mac has: Homebrew's 0.12 adds SC2337, which CI doesn't check. The pin is on `PATH` for the tests the hook runs too, and `tests/pre-push.sh` checks it matches CI's.
 - **Tests:** `tests/heavy.sh` no longer races its own startup: each holder runs until the test releases it, and each "it waits" case waits for the waiting line instead of sleeping. `tests/first-hour.sh` turns off git's background maintenance in its source repo, whose repack after a commit could delete objects `claude-computer install` was mirroring.
 - **Tests:** pruned about 1,100 lines of wording, usage and duplicate checks; `agents-testing.sh` removed, `design.sh` keeps only the contrast check.

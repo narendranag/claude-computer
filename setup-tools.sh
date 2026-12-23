@@ -7,7 +7,7 @@
 #   names: oh-my-zsh, runtimes, playwright, agent-reach, macparakeet, vscode, autoupdate
 #
 #   oh-my-zsh    curl installer, keeping the linked ~/.zshrc
-#   runtimes     mise → Python + Node LTS (uv and pnpm come from the Brewfile)
+#   runtimes     mise → Python + Node 26 (uv and pnpm come from the Brewfile)
 #   playwright   Playwright CLI (uv tool, version pinned to match packs/research/bin/browse) + its bundled Chromium.
 #                Headless browsing is Playwright's Chromium, never Google Chrome --headless;
 #                the Chrome cask stays for the human and for Claude in Chrome.
@@ -26,6 +26,7 @@ cd "$(dirname "$0")"
 
 OMZ_INSTALLER="https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh"
 PYTHON_VERSION="3.13"
+NODE_VERSION="26"
 PLAYWRIGHT_VERSION="1.63.0"   # keep in step with the header of packs/research/bin/browse
 # Agent Reach is pinned to a commit, never main: it installs a skill Claude follows. A commit
 # rather than a tag because the v1.5.0 tag predates `install --system` and hidden-input
@@ -58,10 +59,10 @@ if want oh-my-zsh; then
 fi
 
 if want runtimes; then
-  step "mise: Python + Node LTS"
+  step "mise: Python + Node $NODE_VERSION"
   if command -v mise >/dev/null; then
     if mise which python >/dev/null 2>&1 && mise which node >/dev/null 2>&1; then echo "  present"
-    else run mise use --global "python@$PYTHON_VERSION" node@lts || fail=1; fi
+    else run mise use --global "python@$PYTHON_VERSION" "node@$NODE_VERSION" || fail=1; fi
   else echo "  mise missing — run brew bundle first" >&2; fail=1; fi
 fi
 

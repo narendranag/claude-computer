@@ -103,6 +103,10 @@ scaffold_ci() {
   # shellcheck disable=SC2016 # the workflow's text, not an expansion
   if grep -q 'ci_matches "$f" "$CI_MD_SKIP"' "$ci"; then ok "the Markdown step leaves out what CI_MD_SKIP names"; else bad "the Markdown step does not read CI_MD_SKIP"; fi
   sci_is "$(. "$d/.github/ci/config" && printf '%s' "${CI_MD_SKIP-unset}")" "" "config: CI_MD_SKIP is there and empty"
+  # CI and the Mac run the same Node: the workflow reads the scaffold's mise.toml
+  if [ "$stack" != cli ]; then
+    if grep -q '^node = "26"$' "$d/mise.toml" 2> /dev/null && grep -q 'node-version-file: mise.toml' "$ci"; then ok "mise.toml pins Node 26 and the workflow reads it"; else bad "mise.toml does not pin Node 26, or the workflow does not read it"; fi
+  fi
   if [ -e "$d/.github/ci/ci-changes.sh" ]; then bad "ci-changes.sh is copied, and nothing in the scaffold uses it"; else ok "no ci-changes.sh"; fi
   case "$stack" in
     web | ssr | site)

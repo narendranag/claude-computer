@@ -538,6 +538,9 @@ contains "$R/.github/dependabot.yml" "directory: /studio"
 wf="$R/.github/workflows/ci.yml"
 contains "$wf" "    defaults:"
 contains "$wf" "        working-directory: studio"
+# the Node pin is the app's, and setup-node (a `uses:` step, so it starts at the root) is told where it is
+exists "$R/studio/mise.toml"
+contains "$wf" "node-version-file: studio/mise.toml"
 contains "$wf" '      - "studio/**"'
 contains "$wf" '      - "scripts/**"'
 contains "$wf" '      - ".github/**"'
