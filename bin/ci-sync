@@ -15,6 +15,8 @@ CC_CI with the current version (lib/ci/VERSION):
                                          any other workflow stays, the new one goes beside it
   scripts/test_budget.py                 cli only, when the project has none (the workflow's budget step runs it)
   scripts/test-budget.mjs  e2e-deploy.sh  mutate-review.sh  flaky-report.sh   web, ssr and site: the pack's copies
+  mise.toml                              the Node stacks, when the project has none: the workflow reads the Node
+                                         version from it (node = "26"); one already there is never changed
 
 A file that stays gets the new one beside it as <file>.cc-ci-new, and the report says why: merge it by hand. A workflow
 without the marker line is the owner's, except one the 1.0.0 new-app wrote and nobody edited (it is recognised, byte
@@ -373,6 +375,13 @@ def run(args: argparse.Namespace) -> int:
     # the app's own scripts for the stacks that have them (web, ssr, site): the pack's copies, in <app>/scripts/
     for src in compose("scripts", stack).split():
         rep.put(f"{app + '/' if app else ''}scripts/{Path(src).name}", read(cc.product_path(src)), 0o755)
+    # the Node pin the workflow reads (setup-node's node-version-file); a mise.toml already there is the project's own
+    if pack:
+        pin = f"{app + '/' if app else ''}mise.toml"
+        if not (repo / pin).is_file():
+            rep.put(pin, read(cc.product_path("packs", pack, "templates", stack, "mise.toml")), 0o644)
+        elif not re.search(r"^node\s*=", read(repo / pin), re.M):
+            rep.notes.append(f"{pin} pins no node: the workflow reads the Node version from it, so add `node = \"26\"` under [tools]")
     if stack == "cli":
         budget = f"{app + '/' if app else ''}scripts/test_budget.py"
         mine = repo / budget

@@ -127,6 +127,7 @@ ci_in_app_dir() {
     }
     /^      - name: (Test-change check|Markdown is Prettier-formatted)$/ { at_root = 1 }
     at_root && /^        run:/ { print "        working-directory: ."; at_root = 0 }
+    /^ +node-version-file: mise\.toml$/ { sub(/mise\.toml$/, app "/mise.toml") }   # a `uses:` step starts at the root
     { print }
   ' | sed 's|^\( *\)\. \.github/ci/ci-lib\.sh$|\1. "$GITHUB_WORKSPACE/.github/ci/ci-lib.sh"|'
 }

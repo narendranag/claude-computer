@@ -1,0 +1,3 @@
+# The Node this project runs on, on your Mac (mise) and in CI (setup-node reads this file).
+[tools]
+node = "26"
