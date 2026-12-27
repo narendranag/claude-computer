@@ -15,6 +15,7 @@ machines, and "I read it carefully" is a fine answer — a guess presented as a 
 is not. Delete what doesn't apply.
 -->
 
+- [ ] The tests, on my Mac (nothing runs on GitHub): <!-- all of CONTRIBUTING.md's list, or which ones -->
 - [ ] `shellcheck` on the files I touched
 - [ ] `bash -n` on the files I touched
 - [ ] Ran the script with `--help` and with `--dry-run`

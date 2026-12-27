@@ -32,8 +32,8 @@
 # neither list is code. To gate a second set of jobs (a `web` lane, say), copy the loop at the bottom:
 # one more glob pair, one more output, one more `needs`/`if` on the jobs it gates.
 #
-# Where it is used: a workflow whose jobs have lanes, or one that cannot use a `paths` filter, such as
-# this repository's own (a required check cannot be path-filtered). A project with one job uses a
+# Where it is used: a workflow whose jobs have lanes, or one that cannot use a `paths` filter
+# (a required check cannot be path-filtered), such as an instance's. A project with one job uses a
 # `paths` filter instead, which never starts a run for content (docs/CI.md, rule 3), and needs no
 # `changes` job.
 #

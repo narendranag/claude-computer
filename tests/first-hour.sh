@@ -4,7 +4,7 @@
 #
 # Usage: ./tests/first-hour.sh      (KEEP=1 leaves the temporary folder, read-only releases and all, for a look)
 #
-# It runs on a Mac (CI's macos runner, or yours): it needs real macOS tools (scutil's neighbours, zsh,
+# It runs on a Mac: it needs real macOS tools (scutil's neighbours, zsh,
 # Homebrew's age and sops) and real Claude Code. It never touches your real HOME: it replaces HOME, CC_HOME,
 # CC_DATA, CLAUDE_CONFIG_DIR and the XDG folders before anything runs, and stops if HOME is not the
 # throwaway one. gh is the one tool that must be signed out in there; if it is not, the test stops before
@@ -18,11 +18,11 @@
 # `rollback`.
 # What is not: install.sh's phases 1–4 (Command Line Tools, Homebrew, gh, Claude Code) are not run: they are
 # skipped by install.sh's test seam CC_INSTALL_TEST_ONLY_PRODUCT, because phase 3 ends in `gh auth login`,
-# a person's step, and phase 4 is the cask the CI job installs itself. They are read for real once, as
+# a person's step, and phase 4 is a cask you install yourself. They are read for real once, as
 # `install.sh --dry-run` against this Mac. The Mac's name is a stand-in (a stub `scutil`), so the machine
 # is called "firsthour" whatever the runner is called, and nothing leaves the machine: no GitHub, no sign-in.
 #
-# CC_FIRST_HOUR_STUB_CLAUDE=1 swaps a stub for Claude Code (a Mac without it). CI uses the real one.
+# CC_FIRST_HOUR_STUB_CLAUDE=1 swaps a stub for Claude Code (a Mac without it).
 #
 # Cases: (1) the machine is a stranger's: gh signed out, no git identity · (2) install.sh --dry-run reads
 # this Mac and changes nothing · (3) install.sh, phase 5, --no-setup: the product, the wrappers, the settings,

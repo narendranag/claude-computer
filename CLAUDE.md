@@ -27,14 +27,14 @@ Run from a checkout of this repository, the checkout is the product. Tests point
 | `.claude-plugin/marketplace.json` | the marketplace at the repo root; it lists `claude/` and each pack's `plugin/`                                                                                    |
 | `settings/base.json`              | the product's settings; `settings-build` adds the instance's overlay and writes `~/.claude/settings.json`                                                         |
 | `lib/`                            | `common.sh`, `cc.py`, and the Python behind `setup`, `pack`, the console, sessions and the dashboard                                                              |
-| `lib/ci/`                         | `shard.sh` (which tests each CI shard runs), `ci-changes.sh`, `test-weights.txt`                                                                                  |
+| `lib/ci/`                         | `shard.sh` (lists this repo's tests), `test-weights.txt`, and the CI scripts projects and instances use                                                           |
 | `install.sh`, `setup-tools.sh`    | the one-liner (tools, then the product, then `claude-computer setup`) and what Homebrew can't install                                                             |
 | `Brewfile`, `Brewfile.extras`     | the core's packages; extras are taste, offered by setup                                                                                                           |
 | `dotfiles/`, `macos-defaults.sh`  | shell, prompt, terminal and git settings linked by setup; `defaults write` for a new Mac                                                                          |
 | `templates/`                      | scaffolds for new apps and the other brains; `templates/instance/` is what an instance starts from                                                                |
 | `migrations/`                     | a script per release that must change an instance (usually none); `migrations/README.md` is the contract                                                          |
-| `tests/`                          | every test; CI runs them in four shards, plus `first-hour.sh` as a job of its own                                                                                 |
-| `.githooks/`                      | the secret scan, and the pre-push gate that runs CI's checks on what you push                                                                                     |
+| `tests/`                          | every test; they run on your Mac, not on GitHub: this repository has no CI workflow                                                                               |
+| `.githooks/`                      | the secret scan, and the pre-push gate that runs the checks covering what you push                                                                                |
 | `docs/`                           | `INSTALL.md`, `FIRST-PROMPT.md`, `DEV-GUIDELINES.md`, `CONTRACTS.md`, `CONSOLE.md`, `SECRETS.md`; `TEMPLATE-DECISIONS.md` says why the defaults are what they are |
 | `CHANGELOG.md`                    | what changed between releases                                                                                                                                     |
 | `.template-version`, `UPSTREAM`   | the release this checkout is (`vX.Y.Z`), and the product's repository URL, which `claude-computer` and `setup` read                                               |
@@ -42,9 +42,9 @@ Run from a checkout of this repository, the checkout is the product. Tests point
 
 ## How to test
 
-- `bash lib/ci/shard.sh --all` lists every test CI's shards run; run each one (`bash tests/<name>.sh`, and `packs/*/tests/*.sh`). `tests/first-hour.sh` is the first hour on a Mac, in a throwaway `HOME`, and runs on its own.
-- `lib/ci/shard.sh N TOTAL` lists one shard's tests, the way CI splits them.
-- The pre-push hook (`git config core.hooksPath .githooks`) runs the slice of CI that covers what you push: shellcheck, `bash -n`, `ruff check` at the version CI pins and the tests of each script you changed. `git push --no-verify` bypasses it; CI does not.
+- No CI runs on GitHub for this repository; the tests run locally. `bash lib/ci/shard.sh --all` lists every test; run each one (`bash tests/<name>.sh`, and `packs/*/tests/*.sh`). `tests/first-hour.sh` is the first hour on a Mac, in a throwaway `HOME`, and runs on its own.
+- `lib/ci/shard.sh N TOTAL` lists one shard's tests, to run the suite in parallel.
+- The pre-push hook (`git config core.hooksPath .githooks`) runs the checks that cover what you push: shellcheck, `bash -n`, `ruff check` at a pinned version and the tests of each script you changed. `git push --no-verify` bypasses it, and nothing on GitHub catches what it would have, so run the full list before a pull request.
 - Markdown is formatted with Prettier 3.6.2; old sections of `CHANGELOG.md` are not reformatted.
 - `CONTRIBUTING.md` has the full list, and how to test a change to `claude-computer setup` safely.
 

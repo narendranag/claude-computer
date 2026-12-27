@@ -177,6 +177,24 @@ is '.theme' "$WORK/home-overlay.json" '"light"'
 rm -f "$CC_HOME/settings.overlay.json"
 if [ -e "$ROOT/settings.overlay.json" ]; then bad "the product root has a settings.overlay.json"; else ok "no overlay in the product root"; fi
 
+banner "(9b) the shipped permissions: a typo in a rule fails open, so check the shape"
+BASE="$ROOT/settings/base.json"
+is '.permissions.deny | type == "array" and length > 0' "$BASE" 'true'
+is '.permissions.defaultMode' "$BASE" '"auto"'
+# Every rm asks unless the owner opts into the rm-guard hook (docs/TEMPLATE-DECISIONS.md).
+is '.permissions.ask | index("Bash(rm:*)") != null' "$BASE" 'true'
+# Claude never decrypts: the secret-reading commands are denied, the ones that run or change something
+# with secrets ask, and none of either is allowed outright.
+# shellcheck disable=SC2016 # $p is jq's variable
+is '.permissions as $p
+  | (["Bash(sops decrypt:*)", "Bash(sops -d:*)", "Bash(sops edit:*)", "Bash(sops exec-env:*)",
+      "Bash(sops set:*)", "Bash(age -d:*)", "Bash(age-keygen:*)", "Bash(secrets env:*)",
+      "Bash(secrets backup-key:*)", "Bash(secrets backup-verify:*)", "Bash(secrets set*--stdin*)",
+      "Read(~/.config/sops/**)"] - $p.deny | length == 0)
+  and (["Bash(secrets set:*)", "Bash(secrets import-env:*)", "Bash(secrets exec:*)",
+        "Bash(secrets admit:*)", "Bash(secrets revoke:*)", "Bash(secrets init:*)"] - $p.ask | length == 0)
+  and ([$p.allow[] | select(test("sops (decrypt|edit|exec|set)|secrets (env|exec|set|import-env|backup)|age-keygen"))] | length == 0)' "$BASE" 'true'
+
 banner "(10) the marketplace and the plugin; no hooks in the base"
 MKT="$(jq -r .name "$ROOT/.claude-plugin/marketplace.json")"
 PID="$(jq -r '.plugins[0].name' "$ROOT/.claude-plugin/marketplace.json")@$MKT"

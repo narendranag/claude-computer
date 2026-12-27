@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# shard.sh — list the test files one CI shard runs.
+# shard.sh — list this repository's test files, whole or split into shards to run side by side.
 #
 # Usage:
 #   lib/ci/shard.sh N TOTAL        the tests of shard N of TOTAL (1 <= N <= TOTAL), one path per line
 #   lib/ci/shard.sh --all          every test, one path per line (what the shards add up to)
 #
 # The tests are tests/*.sh and packs/*/tests/*.sh, except the helpers in SKIP below. Each has a
-# weight, its expected seconds in CI, from lib/ci/test-weights.txt ("seconds path"; "default
+# weight, its expected seconds, from lib/ci/test-weights.txt ("seconds path"; "default
 # seconds" sets the weight of a file not listed there, 5 if the file has no such line). The files
 # are dealt out longest first, each to the shard with the least weight so far, so the shards come
 # out near equal; a new test needs no entry anywhere and lands in exactly one shard. The result
@@ -22,7 +22,7 @@
 # bash 3.2: no arrays, no mapfile.
 set -euo pipefail
 
-# Helpers that are not tests, and tests that run in a job of their own.
+# Helpers that are not tests, and tests that run on their own.
 SKIP="tests/home.sh tests/first-hour.sh"
 
 usage() { awk 'NR==1 {next} /^#/ {sub(/^# ?/, ""); print; next} {exit}' "$0"; }
