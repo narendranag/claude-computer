@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
-# tests/ci-shard.sh — lib/ci/shard.sh, the script that deals the tests out to CI's shards, and the
-# workflow that uses it.
+# tests/ci-shard.sh — lib/ci/shard.sh, the script that lists the tests and deals them out into shards.
 #
 # Usage: ./tests/ci-shard.sh
 #
 # Checks: every test in the repository lands in exactly one shard for TOTAL = 1..6 and the shards
 # add up to the whole list; the helpers are the only files left out; the weights file names only
-# files that exist, none twice; and the workflow's matrix has as many shards as the number it passes
-# to the script, with a `tests` job that needs them. Reads the repository, writes only in a
+# files that exist, none twice; and nothing a project's CI runs calls rg. Reads the repository, writes only in a
 # temporary folder. Nothing reaches the network.
 #
 # Exit codes: 0 every case passed · 1 a case failed
@@ -69,39 +67,10 @@ done < <(grep -Ev '^[[:space:]]*(#|$)' "$WEIGHTS")
 is "$stale" "" "it names only tests that exist"
 dups="$(grep -Ev '^[[:space:]]*(#|$)' "$WEIGHTS" | awk '$1 != "default" {print $2}' | sort | uniq -d | tr '\n' ' ')"
 is "$dups" "" "and names none twice"
-printf '\nthe workflow\n'
-if command -v ruby > /dev/null; then
-  chk="$(ruby -ryaml -e '
-    y = YAML.load_file(ARGV[0]); j = y["jobs"]
-    shard = j["shard"]; tests = j["tests"]
-    n = shard["strategy"]["matrix"]["shard"].length
-    puts "shards #{n} #{shard["env"]["SHARDS"]}"
-    puts "tests-needs #{Array(tests["needs"]).sort.join(",")}"
-    puts "tests-always #{tests["if"]}"
-    puts "shard-gated #{shard["if"] == j["shellcheck"]["if"]}"
-    puts "shard-needs #{Array(shard["needs"]).join(",")}"
-  ' "$ROOT/.github/workflows/ci.yml" 2>&1)"
-  is "$(printf '%s\n' "$chk" | awk '$1 == "shards" {print ($2 == $3) ? "same" : "differ"}')" "same" "the matrix has as many shards as the SHARDS the script is given"
-  is "$(printf '%s\n' "$chk" | awk '$1 == "tests-needs" {print $2}')" "changes,shard" "the tests job needs changes and the shards"
-  is "$(printf '%s\n' "$chk" | awk '$1 == "tests-always" {print $2}')" "always()" "and runs even when the shards were skipped"
-  is "$(printf '%s\n' "$chk" | awk '$1 == "shard-gated" {print $2}')" "true" "the shards are gated on changes exactly as shellcheck is"
-  is "$(printf '%s\n' "$chk" | awk '$1 == "shard-needs" {print $2}')" "changes" "and need changes"
-  n="$(printf '%s\n' "$chk" | awk '$1 == "shards" {print $2}')"
-  empty=0
-  i=1
-  while [ "$i" -le "${n:-0}" ]; do
-    [ -n "$("$SHARD" "$i" "$n")" ] || empty=$((empty + 1))
-    i=$((i + 1))
-  done
-  is "$empty" "0" "no shard of the workflow's size (${n:-?}) is empty"
-else
-  bad "ruby is missing: the workflow was not checked"
-fi
-
 # GitHub's hosted runners have no ripgrep, and in `if rg …; then` a missing command reads as no
-# match, so a check written with rg passes in silence. Nothing CI runs may call it (docs/CI.md, 13).
-rg_calls="$(find "$ROOT/.github/workflows" "$ROOT/lib/ci" "$ROOT/templates" "$ROOT/packs" \
-  \( -path '*/.github/workflows/*' -o -path '*/lib/ci/*' -o -path '*/templates/*/ci/*' -o -path '*/templates/scripts/*' \) \
+# match, so a check written with rg passes in silence. Nothing a project's CI runs may call it (docs/CI.md, 13).
+rg_calls="$(find "$ROOT/lib/ci" "$ROOT/templates" "$ROOT/packs" \
+  \( -path '*/lib/ci/*' -o -path '*/templates/*/ci/*' -o -path '*/templates/scripts/*' \) \
   -type f -exec grep -EHn '(^|[[:space:];|&(`])rg[[:space:]]' {} + 2> /dev/null | grep -Ev ':[0-9]+:[[:space:]]*#' || true)"
 is "$rg_calls" "" "nothing CI runs calls rg (the runners have none)"
 

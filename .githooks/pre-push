@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# pre-push — run the CI checks that cover what is being pushed, so a broken push stops here
-# instead of failing CI on main. Enabled with the pre-commit hook:
+# pre-push — run the checks that cover what is being pushed, so a broken push stops here.
+# No CI runs on GitHub for this repository: this hook and the full list in CONTRIBUTING.md are
+# the gate. Enabled with the pre-commit hook:
 #   git config core.hooksPath .githooks
 #
 # For the refs pushed, the commits not yet on the remote are checked out into a temporary
 # worktree at the last ref's tip (what is pushed, not the working tree with its uncommitted
 # edits), and on the files they change it runs:
-#   shell scripts (by shebang, as CI sorts them)  shellcheck --exclude=SC1091 (CI's pin, through uvx), bash -n
-#   Python (*.py, uv-script shebangs)              uvx ruff@0.14.0 check (CI's pin)
+#   shell scripts (by shebang)                    shellcheck --exclude=SC1091 (pinned, through uvx), bash -n
+#   Python (*.py, uv-script shebangs)              uvx ruff check, at the version pinned below
 #   bin/<x>, tests/<x>.sh, tests/fixtures/<x>*     tests/<x>.sh, and tests/<x>-dry-run.sh
 #   install.sh, setup-tools.sh, .githooks/<x>, claude/hooks/<x>.sh
 #                                                  the same rule on the basename
@@ -54,9 +55,9 @@ pins="$(mktemp -d "${TMPDIR:-/tmp}/pre-push-bin.XXXXXX")"
 cleanup() { git worktree remove --force "$tree" >/dev/null 2>&1 || rm -rf "$tree"; rm -rf "$pins"; }
 trap cleanup EXIT
 git worktree add --quiet --detach "$tree" "$sha"
-# CI's shellcheck, not Homebrew's: a newer one adds checks (0.12's SC2337) CI doesn't run. The shim
-# comes first on PATH, so the lint below and any test that shellchecks get the same version.
-# Keep the pin in step with .github/workflows/ci.yml.
+# A pinned shellcheck, not Homebrew's: a newer one adds checks (0.12's SC2337), and every contributor
+# should get the same findings. The shim comes first on PATH, so the lint below and any test that
+# runs shellcheck get the same version.
 cat > "$pins/shellcheck" <<'SHIM'
 #!/bin/sh
 exec uvx --quiet --from 'shellcheck-py>=0.11,<0.12' shellcheck "$@"

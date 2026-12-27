@@ -1,2 +1,3 @@
-# The template keeps its own CI (.github/workflows/ci.yml) and opts out of fleet-ci on purpose.
+# No CI runs on GitHub for this repository: its checks run on a contributor's Mac (CONTRIBUTING.md,
+# the pre-push hook). FLEET_CI=none says no shared workflow is wanted here either.
 FLEET_CI=none

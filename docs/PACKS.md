@@ -41,7 +41,7 @@ packs/research/
   PACK.toml          what the pack is and what it needs
   bin/               its tools, one executable each
   lib/               code its tools share (optional)
-  tests/             its tests: tests/*.sh, run by CI when the pack or the core changed
+  tests/             its tests: tests/*.sh, run with the core's (CONTRIBUTING.md)
   plugin/            Claude's side, as the plugin operator-research
     .claude-plugin/plugin.json
     skills/<skill>/SKILL.md
@@ -75,20 +75,20 @@ command = "digest --quiet"      # run under zsh -lc, with the pack's and the cor
 channel = "bin/tg-send"         # one of the pack's tools, called as: tg-send "text"
 
 [ci]
-keep = ["packs/research/*"]     # globs that count as this pack's code, so a commit touching only them runs its tests
+keep = ["packs/research/*"]     # globs that count as this pack's code: a push touching them runs its tests
 ```
 
-| Key              | Required | Meaning                                                                                                                                                                             |
-| ---------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `name`           | yes      | Must equal the folder's name.                                                                                                                                                       |
-| `summary`        | yes      | One line, shown by `pack list` and in `docs/TOOLS.md`.                                                                                                                              |
-| `version`        | yes      | Bump it when the pack's files change, because it is the plugin's version.                                                                                                           |
-| `needs.packs`    | no       | Packs turned on with this one. A pack cannot be turned off while one that needs it is on.                                                                                           |
-| `needs.brew`     | no       | Homebrew formulae or casks. Presence is `brew list --versions`.                                                                                                                     |
-| `needs.secrets`  | no       | `name.field` in `secrets/secrets.yaml`. A value is set when the store has an encrypted one; the reader looks at the file's layout and never decrypts.                               |
-| `needs.accounts` | no       | Plain words, for the person: "a Cloudflare account". Always "not checked".                                                                                                          |
-| `notify.channel` | no       | A tool of the pack, as `bin/<tool>`. `notify --urgent` calls it with the text, once the message is logged and the banner is shown. See "Notify channels" below.                     |
-| `ci.keep`        | no       | Globs that count as this pack's code. Each must be covered by `CI_KEEP` in `.github/workflows/ci.yml` (`packs/*` covers the pack's own folder); `tests/plugin-layout.sh` checks it. |
+| Key              | Required | Meaning                                                                                                                                                                  |
+| ---------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `name`           | yes      | Must equal the folder's name.                                                                                                                                            |
+| `summary`        | yes      | One line, shown by `pack list` and in `docs/TOOLS.md`.                                                                                                                   |
+| `version`        | yes      | Bump it when the pack's files change, because it is the plugin's version.                                                                                                |
+| `needs.packs`    | no       | Packs turned on with this one. A pack cannot be turned off while one that needs it is on.                                                                                |
+| `needs.brew`     | no       | Homebrew formulae or casks. Presence is `brew list --versions`.                                                                                                          |
+| `needs.secrets`  | no       | `name.field` in `secrets/secrets.yaml`. A value is set when the store has an encrypted one; the reader looks at the file's layout and never decrypts.                    |
+| `needs.accounts` | no       | Plain words, for the person: "a Cloudflare account". Always "not checked".                                                                                               |
+| `notify.channel` | no       | A tool of the pack, as `bin/<tool>`. `notify --urgent` calls it with the text, once the message is logged and the banner is shown. See "Notify channels" below.          |
+| `ci.keep`        | no       | Globs that count as this pack's code. Each must be inside the pack's own folder, which the `pre-push` hook maps to the pack's tests; `tests/plugin-layout.sh` checks it. |
 
 `lib/contracts.py` reads the file with `read_pack_manifest`, which returns the usual statuses (`ok`, `missing`, `broken`, `newer`). A newer `schema` is `newer` and a pack with a manifest that is not `ok` cannot be turned on. Unknown keys are ignored.
 
@@ -106,9 +106,9 @@ enabled = ["research"]
 
 `pack add` and `pack remove` edit this one line as text; you can edit it by hand and run `claude-computer install` to make the wrappers and plugins match. Nothing is on by default. Like `PACK.toml`, it is configuration, not one of the seven files in `docs/CONTRACTS.md`.
 
-## Tests and CI
+## Tests
 
-Each pack's `tests/*.sh` run offline in the product's CI, dealt out among the same shards as the core's tests by `lib/ci/shard.sh`, when anything under `packs/` or the core changed. The `pre-push` hook runs a pack's tests, `tests/packs.sh` and `tests/plugin-layout.sh` when you push a change under `packs/<name>/`. `tests/packs.sh` drives the commands above against a toy release; `tests/plugin-layout.sh` checks every pack's manifest, plugin and marketplace entry; `tests/tools-list.sh` checks that `docs/TOOLS.md` lists each pack's tools under the pack and that each answers `--help`.
+Each pack's `tests/*.sh` run offline, on a contributor's Mac with the core's tests: `lib/ci/shard.sh --all` lists both, and no CI runs on GitHub for the product. The `pre-push` hook runs a pack's tests, `tests/packs.sh` and `tests/plugin-layout.sh` when you push a change under `packs/<name>/`. `tests/packs.sh` drives the commands above against a toy release; `tests/plugin-layout.sh` checks every pack's manifest, plugin and marketplace entry; `tests/tools-list.sh` checks that `docs/TOOLS.md` lists each pack's tools under the pack and that each answers `--help`.
 
 ## The packs
 

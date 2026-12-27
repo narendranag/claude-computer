@@ -1,7 +1,7 @@
-# seconds path — how long each test takes in CI, for lib/ci/shard.sh to balance the shards.
+# seconds path — how long each test takes, for lib/ci/shard.sh to balance the shards.
 # A test not listed here counts as the default below, so a new test needs no entry; list one only
 # when it is heavy enough to matter. A rough figure is enough. Remeasure when a test grows or
-# shrinks a lot (each test's time is in its group in the CI log; a local run is about as slow).
+# shrinks a lot (time a local run).
 default 2
 # new-tool and docs-build count the time their shard spends installing shellcheck and pandoc.
 48 tests/setup.sh

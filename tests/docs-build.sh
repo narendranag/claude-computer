@@ -3,7 +3,7 @@
 #
 # Usage: ./tests/docs-build.sh
 #
-# Needs uv and pandoc (CI installs both). Every case works in its own temporary folder.
+# Needs uv and pandoc. Every case works in its own temporary folder.
 #
 # Cases: (1) --init starts docs/ from templates/docs and builds it · (2) --check validates and
 # writes nothing · (3) front matter and link errors are reported, and fail the build · (4) included

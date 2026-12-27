@@ -209,8 +209,7 @@ HOOKS
     is "$pack: every file in bin/ is executable" "$unx" ""
   fi
 done
-# a pack's [ci] keep globs must be covered by CI_KEEP in the workflow, or its tests would not run when only they changed
-ci_keep="$(sed -n 's/^ *CI_KEEP: "\(.*\)"$/\1/p' .github/workflows/ci.yml | head -1)"
+# a pack's [ci] keep globs must be inside its own folder: that is what the pre-push hook maps to the pack's tests
 for pj in packs/*/PACK.toml; do
   [ -f "$pj" ] || continue
   pack="$(basename "$(dirname "$pj")")"
@@ -223,17 +222,12 @@ PY
   while IFS= read -r g; do
     [ -n "$g" ] || continue
     hit=0
-    set -f
-    for pat in $ci_keep; do
-      # shellcheck disable=SC2254 # a glob on purpose
-      case "$g" in $pat) hit=1; break ;; esac
-    done
-    set +f
+    case "$g" in "packs/$pack/"*) hit=1 ;; esac
     [ "$hit" = 1 ] || uncovered="$uncovered $g"
   done <<GLOBS
 $globs
 GLOBS
-  is "$pack: every [ci] keep glob is in CI_KEEP" "$uncovered" ""
+  is "$pack: every [ci] keep glob is inside the pack's folder" "$uncovered" ""
 done
 extra="$(jq -r '.plugins[1:][] | .name' .claude-plugin/marketplace.json | while IFS= read -r n; do [ -f "packs/${n#operator-}/PACK.toml" ] || printf '%s ' "$n"; done)"
 is "every marketplace entry after the core's belongs to a pack" "$extra" ""
